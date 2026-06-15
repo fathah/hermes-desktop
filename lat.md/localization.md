@@ -17,3 +17,7 @@ Korean is selectable as 한국어. Its shared resources cover onboarding, chat, 
 ### Desktop compatibility notices
 
 When the connected Agent requires a newer desktop interface, the About pane's status and update guidance use Korean under the Korean locale. The shared i18n test checks those strings alongside Korean onboarding and resource registration.
+
+## Traditional Chinese locale
+
+The 繁體中文（台灣） option uses `zh-TW` for onboarding, bot groups and configuration health messages. The shared i18n test checks translated labels, interpolated error counts and an intentionally empty provider badge.
