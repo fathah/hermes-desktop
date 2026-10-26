@@ -115,3 +115,9 @@ Remote and SSH selections remain usable without local provider secrets. Missing 
 Delayed fast-tier reads may update only their original profile and may not replace a newer explicit choice. Failed reads retain the normal-tier fallback.
 
 [[src/renderer/src/screens/Chat/hooks/useFastMode.ts#useFastMode]] invalidates reads on profile changes, unmount and selection. [[src/renderer/src/screens/Chat/hooks/useFastMode.test.ts]] verifies profile switches, read-versus-selection races, rejected-read fallback, and rejection after a newer selection or profile has taken ownership.
+
+## Reasoning selection rollback ownership
+
+A failed reasoning-effort save rolls back only its own current choice. Superseded saves and requests from a previous profile or an unmounted picker cannot alter the visible selection.
+
+[[src/renderer/src/screens/Chat/hooks/useReasoningEffort.ts#useReasoningEffort]] fences reads and rollbacks by request revision and profile lifetime. [[src/renderer/src/screens/Chat/hooks/useReasoningEffort.test.ts]] controls delayed failures across newer choices and profile switches.
