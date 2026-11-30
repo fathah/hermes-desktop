@@ -7,16 +7,21 @@ export const MINIMAX_TEXT_MODELS = ["MiniMax-M3.1-Flash", "MiniMax-M3"];
 // entitlement (including the China region) from the public API model list.
 export const MINIMAX_OAUTH_MODELS = ["MiniMax-M3"];
 
-/** Only curated choices pass through this filter, never saved/custom models. */
+/** Known legacy or preview MiniMax text IDs. */
+export function isLegacyMiniMaxTextModel(id: string): boolean {
+  return /^(?:minimax(?:ai)?\/)?minimax-(?:m1|m2(?:\.[157])?|(?:text-)?01|m3\.1-flash-preview)(?:$|[:-])/i.test(
+    id,
+  );
+}
+
+/** Prioritize the current pair while retaining other runtime model IDs. */
 export function currentMiniMaxChoices(models: string[]): string[] {
-  const isText = (id: string): boolean =>
-    /^(?:minimax(?:ai)?\/)?minimax-(?:m\d|text-|01(?:$|:))/i.test(id);
   const current = (id: string): boolean =>
     /^(?:minimax(?:ai)?\/)?minimax-m3(?:\.1-flash)?(?::free|-free)?$/i.test(id);
   const flash = (id: string): boolean =>
     /^(?:minimax(?:ai)?\/)?minimax-m3\.1-flash(?::free|-free)?$/i.test(id);
-  const choices = models.filter((id) => !isText(id) || current(id));
-  // Preserve other providers' relative order while putting Flash before M3.
+  const choices = models.filter((id) => !isLegacyMiniMaxTextModel(id));
+  // Keep unrelated rows in place while putting Flash before M3.
   const positions = choices.flatMap((id, index) =>
     current(id) ? [index] : [],
   );

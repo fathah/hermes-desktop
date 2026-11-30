@@ -624,10 +624,6 @@ async function fetchAndCacheModels(
   const url = buildUrl(baseUrl);
   const headers = authHeaders(lowerProvider, apiKey);
   const result = await fetchModelsHttp(url, headers, 10_000);
-  // Preserve explicit custom-endpoint catalogs and provider-qualified IDs.
-  if (lowerProvider !== "custom") {
-    result.models = currentMiniMaxChoices(result.models);
-  }
   if (result.reachable) {
     setCache(lowerProvider, baseUrl, result.models);
     _ctxCache.set(

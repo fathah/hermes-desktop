@@ -6,7 +6,10 @@ import { createProfile } from "./profiles";
 import { writeSoul } from "./soul";
 import { listMcpServers } from "./installer";
 import { registrySnapshot, REGISTRY_COMMIT } from "./registry-integrity";
-import { currentMiniMaxChoices, miniMaxRegistryModels } from "./minimax-models";
+import {
+  isLegacyMiniMaxTextModel,
+  miniMaxRegistryModels,
+} from "./minimax-models";
 import type {
   RegistryKind,
   RegistryItem,
@@ -180,33 +183,26 @@ export async function fetchModelRegistry(
       providerCount: raw.providerCount,
       modelCount: raw.modelCount,
       // @lat: [[provider-setup#Provider setup#MiniMax text model choices]]
-      // Refresh choices after integrity verification; never rewrite the user's
-      // model library or manufacture third-party routes absent from the snapshot.
+      // Refresh MiniMax's own choices after integrity verification. Other
+      // providers' verified route entries remain intact.
       providers: (Array.isArray(raw.providers) ? raw.providers : []).map(
         (provider) => {
-          const names = currentMiniMaxChoices(
-            provider.models.map((model) => model.name),
-          );
-          const models = names.map(
-            (name) => provider.models.find((model) => model.name === name)!,
-          );
           if (
-            ["minimax", "minimax-cn", "minimax-oauth"].includes(provider.id)
+            !["minimax", "minimax-cn", "minimax-oauth"].includes(provider.id)
           ) {
-            const current = miniMaxRegistryModels(
-              provider.id === "minimax-oauth",
-            );
-            return {
-              ...provider,
-              models: [
-                ...current,
-                ...models.filter(
-                  (model) => !/^MiniMax-M3(?:\.1-Flash)?$/i.test(model.name),
-                ),
-              ],
-            };
+            return provider;
           }
-          return { ...provider, models };
+          return {
+            ...provider,
+            models: [
+              ...miniMaxRegistryModels(provider.id === "minimax-oauth"),
+              ...provider.models.filter(
+                ({ name }) =>
+                  !isLegacyMiniMaxTextModel(name) &&
+                  !/^MiniMax-M3(?:\.1-Flash)?$/i.test(name),
+              ),
+            ],
+          };
         },
       ),
     };

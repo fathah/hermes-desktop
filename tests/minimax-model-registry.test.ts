@@ -24,7 +24,7 @@ import { fetchModelRegistry } from "../src/main/registry";
 describe("MiniMax registry choices", () => {
   afterEach(() => vi.clearAllMocks());
 
-  it("refreshes direct choices, preserves media, and never fabricates gateway routes", async () => {
+  it("refreshes owned choices and preserves gateway routes and metadata", async () => {
     const legacy = [
       "MiniMax-M1",
       "MiniMax-M2.7",
@@ -40,6 +40,7 @@ describe("MiniMax registry choices", () => {
         "image-01",
         "music-2.6",
         "MiniMax-Hailuo-2.3",
+        "MiniMax-M9",
       ].map((name) => ({ name })),
     });
     const gatewayModel = {
@@ -53,26 +54,24 @@ describe("MiniMax registry choices", () => {
         unit: "per_1m_tokens",
       },
     };
-    const unrelated = { name: "other/model", context: 12345 };
+    const gatewayModels = [
+      { name: "minimaxai/minimax-m2.7" },
+      gatewayModel,
+      { ...gatewayModel, context: 524301 },
+      { name: "other/model", context: 12345 },
+    ];
+    const opencodeModels = [
+      { name: "minimax-m3" },
+      { name: "minimax-m2.7-free" },
+      { name: "minimax-m3.1-flash-free" },
+    ];
     const snapshot = {
       providers: [
         direct("minimax"),
         direct("minimax-cn"),
         direct("minimax-oauth"),
-        {
-          id: "openrouter",
-          name: "OpenRouter",
-          models: [{ name: "minimaxai/minimax-m2.7" }, gatewayModel, unrelated],
-        },
-        {
-          id: "opencode-zen",
-          name: "OpenCode",
-          models: [
-            { name: "minimax-m3" },
-            { name: "minimax-m2.7-free" },
-            { name: "minimax-m3.1-flash-free" },
-          ],
-        },
+        { id: "openrouter", name: "OpenRouter", models: gatewayModels },
+        { id: "opencode-zen", name: "OpenCode", models: opencodeModels },
       ],
     };
     readText.mockResolvedValue(JSON.stringify(snapshot));
@@ -89,16 +88,14 @@ describe("MiniMax registry choices", () => {
         "image-01",
         "music-2.6",
         "MiniMax-Hailuo-2.3",
+        "MiniMax-M9",
       ]);
       expect(provider.models[0].context).toBe(1_000_000);
       expect(provider.models[0]).not.toHaveProperty("maxOutput");
     }
-    expect(result.providers[3].models).toEqual([gatewayModel, unrelated]);
-    expect(result.providers[4].models.map((model) => model.name)).toEqual([
-      "minimax-m3.1-flash-free",
-      "minimax-m3",
-    ]);
-    expect(result.modelCount).toBe(21);
+    expect(result.providers[3].models).toEqual(gatewayModels);
+    expect(result.providers[4].models).toEqual(opencodeModels);
+    expect(result.modelCount).toBe(27);
     // The source fixture (and, separately, the saved library) is not migrated.
     expect(snapshot.providers[0].models[0].name).toBe("MiniMax-M1");
   });

@@ -222,16 +222,7 @@ describe("model-discovery", () => {
       );
       expect(receivedAuth).toBe("Bearer dummy-key");
       expect(result.status).toBe("ok");
-      expect(result.models).toEqual(
-        provider === "custom"
-          ? [...ids].sort()
-          : [
-              "minimax/minimax-m3.1-flash:free",
-              "minimax/minimax-m3",
-              "other/model",
-              "speech-2.6-hd",
-            ],
-      );
+      expect(result.models).toEqual([...ids].sort());
       expect(
         (
           await discoverProviderModels(

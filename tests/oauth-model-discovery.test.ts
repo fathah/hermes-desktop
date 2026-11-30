@@ -130,12 +130,13 @@ describe("OAuth provider model discovery", () => {
     expect(result.models).toEqual(["MiniMax-M3"]);
   });
 
-  it("offers only current runtime MiniMax choices, Flash first, without inventing entitlement", async () => {
+  it("prioritizes Flash, omits known legacy IDs, and keeps other runtime choices", async () => {
     behavior.stdout = JSON.stringify([
       "MiniMax-M2.7",
       "MiniMax-M3",
       "MiniMax-M3.1-Flash",
       "MiniMax-M3.1-Flash-Preview",
+      "MiniMax-M9",
     ]);
     const result = await discoverProviderModels(
       "minimax-oauth",
@@ -143,7 +144,11 @@ describe("OAuth provider model discovery", () => {
       undefined,
       undefined,
     );
-    expect(result.models).toEqual(["MiniMax-M3.1-Flash", "MiniMax-M3"]);
+    expect(result.models).toEqual([
+      "MiniMax-M3.1-Flash",
+      "MiniMax-M3",
+      "MiniMax-M9",
+    ]);
     _clearCache();
     behavior.stdout = JSON.stringify(["MiniMax-M2.7", "MiniMax-M3"]);
     expect(
