@@ -399,6 +399,24 @@ Configuration reads decode YAML quoted scalars, preserving escaped quotes, backs
 
 [[src/main/yaml-path.ts#getYamlPath]] uses the existing YAML parser for quoted leaf values while retaining indentation-aware traversal. [[tests/config-value-paths.test.ts]] verifies real writer-to-reader round trips, and [[tests/yaml-path.test.ts]] covers single quotes, comments and malformed input.
 
+## Direct nested setting insertion
+
+Adding a direct nested setting expands an existing empty mapping, follows its sibling indentation and inserts a missing line break. Unsupported scalar or flow-map parents are rejected without changing the file.
+
+[[src/main/config.ts#appendDirectNestedYamlValue]] preserves parent comments and sibling values instead of appending duplicate parent keys. [[tests/config-value-paths.test.ts]] parses real saved files and verifies empty maps with adjacent comments, CRLF, missing final newlines, nondefault indentation after unindented comments and refusal paths.
+
+### Nested insertion ownership validation
+
+Before inserting a missing direct setting, YAML parsing verifies the parent is a mapping and the child does not already belong to it. Lists fail without writes; quoted grandchildren and scalar text do not block unrelated direct settings.
+
+The existing text splice preserves comments and layout. Regression tests parse the saved document and cover unindented sequences, quoted direct children, grandchildren, block scalars and multiline quoted strings.
+
+### Nested settings preserve document boundaries
+
+The config reader and writer recognize a leading UTF-8 byte order mark. Adding a missing parent keeps the start marker outside the inserted mapping and the closing marker and its trailing comments after it.
+
+The regression opens the saved file with both the YAML parser and the desktop configuration reader and verifies that UTF-8 markers, comments and CRLF remain intact. An existing parent found by the parser is never appended again when its key spelling cannot be edited in place.
+
 ## MartLLM provider preset
 
 MartLLM is an optional paid OpenAI-compatible gateway preset, with a dedicated API-key field and model discovery. One key reaches text, image, video and speech models.
