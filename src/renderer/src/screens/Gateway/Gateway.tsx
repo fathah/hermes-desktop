@@ -202,7 +202,7 @@ function GatewayContent({
         .toLowerCase();
       return haystack.includes(needle);
     });
-  }, [platforms, query]);
+  }, [platforms, query, tr]);
 
   async function toggleGateway(): Promise<void> {
     commandRevisionRef.current += 1;

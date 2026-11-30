@@ -12,7 +12,7 @@ import {
   type AppLocale,
 } from "../../../shared/i18n";
 import { I18nProvider } from "./I18nProvider";
-import { useI18n } from "./useI18n";
+import { useI18n, useLocalize } from "./useI18n";
 
 function Probe(): React.JSX.Element {
   const { t } = useI18n();
@@ -86,6 +86,22 @@ describe("I18nProvider", () => {
     );
     rerender();
     expect(result.current.t).toBe(translate);
+  });
+
+  // @lat: [[main-process#App Chrome Helpers#Localized definition callbacks]]
+  it("updates the definition translator only when the locale changes", () => {
+    const { result, rerender } = renderHook(useLocalize);
+    const localize = result.current;
+    expect(localize("Password")).toBe("Password");
+    rerender();
+    expect(result.current).toBe(localize);
+
+    act(() => {
+      setSharedLocale("be");
+    });
+    rerender();
+    expect(result.current).not.toBe(localize);
+    expect(result.current("Password")).toBe("Пароль");
   });
 
   it("renders Spanish translations after switching locale", async () => {

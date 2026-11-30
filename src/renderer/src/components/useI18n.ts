@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { useCallback, useContext } from "react";
 import { useTranslation } from "react-i18next";
 import {
   getLocale,
@@ -29,5 +29,8 @@ export function useI18n(): {
 /** Пераклад радкоў, якія жывуць у даных (палі платформаў, апісанні камандаў). */
 export function useLocalize(): (text: string) => string {
   const { locale } = useI18n();
-  return (text: string) => localizeDefinition(text, locale);
+  return useCallback(
+    (text: string) => localizeDefinition(text, locale),
+    [locale],
+  );
 }
