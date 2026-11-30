@@ -31,6 +31,7 @@ export default {
     standardcompute: "Standard Compute",
     runcrate: "Runcrate",
     cheaperinference: "Cheaper Inference",
+    aistupidlevel: "AI Stupid Level",
     mistral: "Mistral",
     aimlapi: "AIML API",
   },

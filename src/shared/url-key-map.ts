@@ -78,6 +78,11 @@ export const URL_KEY_MAP: ReadonlyArray<UrlKeyMapping> = [
     envKey: "OPPER_API_KEY",
     matchHostname: true,
   },
+  {
+    pattern: /^aistupidlevel\.info$/i,
+    envKey: "AISTUPIDLEVEL_API_KEY",
+    matchHostname: true,
+  },
   { pattern: /inference\.hermesone\.org/i, envKey: "HERMESONE_API_KEY" },
   { pattern: /openrouter\.ai/i, envKey: "OPENROUTER_API_KEY" },
   { pattern: /anthropic\.com/i, envKey: "ANTHROPIC_API_KEY" },
@@ -193,5 +198,6 @@ export const OPENAI_COMPAT_PROVIDERS: ReadonlySet<string> = new Set([
   "runcrate",
   "cheaperinference",
   "opper",
+  "aistupidlevel",
   "mistral",
 ]);

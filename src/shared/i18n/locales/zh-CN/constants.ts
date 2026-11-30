@@ -46,6 +46,7 @@ export default {
   martllm: "MartLLM",
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
+  aistupidlevel: "AI Stupid Level",
   mistral: "Mistral",
   // Theme
   themeSystem: "跟随系统",
@@ -110,6 +111,8 @@ export default {
   requestyHint: "兼容 OpenAI 的多模型网关",
   opperApiKey: "Opper API Key",
   opperHint: "兼容 OpenAI 的多模型网关",
+  aistupidlevelApiKey: "AI Stupid Level API Key",
+  aistupidlevelHint: "兼容 OpenAI 的多模型网关",
   mistralApiKey: "Mistral API Key",
   mistralHint: "Mistral 与 Codestral 模型",
   perplexityApiKey: "Perplexity API Key",

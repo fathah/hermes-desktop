@@ -43,6 +43,7 @@ export default {
   martllm: "MartLLM",
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
+  aistupidlevel: "AI Stupid Level",
   mistral: "Mistral",
   // Theme
   themeSystem: "Systemowy",
@@ -108,6 +109,8 @@ export default {
   requestyHint: "Wielomodelowa brama zgodna z OpenAI",
   opperApiKey: "Klucz API Opper",
   opperHint: "Wielomodelowa brama zgodna z OpenAI",
+  aistupidlevelApiKey: "Klucz API AI Stupid Level",
+  aistupidlevelHint: "Wielomodelowa brama zgodna z OpenAI",
   mistralApiKey: "Klucz API Mistral",
   mistralHint: "Modele Mistral i Codestral",
   perplexityApiKey: "Klucz API Perplexity",

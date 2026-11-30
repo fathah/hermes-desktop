@@ -49,6 +49,7 @@ export default {
   martllm: "MartLLM",
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
+  aistupidlevel: "AI Stupid Level",
   mistral: "Mistral",
   // Theme
   themeSystem: "Sistema",
@@ -113,6 +114,8 @@ export default {
   requestyHint: "Gateway multimodelo compatible con OpenAI",
   opperApiKey: "API key de Opper",
   opperHint: "Gateway multimodelo compatible con OpenAI",
+  aistupidlevelApiKey: "API key de AI Stupid Level",
+  aistupidlevelHint: "Gateway multimodelo compatible con OpenAI",
   mistralApiKey: "API key de Mistral",
   mistralHint: "Modelos Mistral y Codestral",
   perplexityApiKey: "API key de Perplexity",

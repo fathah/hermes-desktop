@@ -40,6 +40,7 @@ export default {
   martllm: "MartLLM",
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
+  aistupidlevel: "AI Stupid Level",
   mistral: "Mistral",
   // Theme
   themeSystem: "システム",
@@ -102,6 +103,8 @@ export default {
   requestyHint: "OpenAI 互換のマルチモデルゲートウェイ",
   opperApiKey: "Opper API キー",
   opperHint: "OpenAI 互換のマルチモデルゲートウェイ",
+  aistupidlevelApiKey: "AI Stupid Level API キー",
+  aistupidlevelHint: "OpenAI 互換のマルチモデルゲートウェイ",
   mistralApiKey: "Mistral API キー",
   mistralHint: "Mistral と Codestral モデル",
   perplexityApiKey: "Perplexity API キー",

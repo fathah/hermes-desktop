@@ -28,6 +28,7 @@ export default {
     martllm: "MartLLM",
     standardcompute: "Standard Compute",
     runcrate: "Runcrate",
+    aistupidlevel: "AI Stupid Level",
     mistral: "Mistral",
   },
   serverPreset: "伺服器預設",

@@ -47,6 +47,7 @@ export default {
   martllm: "MartLLM",
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
+  aistupidlevel: "AI Stupid Level",
   mistral: "Mistral",
   // Theme
   themeSystem: "النظام",
@@ -116,6 +117,8 @@ export default {
   requestyHint: "بوابة نماذج متعددة متوافقة مع OpenAI",
   opperApiKey: "مفتاح Opper API",
   opperHint: "بوابة نماذج متعددة متوافقة مع OpenAI",
+  aistupidlevelApiKey: "مفتاح AI Stupid Level API",
+  aistupidlevelHint: "بوابة نماذج متعددة متوافقة مع OpenAI",
   mistralApiKey: "مفتاح Mistral API",
   mistralHint: "نماذج Mistral و Codestral",
   perplexityApiKey: "مفتاح Perplexity API",
