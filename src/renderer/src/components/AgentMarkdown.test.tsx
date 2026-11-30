@@ -204,6 +204,44 @@ describe("AgentMarkdown", () => {
     expect(copyToClipboard).toHaveBeenCalledWith(code);
   });
 
+  // @lat: [[code-blocks#Line numbers in highlighted fences]]
+  it("numbers multiline highlighted fences and keeps scrolling inside the code area", async () => {
+    const { container } = await renderHighlighted(
+      [
+        "```js",
+        `const wide = "${"x".repeat(240)}";`,
+        "",
+        "console.log(wide);",
+        "```",
+        "",
+        "```js",
+        "const short = 1;",
+        "```",
+      ].join("\n"),
+    );
+    const [multiline, single] = container.querySelectorAll(".chat-code-block");
+    const code = multiline.querySelector("code.language-js");
+    expect(code).toHaveStyle({ whiteSpace: "pre" });
+    expect(code?.parentElement).toHaveStyle({ overflow: "auto" });
+    expect(code?.parentElement).not.toContainElement(
+      multiline.querySelector<HTMLElement>(".chat-code-header"),
+    );
+    const numbers = Array.from(
+      multiline.querySelectorAll(".react-syntax-highlighter-line-number"),
+    );
+    expect(numbers.map((number) => number.textContent)).toEqual([
+      "1",
+      "2",
+      "3",
+    ]);
+    for (const number of numbers) {
+      expect(number).toHaveStyle({ userSelect: "none" });
+    }
+    expect(
+      single.querySelector(".react-syntax-highlighter-line-number"),
+    ).toBeNull();
+  });
+
   // @lat: [[rtl-chat#Bidirectional message rendering#Plain diagrams and diffs]]
   it("pins plain diagrams and colored diffs to LTR in an RTL message", () => {
     const { container } = render(

@@ -6282,6 +6282,7 @@ body:has(.shell-vibrant),
   border: none;
   box-shadow: none;
   color: var(--text-primary);
+  unicode-bidi: plaintext;
   filter: none;
   font-size: 14px;
   font-family: var(--font-sans);
@@ -6289,7 +6290,7 @@ body:has(.shell-vibrant),
   outline: none;
   resize: none;
   min-height: 20px;
-  max-height: 120px;
+  max-height: 200px;
   overflow-y: auto;
   line-height: 1.4;
   box-sizing: border-box;
@@ -10922,6 +10923,15 @@ body:has(.shell-vibrant),
 
 .settings-language-trigger:hover {
   border-color: var(--border-bright);
+}
+
+.settings-language-trigger:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.settings-language-trigger:disabled:hover {
+  border-color: var(--border);
 }
 
 .settings-language-dropdown {
