@@ -78,6 +78,8 @@ Configuration changes discard pending saved metadata. Connection/profile switche
 
 A pending authority check may refuse a prompt before dispatch. The actual composer retains the unsent text, no user turn or transport request is added, and confirmed session totals remain unchanged.
 
+The fixture waits for the resumed chat to request its command catalogue before seeding a confirmed turn. The later connection notification holds every authority read so another mounted chat cannot consume the refusal.
+
 ### Native cumulative counters and legacy deltas
 
 Native usage snapshots produce per-runtime increments, deduplicate repeats and accept reset counters. Context stays exact and legacy OpenAI turn deltas retain their additive behavior.
