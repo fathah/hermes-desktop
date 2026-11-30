@@ -33,6 +33,7 @@ describe("shared i18n", () => {
     expect(t("welcome.title", "zh-CN")).toBe("欢迎使用 Hermes");
   });
 
+  // @lat: [[discover#Chinese Discover translations]]
   it("returns Chinese Discover translations instead of falling back to English", () => {
     expect(t("discover.title", "zh-CN")).toBe("发现");
     expect(t("discover.refresh", "zh-CN")).toBe("刷新");

@@ -4,6 +4,12 @@ Discover browses community skills, MCP servers, workflows, and agent templates, 
 
 [[src/renderer/src/screens/Discover/Discover.tsx#Discover]] renders the public catalog. Local and SSH modes retain setup controls; direct Remote mode is browse-only so catalog installs never unpack into a local profile and MCP removal controls cannot mutate the connected host.
 
+## Chinese Discover translations
+
+Simplified and Traditional Chinese register the Discover namespace in shared i18n so catalog labels and actions render in the selected language.
+
+[[src/shared/i18n/index.test.ts]] checks translated labels in both locales and verifies that Simplified Chinese search and uninstall messages preserve their interpolated values.
+
 ## Remote installed markers
 
 Installed skill and MCP markers come from the connected server and requested profile; desktop profile names do not mark remote agents as already created.
