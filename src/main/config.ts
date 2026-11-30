@@ -656,13 +656,13 @@ function appendDirectNestedYamlValue(
   const quotedValue = quoteYamlScalar(value);
   // Expand an empty flow map before locating the insertion point.
   const emptyParent = new RegExp(
-    `^(${escapeRegex(parent)}:[ \\t]*)\\{\\}([ \\t]*(?:#[^\\n]*)?)(\\r?\\n|$)`,
+    `^${escapeRegex(parent)}:[ \\t]*\\{[ \\t]*\\}([ \\t]*(?:#[^\\r\\n]*)?)(\\r?\\n|$)`,
     "m",
   );
   content = content.replace(
     emptyParent,
-    (_match, prefix: string, suffix: string, ending: string) =>
-      `${prefix.trimEnd()}${suffix}${ending}`,
+    (_match, suffix: string, ending: string) =>
+      `${parent}:${suffix.startsWith("#") ? " " : ""}${suffix}${ending}`,
   );
 
   const parentRe = new RegExp(
@@ -692,31 +692,31 @@ function appendDirectNestedYamlValue(
   while (cursor < content.length) {
     const lineEnd = content.indexOf("\n", cursor);
     const lineEndExclusive = lineEnd === -1 ? content.length : lineEnd;
+    const next = lineEnd === -1 ? content.length : lineEnd + 1;
     const line = content.slice(cursor, lineEndExclusive);
+    const trimmed = line.trimStart();
+    const indented = /^[ \t]/.test(line);
 
-    if (line.trim() !== "" && !/^[ \t]/.test(line)) {
-      break;
-    }
-
-    if (line.trim() && !line.trimStart().startsWith("#")) {
-      const indent = line.length - line.trimStart().length;
+    if (trimmed && !trimmed.startsWith("#")) {
+      if (!indented) break;
       if (childIndent === null) {
         if (
           !/^(?:[a-zA-Z_][a-zA-Z0-9_-]*|"(?:\\.|[^"\\])*"|'(?:''|[^'])*')[ \t]*:/.test(
-            line.trimStart(),
+            trimmed,
           )
         )
           throw new Error(
             `Cannot edit ${parent}: use a block mapping in config.yaml.`,
           );
-        childIndent = indent;
+        childIndent = line.length - trimmed.length;
       }
+      blockEnd = next;
+    } else if (cursor === blockEnd && (indented || !trimmed)) {
+      // Keep unattached top-level comments with the next key unless an
+      // indented sibling shows that the mapping continues past them.
+      blockEnd = next;
     }
-    blockEnd =
-      lineEndExclusive === content.length
-        ? content.length
-        : lineEndExclusive + 1;
-    cursor = blockEnd;
+    cursor = next;
   }
 
   const separator =

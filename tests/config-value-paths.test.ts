@@ -57,8 +57,10 @@ describe("safe nested scalar insertion", () => {
   it.each([
     "network: {}\nother: true\n",
     "network: {} # keep\r\nother: true\r\n",
+    "network: { }# keep\nother: true\n",
     "network:\n  timeout: 20",
     "network:\n    timeout: 20\nother: true\n",
+    "network:\n# keep\n    timeout: 20\nother: true\n",
   ])("inserts one child into a valid existing document: %j", async (before) => {
     writeFileSync(join(TEST_DIR, "config.yaml"), before);
     const { setConfigValue } = await importConfigWithHome(TEST_DIR);
