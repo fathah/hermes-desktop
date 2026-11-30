@@ -33,8 +33,13 @@ export function getAppLocale(): AppLocale {
   return readSavedLocale() || getSharedLocale() || DEFAULT_ACTIVE_LOCALE;
 }
 
-export function setAppLocale(locale: AppLocale): AppLocale {
+export function setAppLocale(
+  locale: AppLocale,
+  onLocaleChanged?: () => void,
+): AppLocale {
+  const previousLocale = getAppLocale();
   const nextLocale = setSharedLocale(locale);
   writeSavedLocale(nextLocale);
+  if (nextLocale !== previousLocale) onLocaleChanged?.();
   return nextLocale;
 }

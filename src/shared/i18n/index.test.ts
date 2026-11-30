@@ -6,8 +6,18 @@ import {
   resources,
   sharedI18n,
 } from "./index";
+import { localizeDefinition } from "./definitions";
 
 describe("shared i18n", () => {
+  // @lat: [[desktop-security#Localized credential dialogs#Definition dictionary fallback]]
+  it("translates only explicitly registered definition labels", () => {
+    expect(localizeDefinition("Password", "be")).toBe("Пароль");
+    expect(localizeDefinition("Password", "en")).toBe("Password");
+    for (const label of ["constructor", "__proto__", "toString", "Missing"]) {
+      expect(localizeDefinition(label, "be")).toBe(label);
+    }
+  });
+
   // @lat: [[rtl-chat#Persian locale#Complete locale registration]]
   it("registers Persian resources, RTL direction and English fallback with intact interpolation", () => {
     expect(APP_LOCALES).toContain("fa");

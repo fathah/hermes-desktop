@@ -18,6 +18,18 @@ The active memory provider is escaped once before interpolation into translated 
 
 [[src/renderer/src/screens/Memory/MemoryProviders.test.tsx]] renders actual translations in every supported locale and verifies normal names, markup, and literal HTML entities inside the provider label.
 
+## Localized credential dialogs
+
+Translation labels are plain text. Password dialogs escape values before interpolation into HTML, and definition lookups fall back to the original label unless the locale dictionary owns the entry.
+
+### Sudo translation escaping
+
+[[src/main/sudoCreds.ts#buildSudoDialogHtml]] uses the shared askpass escaping for visible prompts, buttons and the password placeholder. A rendered HTML test checks that reserved characters appear literally.
+
+### Definition dictionary fallback
+
+[[src/shared/i18n/definitions.ts#localizeDefinition]] translates the explicit Belarusian entries and preserves missing labels, including names inherited from JavaScript's object prototype.
+
 ## Verified Windows bootstrap
 
 Windows downloads immutable bootstrap bytes and checks SHA-256 before converting UTF-8 for PowerShell 5.1 or executing the script. Verification failure cannot become install success.

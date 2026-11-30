@@ -52,6 +52,20 @@ Menu, updater, and context-menu behavior live in focused modules.
 
 Release builds keep a Help-menu Developer Tools toggle as a production diagnostics escape hatch without changing renderer sandbox or Node isolation.
 
+### Application menu locale
+
+The main process rebuilds the application menu after a locale change is saved. Saving the same locale again leaves the existing menu in place.
+
+The startup menu callback is shared with the locale IPC handler. The menu test changes the saved locale from English to Belarusian and back and verifies the translated label at each step.
+
+### Standalone translation fallback
+
+Renderer components outside the app i18n provider reuse the shared translation function across renders so dependent effects stay stable. The fallback supports the same interpolation arguments.
+
+### Localized definition callbacks
+
+The definition translator keeps its identity until the locale changes. Gateway search depends on that translator so a locale change updates matches for the existing query.
+
 ## IPC Registry
 
 Renderer IPC handlers are isolated from app bootstrap so the registry can be split by domain.

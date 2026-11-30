@@ -1,4 +1,10 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from "@testing-library/react";
 import { vi } from "vitest";
 import {
   DEFAULT_ACTIVE_LOCALE,
@@ -6,7 +12,7 @@ import {
   type AppLocale,
 } from "../../../shared/i18n";
 import { I18nProvider } from "./I18nProvider";
-import { useI18n } from "./useI18n";
+import { useI18n, useLocalize } from "./useI18n";
 
 function Probe(): React.JSX.Element {
   const { t } = useI18n();
@@ -69,6 +75,33 @@ describe("I18nProvider", () => {
     expect(
       await screen.findByText("Welcome to Hermes One"),
     ).toBeInTheDocument();
+  });
+
+  // @lat: [[main-process#App Chrome Helpers#Standalone translation fallback]]
+  it("keeps the fallback translator stable across standalone renders", () => {
+    const { result, rerender } = renderHook(useI18n);
+    const translate = result.current.t;
+    expect(translate("common.updateAvailable", { version: "1.2.3" })).toContain(
+      "1.2.3",
+    );
+    rerender();
+    expect(result.current.t).toBe(translate);
+  });
+
+  // @lat: [[main-process#App Chrome Helpers#Localized definition callbacks]]
+  it("updates the definition translator only when the locale changes", () => {
+    const { result, rerender } = renderHook(useLocalize);
+    const localize = result.current;
+    expect(localize("Password")).toBe("Password");
+    rerender();
+    expect(result.current).toBe(localize);
+
+    act(() => {
+      setSharedLocale("be");
+    });
+    rerender();
+    expect(result.current).not.toBe(localize);
+    expect(result.current("Password")).toBe("Пароль");
   });
 
   it("renders Spanish translations after switching locale", async () => {
