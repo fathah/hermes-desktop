@@ -220,9 +220,15 @@ Two deliberate asymmetries: bundled skills stay local in remote mode (that list 
 
 #### Embedded Skills connection edits
 
-Tools exposes installed Skills for Remote targets. A connection or profile change clears the previous skill list and detail, including when an edit keeps the same connection ID.
+Tools scopes installed Skills to the selected connection, profile and main-issued settings token. It blocks interaction while the target is being revalidated, then clears the previous skill list and detail when the scope changes.
 
-[[src/renderer/src/screens/Layout/Layout.tsx#Layout]] scopes Tools to the connection ID, profile and connection revision. The Layout regression opens a skill on the old host and verifies that its pending detail and uninstall action disappear after a same-ID edit.
+[[src/renderer/src/screens/Layout/Layout.tsx#Layout]] holds the confirmed pane while the settings read is pending. The Layout regression verifies that neither a queued click nor a click during revalidation can uninstall the old skill. The old detail and its pending reply cannot appear after the same-ID edit is confirmed.
+
+#### MCP drafts survive connection renames
+
+A connection label change preserves the confirmed settings token and mode. The same Tools pane retains its open MCP editor and unsaved URL while the target is revalidated.
+
+The Layout regression defers the target and mode reads after a rename, then verifies that the same editor resumes with its unsaved value and existing server list.
 
 ## Profiles page
 
