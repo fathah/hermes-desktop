@@ -22,7 +22,7 @@ export function useI18n(): {
   return {
     locale: value?.locale ?? getLocale(),
     setLocale: value?.setLocale ?? setSharedLocale,
-    t: value ? t : (key, options) => sharedT(key, options),
+    t: value ? t : sharedT,
   };
 }
 

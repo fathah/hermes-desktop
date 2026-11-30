@@ -1,4 +1,10 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from "@testing-library/react";
 import { vi } from "vitest";
 import {
   DEFAULT_ACTIVE_LOCALE,
@@ -69,6 +75,17 @@ describe("I18nProvider", () => {
     expect(
       await screen.findByText("Welcome to Hermes One"),
     ).toBeInTheDocument();
+  });
+
+  // @lat: [[main-process#App Chrome Helpers#Standalone translation fallback]]
+  it("keeps the fallback translator stable across standalone renders", () => {
+    const { result, rerender } = renderHook(useI18n);
+    const translate = result.current.t;
+    expect(translate("common.updateAvailable", { version: "1.2.3" })).toContain(
+      "1.2.3",
+    );
+    rerender();
+    expect(result.current.t).toBe(translate);
   });
 
   it("renders Spanish translations after switching locale", async () => {
