@@ -110,4 +110,36 @@ describe("short partial live replies (#1089)", () => {
     expect(agentText).toEqual(["Hello world"]);
     expect(merged.some((m) => m.id === "d3")).toBe(false);
   });
+
+  // @lat: [[chat-commands#Canonical database tail recovery#Ambiguous short partial reply]]
+  it.each([false, true])(
+    "keeps distinct saved replies for an ambiguous prefix (earlier specific prefix: %s)",
+    (earlierSpecificPrefix) => {
+      const live = [user("s1", "Find it")];
+      if (earlierSpecificPrefix) live.push(agent("s-narrow", "Result: first"));
+      live.push(agent("s-broad", "Result:"));
+      const merged = reconcileStreamedWithDb(live, [
+        user("d1", "Find it"),
+        agent("d-first", "Result: first answer"),
+        {
+          id: "d2",
+          kind: "tool_call",
+          role: "agent",
+          callId: "c1",
+          name: "search",
+          args: "{}",
+        },
+        agent("d-second", "Result: second answer"),
+      ]);
+
+      expect(merged).toContainEqual(agent("s-broad", "Result:"));
+      expect(merged).toContainEqual(agent("d-second", "Result: second answer"));
+      expect(merged).toContainEqual(
+        expect.objectContaining({
+          id: earlierSpecificPrefix ? "s-narrow" : "d-first",
+          content: "Result: first answer",
+        }),
+      );
+    },
+  );
 });

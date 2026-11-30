@@ -92,9 +92,13 @@ A longer database record cannot rewrite an optimistic user submission, preservin
 
 ### Short partial reply folds into its turn
 
-A live reply cut off before the 200-character match key never meets its database row. The unmatched database reply that strictly extends it in the same turn completes the live row once.
+A live reply cut off before the 200-character match key never meets its database row. A unique unmatched database reply that strictly extends it in the same turn completes the live row once.
 
 [[src/renderer/src/screens/Chat/sessionHistory.ts#foldShortPartialReplies]] keeps the live id and position. Replies in other turns, across a tool call the live feed showed, or that diverge stay separate.
+
+### Ambiguous short partial reply
+
+If two saved replies extend the same unmatched live prefix, reconciliation preserves both saved replies and the live row. A saved reply already folded into another live row still counts toward ambiguity.
 
 ## Busy refusal preserves conversation
 

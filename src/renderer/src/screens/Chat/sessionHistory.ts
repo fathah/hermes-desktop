@@ -912,10 +912,11 @@ export function reconcileStreamedWithDb(
  * Match keys use the first 200 normalized characters, so a live reply cut
  * off before 200 characters ("Hello") never meets its database row
  * ("Hello world") and both survive (#1089). Within one turn (between user
- * rows, and between tool rows the live feed showed), an unmatched live assistant bubble whose
- * readable text the unmatched database bubble strictly extends takes that row's content and metadata via
- * [[mergeDbMetadataIntoStreamed]], keeping the live id and position; the
- * database copy is dropped. Each database row completes at most one live row.
+ * rows and tool rows the live feed showed), only one unmatched database
+ * bubble may strictly extend the live text. Its content and metadata replace
+ * the live bubble through [[mergeDbMetadataIntoStreamed]], preserving the live
+ * id and position. Multiple possible completions keep all affected rows
+ * visible. Each database row completes at most one live row.
  */
 function foldShortPartialReplies(
   messages: ReadonlyArray<ChatMessage>,
@@ -936,17 +937,25 @@ function foldShortPartialReplies(
       if (!streamedIds.has(live.id) || consumedIds.has(live.id)) continue;
       const liveText = normalizeBubbleContentForMatch(live.content || "");
       if (!liveText) continue;
+      let completion: ChatBubbleMessage | undefined;
       for (let j = turnStart; j < end; j++) {
         const db = output[j];
-        if (j === i || drop.has(db.id) || !isAgentBubble(db)) continue;
-        if (streamedIds.has(db.id)) continue;
+        if (!isAgentBubble(db) || streamedIds.has(db.id)) continue;
         const dbText = normalizeBubbleContentForMatch(db.content || "");
         if (dbText.length <= liveText.length || !dbText.startsWith(liveText)) {
           continue;
         }
-        output[i] = mergeDbMetadataIntoStreamed(live, db);
-        drop.add(db.id);
-        break;
+        // A saved row remains evidence of ambiguity even if it already
+        // completed an earlier live bubble in this span.
+        if (completion) {
+          completion = undefined;
+          break;
+        }
+        completion = db;
+      }
+      if (completion && !drop.has(completion.id)) {
+        output[i] = mergeDbMetadataIntoStreamed(live, completion);
+        drop.add(completion.id);
       }
     }
   };
