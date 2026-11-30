@@ -83,6 +83,51 @@ describe("expectedEnvKeyForModel — URL fallback for custom/auto providers", ()
     expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
     expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
   });
+  // @lat: [[provider-setup#Standard Compute provider preset#Installer readiness]]
+  it.each([
+    ["https://api.stdcmpt.com/v1", "STDCMPT_API_KEY"],
+    ["https://openai.com:password@api.stdcmpt.com:443/v1", "STDCMPT_API_KEY"],
+    ["https://API.STDCMPT.COM/v1", "STDCMPT_API_KEY"],
+    ["https://api.stdcmpt.com.attacker.example/v1", null],
+    ["https://api.stdcmpt.com@evil.example/v1", null],
+    ["https://evil.example/api.stdcmpt.com/v1", null],
+  ])(
+    "resolves Standard Compute installer credentials for %s",
+    (url, expected) => {
+      expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
+      expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
+    },
+  );
+  // @lat: [[provider-setup#Runcrate provider preset#Installer readiness]]
+  it.each([
+    ["https://api.runcrate.ai/v1", "RUNCRATE_API_KEY"],
+    ["https://openai.com:password@api.runcrate.ai:443/v1", "RUNCRATE_API_KEY"],
+    ["https://API.RUNCRATE.AI/v1", "RUNCRATE_API_KEY"],
+    ["https://api.runcrate.ai.attacker.example/v1", null],
+    ["https://api.runcrate.ai@evil.example/v1", null],
+    ["https://evil.example/api.runcrate.ai/v1", null],
+  ])("resolves Runcrate installer credentials for %s", (url, expected) => {
+    expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
+    expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
+  });
+  // @lat: [[provider-setup#AI Stupid Level provider preset#Installer readiness]]
+  it.each([
+    ["https://aistupidlevel.info/v1", "AISTUPIDLEVEL_API_KEY"],
+    [
+      "https://openai.com:password@aistupidlevel.info:443/v1",
+      "AISTUPIDLEVEL_API_KEY",
+    ],
+    ["https://AISTUPIDLEVEL.INFO/v1", "AISTUPIDLEVEL_API_KEY"],
+    ["https://aistupidlevel.info.attacker.example/v1", null],
+    ["https://aistupidlevel.info@evil.example/v1", null],
+    ["https://evil.example/aistupidlevel.info/v1", null],
+  ])(
+    "resolves AI Stupid Level installer credentials for %s",
+    (url, expected) => {
+      expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
+      expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
+    },
+  );
   it.each([
     [
       "https://user:pass@api.cheaperinference.com:443/v1",
