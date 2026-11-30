@@ -1,4 +1,9 @@
-import { act, render as rtlRender, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  render as rtlRender,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { StatusBar } from "./StatusBar";
@@ -10,8 +15,9 @@ import { I18nProvider } from "../../components/I18nProvider";
 const render = (
   ui: Parameters<typeof rtlRender>[0],
 ): ReturnType<typeof rtlRender> => rtlRender(<I18nProvider>{ui}</I18nProvider>);
-const wrap = (ui: Parameters<typeof rtlRender>[0]): Parameters<typeof rtlRender>[0] =>
-  <I18nProvider>{ui}</I18nProvider>;
+const wrap = (
+  ui: Parameters<typeof rtlRender>[0],
+): Parameters<typeof rtlRender>[0] => <I18nProvider>{ui}</I18nProvider>;
 
 const usage: SessionUsage = {
   contextTokens: 38_200,

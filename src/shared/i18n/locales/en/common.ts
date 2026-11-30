@@ -73,8 +73,7 @@ export default {
   usageContextExceeded:
     "Context: {{used}} tokens — above the assumed {{total}} window, so that size is probably wrong (set model.context_length)",
   usageContextNoWindow: "Context: {{used}} tokens (window unknown)",
-  usageSession:
-    "Session: {{in}} in, {{out}} out, {{total}} total",
+  usageSession: "Session: {{in}} in, {{out}} out, {{total}} total",
   usageEstimated: "Context is estimated from the transcript (≈ chars ÷ 4).",
   usageCacheRead: "Cache read: {{tokens}}",
   usageCacheWrite: "Cache write: {{tokens}}",

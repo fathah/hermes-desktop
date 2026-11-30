@@ -107,7 +107,8 @@ export default {
   errDispatch: "Не ўдалося запусціць дыспетчар",
 
   // Tooltips & buttons
-  hqBoardTooltip: "Дошка штаб-кватэры Claw3D (люстраная копія толькі для чытання)",
+  hqBoardTooltip:
+    "Дошка штаб-кватэры Claw3D (люстраная копія толькі для чытання)",
   dismissError: "Схаваць памылку",
   closeTaskDetails: "Закрыць дэталі задачы",
 } as const;

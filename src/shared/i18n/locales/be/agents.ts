@@ -98,9 +98,11 @@ export default {
   syncSignedOutHint:
     "Увайдзіце ў свой акаўнт Hermes One на старонцы «Правайдэры», каб ствараць рэзервовыя копіі агентаў у воблаку.",
   syncUpToDate: "Сінхранізаваны з вашым акаўнтам Hermes One",
-  syncSummary: "Сінхранізавана — адпраўлена: {{pushed}}, атрымана: {{pulled}}, новых: {{created}}",
+  syncSummary:
+    "Сінхранізавана — адпраўлена: {{pushed}}, атрымана: {{pulled}}, новых: {{created}}",
   syncErrors: "Сінхранізацыя завершана, памылак: {{count}}",
-  syncUnauthorized: "Сесія скончылася — увайдзіце зноў на старонцы «Правайдэры»",
+  syncUnauthorized:
+    "Сесія скончылася — увайдзіце зноў на старонцы «Правайдэры»",
   syncFailed: "Не ўдалося сінхранізаваць",
   syncTitle: "Сінхранізацыя з воблакам",
   syncPaneSubtitle:

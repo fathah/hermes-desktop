@@ -95,8 +95,7 @@ export const DEFINITIONS_BE: Record<string, string> = {
     "Карыстальнікі Signal, якім дазволена карыстацца ботам (праз коску)",
   "Legacy Desktop Signal phone number setting":
     "Старая налада нумара тэлефона Signal для праграмы",
-  "Enable the WhatsApp gateway adapter":
-    "Уключыць адаптар шлюза WhatsApp",
+  "Enable the WhatsApp gateway adapter": "Уключыць адаптар шлюза WhatsApp",
   "WhatsApp bridge mode": "Рэжым мастка WhatsApp",
   "Comma-separated WhatsApp users allowed to use the bot":
     "Карыстальнікі WhatsApp, якім дазволена карыстацца ботам (праз коску)",
@@ -177,8 +176,7 @@ export const DEFINITIONS_BE: Record<string, string> = {
 
   // ── Messaging platform cards ─────────────────────────────────────────────
   "DMs, groups, and topics": "Асабістыя паведамленні, групы і тэмы",
-  "DMs, channels, and threads":
-    "Асабістыя паведамленні, каналы і галіны",
+  "DMs, channels, and threads": "Асабістыя паведамленні, каналы і галіны",
   "Socket Mode": "Рэжым Socket",
   "Channels and direct messages": "Каналы і асабістыя паведамленні",
   "Rooms and direct messages": "Пакоі і асабістыя паведамленні",
@@ -240,16 +238,14 @@ export const DEFINITIONS_BE: Record<string, string> = {
     "Скіраваць агента падчас працы, не перапыняючы яго",
   "Queue a follow-up to run after the current turn":
     "Паставіць у чаргу наступнае дзеянне пасля бягучага ходу",
-  "Update Hermes to the latest version":
-    "Абнавіць Hermes да апошняй версіі",
+  "Update Hermes to the latest version": "Абнавіць Hermes да апошняй версіі",
   "Search the web": "Знайсці ў сетцы",
   "Generate an image": "Згенераваць выяву",
   "Browse a URL": "Адкрыць URL",
   "Write or execute code": "Напісаць або выканаць код",
   "Read or write files": "Чытаць або запісваць файлы",
   "Run a shell command": "Выканаць каманду абалонкі",
-  "Show available commands and help":
-    "Паказаць даступныя каманды і даведку",
+  "Show available commands and help": "Паказаць даступныя каманды і даведку",
   "List available tools": "Паказаць спіс даступных інструментаў",
   "List installed skills": "Паказаць усталяваныя навыкі",
   "Reload the skills directory without restarting":

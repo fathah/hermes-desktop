@@ -1256,7 +1256,10 @@ export async function runHermesBackup(
   profile?: string,
 ): Promise<{ success: boolean; path?: string; error?: string }> {
   if (!existsSync(HERMES_PYTHON) || !existsSync(HERMES_SCRIPT)) {
-    return { success: false, error: localizeDefinition("Hermes is not installed.") };
+    return {
+      success: false,
+      error: localizeDefinition("Hermes is not installed."),
+    };
   }
   const args = hermesCliArgs();
   if (profile && profile !== "default") args.push("-p", profile);
@@ -1317,7 +1320,10 @@ export async function runHermesImport(
   }
 
   if (!existsSync(HERMES_PYTHON) || !existsSync(HERMES_SCRIPT)) {
-    return { success: false, error: localizeDefinition("Hermes is not installed.") };
+    return {
+      success: false,
+      error: localizeDefinition("Hermes is not installed."),
+    };
   }
   const targetProfile = profile || getActiveProfileNameSync();
   if (!isValidProfileName(targetProfile)) {
@@ -1349,7 +1355,10 @@ export async function runHermesImport(
         ? await dialog.showMessageBox(parentWindow, options)
         : await dialog.showMessageBox(options);
     if (result.response !== 1) {
-      return { success: false, error: localizeDefinition("Backup import cancelled.") };
+      return {
+        success: false,
+        error: localizeDefinition("Backup import cancelled."),
+      };
     }
   } catch {
     return {

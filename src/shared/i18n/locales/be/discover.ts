@@ -25,8 +25,16 @@ export default {
   install_other: "Усталяваць",
   targetProfile: "Усталёўваецца ў актыўны профіль",
   actions: {
-    install: { setup: "Усталяваць", working: "Усталяванне…", done: "Усталявана" },
-    connect: { setup: "Падключыць", working: "Падключэнне…", done: "Падключана" },
+    install: {
+      setup: "Усталяваць",
+      working: "Усталяванне…",
+      done: "Усталявана",
+    },
+    connect: {
+      setup: "Падключыць",
+      working: "Падключэнне…",
+      done: "Падключана",
+    },
     create: { setup: "Стварыць", working: "Стварэнне…", done: "Створана" },
   },
   installedSegment: "Усталяваныя",

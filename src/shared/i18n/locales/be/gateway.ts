@@ -14,8 +14,7 @@ export default {
   startExited:
     "Шлюз быў запушчаны, але зноў спыніўся, не паспеўшы стаць гатовым.",
   checkLog: "Праверце журнал шлюза:",
-  gatewayHint:
-    "Злучае Hermes з Telegram, Discord, Slack і іншымі платформамі",
+  gatewayHint: "Злучае Hermes з Telegram, Discord, Slack і іншымі платформамі",
   subtitle: "Платформы паведамленняў, да якіх можа падключыцца Hermes.",
   refreshTooltip: "Абнавіць стан платформ",
   refresh: "Абнавіць",

@@ -13,7 +13,10 @@ vi.mock("../src/shared/i18n/definitions", () => ({
 it("renders translated sudo labels and the placeholder as literal text", () => {
   const label = `Беларускі <b>тэкст</b> & "двукоссі" камп'ютар`;
   vi.mocked(localizeDefinition).mockReturnValue(label);
-  const html = new DOMParser().parseFromString(buildSudoDialogHtml(), "text/html");
+  const html = new DOMParser().parseFromString(
+    buildSudoDialogHtml(),
+    "text/html",
+  );
 
   for (const selector of [".title", ".prompt", "#cancel", "#ok"]) {
     expect(html.querySelector(selector)?.textContent).toBe(label);

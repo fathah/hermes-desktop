@@ -151,7 +151,9 @@ function DiscoverContent({
           })),
         );
       } catch (e) {
-        setError(e instanceof Error ? e.message : localizeDefinition("Failed to load"));
+        setError(
+          e instanceof Error ? e.message : localizeDefinition("Failed to load"),
+        );
         setCatalog(EMPTY);
       } finally {
         setLoading(false);

@@ -158,7 +158,9 @@ export function useVoiceInput(
       setRecording(true);
       setError(null);
     } catch {
-      setError(localizeDefinition("Microphone access was denied or is unavailable."));
+      setError(
+        localizeDefinition("Microphone access was denied or is unavailable."),
+      );
       setRecording(false);
     }
   }, [canRecord, stopStream, transcribeAccumulated]);

@@ -75,8 +75,7 @@ export default {
   usageContextExceeded:
     "Кантэкст: {{used}} токенаў — больш за меркаванае акно {{total}}, таму гэты памер, хутчэй за ўсё, няправільны (задайце model.context_length)",
   usageContextNoWindow: "Кантэкст: {{used}} токенаў (акно невядомае)",
-  usageSession:
-    "Сесія: {{in}} уваходных, {{out}} выходных, {{total}} усяго",
+  usageSession: "Сесія: {{in}} уваходных, {{out}} выходных, {{total}} усяго",
   usageEstimated: "Кантэкст ацэнены па транскрыпце (≈ знакаў ÷ 4).",
   usageCacheRead: "Чытанне з кэша: {{tokens}}",
   usageCacheWrite: "Запіс у кэш: {{tokens}}",

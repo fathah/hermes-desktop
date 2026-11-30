@@ -35,7 +35,8 @@ export default {
     smarter: "Разумней",
   },
   emptyTitle: "Чым я магу дапамагчы вам сёння?",
-  emptyHint: "Папрасіце напісаць код, адказаць на пытанні, знайсці інфармацыю ў сетцы і многае іншае",
+  emptyHint:
+    "Папрасіце напісаць код, адказаць на пытанні, знайсці інфармацыю ў сетцы і многае іншае",
   suggestionSearch: "Знайсці ў сетцы",
   suggestionReminder: "Стварыць напамін",
   suggestionEmail: "Падсумаваць лісты",
@@ -51,7 +52,8 @@ export default {
     send: "Даслаць",
     skip: "Прапусціць — хай Hermes вырашыць",
     skipped: "Прапушчана — Hermes вырашыў",
-    error: "Не ўдалося перадаць адказ — магчыма, ход ужо скончыўся. Паспрабуйце яшчэ раз.",
+    error:
+      "Не ўдалося перадаць адказ — магчыма, ход ужо скончыўся. Паспрабуйце яшчэ раз.",
   },
   approval: {
     title: "Патрабуецца пацверджанне каманды",
@@ -93,7 +95,8 @@ export default {
   contextUsed: "Выкарыстана {{pct}}% (засталося {{left}}%)",
   contextTokens: "Выкарыстана токенаў: {{used}} / {{total}}",
   contextEstimated: "Ацэнка па транскрыпце размовы",
-  contextCache: "Кэш: {{pct}}% трапленняў (чытана {{read}} / запісана {{write}})",
+  contextCache:
+    "Кэш: {{pct}}% трапленняў (чытана {{read}} / запісана {{write}})",
   removeAttachment: "Прыбраць укладанне",
   dropToAttach: "Перацягніце файлы, каб далучыць",
   dashboardUnavailableFallback:
@@ -127,7 +130,8 @@ export default {
   categoryAgent: "Агент",
   categoryTools: "Інструменты",
   categoryInfo: "Інфармацыя",
-  noUsageData: "Даных пра выкарыстанне пакуль няма. Спачатку дашліце паведамленне.",
+  noUsageData:
+    "Даных пра выкарыстанне пакуль няма. Спачатку дашліце паведамленне.",
   media: {
     open: "Адкрыць",
     saveAs: "Захаваць як…",
@@ -158,7 +162,8 @@ export default {
     persona: "Паказаць бягучую персону",
     version: "Паказаць версію Hermes",
   },
-  queued: "У чарзе паведамленняў: {{count}} — будуць дасланыя, калі агент скончыць",
+  queued:
+    "У чарзе паведамленняў: {{count}} — будуць дасланыя, калі агент скончыць",
   queuedCount: "У чарзе: {{count}}",
   queuedAttachment: "Укладанняў: {{count}}",
   queuedCancel: "Прыбраць з чаргі",
@@ -189,7 +194,8 @@ export default {
     openTerminal: "Адкрыць тэрмінал тут",
     openTerminalFailed: "Не ўдалося адкрыць тэрмінал для гэтай папкі.",
     fileTruncated: "абрэзана",
-    fileTruncatedWarning: "Файл занадта вялікі — паказаныя толькі першыя 100 KB",
+    fileTruncatedWarning:
+      "Файл занадта вялікі — паказаныя толькі першыя 100 KB",
   },
   folderPicker: {
     title: "Выбар працоўнай папкі",

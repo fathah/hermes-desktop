@@ -2,7 +2,11 @@ export default {
   title: "Наладзьце свайго AI-правайдэра",
   subtitle: "Выберыце правайдэра і наладзьце яго, каб пачаць",
   providerCards: {
-    openrouter: { name: "OpenRouter", desc: "200+ мадэляў", tag: "Рэкамендавана" },
+    openrouter: {
+      name: "OpenRouter",
+      desc: "200+ мадэляў",
+      tag: "Рэкамендавана",
+    },
     anthropic: { name: "Anthropic", desc: "Мадэлі Claude", tag: "" },
     openai: { name: "OpenAI", desc: "Мадэлі GPT", tag: "" },
     local: {
@@ -36,11 +40,15 @@ export default {
   remoteGroupLabel: "Аддаленыя API, сумяшчальныя з OpenAI",
   serverUrl: "Базавы URL",
   modelName: "Назва мадэлі",
-  localServerHint: "Пераканайцеся, што ваш лакальны сервер запушчаны, перш чым працягнуць",
-  customServerHint: "Выберыце прадвызначаны варыянт або ўстаўце любы базавы URL, сумяшчальны з OpenAI",
+  localServerHint:
+    "Пераканайцеся, што ваш лакальны сервер запушчаны, перш чым працягнуць",
+  customServerHint:
+    "Выберыце прадвызначаны варыянт або ўстаўце любы базавы URL, сумяшчальны з OpenAI",
   customApiKeyLabel: "API-ключ",
-  customApiKeyHint: "Патрэбны для аддаленых API. Пакіньце пустым для localhost.",
-  defaultModelHint: "Пакіньце пустым, каб выкарыстоўваць прадвызначаную мадэль сервера",
+  customApiKeyHint:
+    "Патрэбны для аддаленых API. Пакіньце пустым для localhost.",
+  defaultModelHint:
+    "Пакіньце пустым, каб выкарыстоўваць прадвызначаную мадэль сервера",
   missingApiKey: "Калі ласка, увядзіце API-ключ",
   missingServerUrl: "Калі ласка, увядзіце URL сервера",
   saveFailed: "Не ўдалося захаваць канфігурацыю",

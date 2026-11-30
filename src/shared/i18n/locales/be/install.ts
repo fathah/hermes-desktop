@@ -27,7 +27,8 @@ export default {
   useExistingBtn: "Выкарыстаць існуючае ўсталяванне",
   useExistingHint:
     "Выберыце папку з вашым існуючым усталяваннем Hermes (тую, што змяшчае папку hermes-agent).",
-  useExistingInvalid: "У гэтай папцы не знойдзена прыдатнае ўсталяванне Hermes.",
+  useExistingInvalid:
+    "У гэтай папцы не знойдзена прыдатнае ўсталяванне Hermes.",
   useExistingDone:
     "Існуючае ўсталяванне зададзена — выйдзіце з Hermes і адкрыйце яго зноў, каб прымяніць.",
   useExistingQuitBtn: "Выйсці з Hermes",

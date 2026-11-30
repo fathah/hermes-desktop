@@ -30,7 +30,7 @@ export default {
   close: "Закрыць",
   cannotLoadClaw3d: "Не ўдаецца загрузіць Claw3D",
   startingClaw3dService: "Запуск службы Claw3D…",
-  clickToStart: 'Націсніце «Запусціць», каб пачаць працу з Claw3D',
+  clickToStart: "Націсніце «Запусціць», каб пачаць працу з Claw3D",
   setupDesc1:
     "Claw3D — гэта асяроддзе 3D-візуалізацыі для вашых агентаў Hermes. Яно дазваляе ўбачыць, як вашы агенты працуюць у інтэрактыўнай прасторы офіса.",
   setupDesc2:
@@ -90,7 +90,8 @@ export default {
   repTellerServing: "абслугоўвае {{name}}",
   repTellerIdle: "Агент не выбраны",
   repTotalBalance: "Агульны баланс",
-  repBalancePlaceholder: "Націсніце «Праверыць баланс», каб загрузіць сумы гэтага агента.",
+  repBalancePlaceholder:
+    "Націсніце «Праверыць баланс», каб загрузіць сумы гэтага агента.",
   repLoadingBalance: "Праверка балансу…",
   repErrorTitle: "Запыт не ўдаўся",
   repRetry: "Паўтарыць",

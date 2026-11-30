@@ -797,7 +797,9 @@ function PlatformCard({
           <BrandLogo provider={platform.id} size={28} />
           <div className="settings-platform-info">
             <div className="gateway-platform-title-row">
-              <span className="settings-platform-label">{tr(platform.name)}</span>
+              <span className="settings-platform-label">
+                {tr(platform.name)}
+              </span>
               <span className={`gateway-state-pill ${status.tone}`}>
                 {status.icon === "ok" ? (
                   <CheckCircle2 size={13} />

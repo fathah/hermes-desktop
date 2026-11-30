@@ -4,8 +4,7 @@ export default {
   historyEmpty: "Пакуль няма запісаў пра запускі",
   historyUnsupported: "Гісторыя запускаў недаступная для гэтага падключэння",
   historyRunOutput: "Вывад",
-  historyOutputPartial:
-    "З сервера даступны толькі пачатак гэтага запуску.",
+  historyOutputPartial: "З сервера даступны толькі пачатак гэтага запуску.",
   historyOutputTruncated: "Вывад скарочаны, каб змясціцца.",
   historyClose: "Схаваць",
   title: "Расклады",
@@ -39,7 +38,8 @@ export default {
   sunday: "Нядзеля",
   cronExpression: "Выраз cron",
   cronPlaceholder: "напр. 0 9 * * 1-5",
-  cronHint: "Стандартны фармат cron: хвіліна, гадзіна, дзень, месяц, дзень тыдня",
+  cronHint:
+    "Стандартны фармат cron: хвіліна, гадзіна, дзень, месяц, дзень тыдня",
   prompt: "Запыт",
   promptPlaceholder: "Увядзіце апісанне задачы, якую выканае агент…",
   deliverTo: "Даставіць у",
