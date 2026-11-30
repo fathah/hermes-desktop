@@ -98,7 +98,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     },
     ref,
   ): React.JSX.Element {
-    const { t } = useI18n();
+    const { t, locale } = useI18n();
     const { spellcheckEnabled } = useChatPreferences();
     const { resolved: resolvedTheme } = useTheme();
     const beamTheme = THEME_APPEARANCE.get(resolvedTheme) ?? "dark";
@@ -325,20 +325,28 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
           command,
           normalizedName: command.name.toLowerCase(),
           normalizedDescription: command.description.toLowerCase(),
+          localizedDescription: localizeDefinition(
+            command.description,
+            locale,
+          ).toLowerCase(),
         })),
-      [slashCommands],
+      [slashCommands, locale],
     );
 
     const filteredSlashCommands = useMemo(() => {
       if (!slashMenuOpen) return [];
       const query = slashFilter.toLowerCase();
+      const descriptionQuery = query.slice(1);
       return searchableSlashCommands
-        .filter(({ normalizedName, normalizedDescription }) => {
-          return (
-            normalizedName.includes(query) ||
-            normalizedDescription.includes(query.slice(1))
-          );
-        })
+        .filter(
+          ({ normalizedName, normalizedDescription, localizedDescription }) => {
+            return (
+              normalizedName.includes(query) ||
+              normalizedDescription.includes(descriptionQuery) ||
+              localizedDescription.includes(descriptionQuery)
+            );
+          },
+        )
         .sort((a, b) => {
           const aStarts = a.normalizedName.startsWith(query);
           const bStarts = b.normalizedName.startsWith(query);
@@ -384,13 +392,13 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     function slashCategoryLabel(category: SlashCommand["category"]): string {
       switch (category) {
         case "chat":
-          return localizeDefinition("Chat");
+          return localizeDefinition("Chat", locale);
         case "info":
-          return localizeDefinition("Pages & settings");
+          return localizeDefinition("Pages & settings", locale);
         case "tools":
-          return localizeDefinition("Tools & skills");
+          return localizeDefinition("Tools & skills", locale);
         case "agent":
-          return localizeDefinition("Hermes Agent");
+          return localizeDefinition("Hermes Agent", locale);
       }
     }
 
@@ -681,7 +689,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
                           {row.command.name?.replace(/^\//, "")}
                         </span>
                         <span className="slash-menu-item-desc">
-                          {localizeDefinition(row.command.description)}
+                          {localizeDefinition(row.command.description, locale)}
                         </span>
                         <span className="slash-menu-item-badge">
                           {slashCategoryLabel(row.command.category)}
