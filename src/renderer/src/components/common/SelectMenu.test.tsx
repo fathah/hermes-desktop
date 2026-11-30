@@ -28,7 +28,7 @@ describe("SelectMenu", () => {
     render(renderMenu({}));
     fireEvent.click(screen.getByRole("button", { name: "Theme" }));
 
-    expect(screen.getByRole("listbox")).toBeInTheDocument();
+    expect(screen.getByRole("listbox", { name: "Theme" })).toBeInTheDocument();
     expect(screen.getAllByRole("option")).toHaveLength(OPTIONS.length);
     expect(screen.getByRole("button", { name: "Theme" })).toHaveAttribute(
       "aria-expanded",
@@ -52,10 +52,33 @@ describe("SelectMenu", () => {
     render(renderMenu({}));
     const trigger = screen.getByRole("button", { name: "Theme" });
     fireEvent.click(trigger);
-    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.keyDown(screen.getByRole("option", { name: "Dark" }), {
+      key: "Escape",
+    });
 
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
+  });
+
+  // @lat: [[settings-select-menu#Keyboard navigation]]
+  it("opens from the keyboard and moves focus without changing selection", () => {
+    const onSelect = vi.fn();
+    render(renderMenu({ onSelect }));
+    const trigger = screen.getByRole("button", { name: "Theme" });
+
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    const dark = screen.getByRole("option", { name: "Dark" });
+    const light = screen.getByRole("option", { name: "Light" });
+    expect(dark).toHaveFocus();
+    fireEvent.keyDown(dark, { key: "End" });
+    expect(light).toHaveFocus();
+    fireEvent.keyDown(light, { key: "Home" });
+    expect(dark).toHaveFocus();
+    fireEvent.keyDown(dark, { key: "ArrowDown" });
+    expect(light).toHaveFocus();
+    fireEvent.keyDown(light, { key: "ArrowUp" });
+    expect(dark).toHaveFocus();
+    expect(onSelect).not.toHaveBeenCalled();
   });
 
   it("closes on an outside mousedown", () => {

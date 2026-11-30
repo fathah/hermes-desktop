@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown } from "lucide-react";
 
 export interface SelectMenuOption {
@@ -18,9 +18,7 @@ interface SelectMenuProps {
 }
 
 /**
- * Dropdown used by the settings panes and the Theme Creator. The
- * `.settings-language-*` classes are inherited from the language picker it was
- * extracted from, so both surfaces keep the same styling.
+ * Settings dropdown with the same styling as the language picker.
  */
 export function SelectMenu({
   value,
@@ -33,7 +31,9 @@ export function SelectMenu({
   const [isOpen, setIsOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const listId = useId();
+  const triggerId = `${listId}-trigger`;
 
   useEffect(() => {
     if (disabled && isOpen) setIsOpen(false);
@@ -46,32 +46,82 @@ export function SelectMenu({
         setIsOpen(false);
       }
     }
-    function handleKey(event: KeyboardEvent): void {
-      if (event.key === "Escape") {
-        setIsOpen(false);
-        triggerRef.current?.focus();
-      }
-    }
     document.addEventListener("mousedown", handleClickOutside);
-    document.addEventListener("keydown", handleKey);
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
-      document.removeEventListener("keydown", handleKey);
     };
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const list = listRef.current;
+    const selected = list?.querySelector<HTMLButtonElement>(
+      '[aria-selected="true"]',
+    );
+    (
+      selected ?? list?.querySelector<HTMLButtonElement>('[role="option"]')
+    )?.focus();
   }, [isOpen]);
 
   const selected = options.find((option) => option.value === value);
   const shown = triggerLabel ?? selected?.label ?? value;
 
+  function handleListKey(event: KeyboardEvent<HTMLDivElement>): void {
+    const items = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>(
+        '[role="option"]',
+      ),
+    );
+    const current = items.findIndex((item) => item === event.target);
+    let next: number;
+    switch (event.key) {
+      case "ArrowDown":
+        next = Math.min(current + 1, items.length - 1);
+        break;
+      case "ArrowUp":
+        next = Math.max(0, current - 1);
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = items.length - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    items[next]?.focus();
+  }
+
   return (
-    // shortcut: absolute panel, clipped by overflow ancestors; portal when a
-    // scrollable pane needs it.
-    <div className="settings-language-select" ref={ref}>
+    <div
+      className="settings-language-select"
+      ref={ref}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget))
+          setIsOpen(false);
+      }}
+      onKeyDown={(event) => {
+        if (isOpen && event.key === "Escape") {
+          event.stopPropagation();
+          setIsOpen(false);
+          triggerRef.current?.focus();
+        }
+      }}
+    >
       <button
+        id={triggerId}
         ref={triggerRef}
         type="button"
         className="settings-language-trigger"
         onClick={() => setIsOpen((open) => !open)}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            setIsOpen(true);
+          }
+        }}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         aria-controls={isOpen ? listId : undefined}
@@ -82,7 +132,14 @@ export function SelectMenu({
         <ChevronDown size={14} />
       </button>
       {isOpen && !disabled && (
-        <div className="settings-language-dropdown" id={listId} role="listbox">
+        <div
+          className="settings-language-dropdown"
+          id={listId}
+          ref={listRef}
+          role="listbox"
+          aria-labelledby={triggerId}
+          onKeyDown={handleListKey}
+        >
           {options.map((option) => {
             const active = option.value === value;
             return (
@@ -90,6 +147,7 @@ export function SelectMenu({
                 key={option.value}
                 type="button"
                 role="option"
+                tabIndex={-1}
                 aria-selected={active}
                 className={`settings-language-option ${active ? "active" : ""}`}
                 onClick={() => {
