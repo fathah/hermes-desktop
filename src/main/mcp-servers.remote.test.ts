@@ -15,7 +15,8 @@ const { request, connection } = vi.hoisted(() => ({
 vi.mock("./hermes", () => ({
   getApiUrl: () => "http://r:9119",
   getRemoteAuthHeader: () => ({}),
-  isRemoteMode: () => true,
+  isRemoteMode: (conn = connection.current) =>
+    conn.mode === "remote" || conn.mode === "ssh",
 }));
 vi.mock("./config", () => ({
   getConnectionConfig: () => connection.current,
@@ -26,11 +27,16 @@ vi.mock("./utils", () => ({
 }));
 vi.mock("./remote-api", () => ({ remoteDashboardRequestJson: request }));
 
-import { listMcpServers, listMcpCatalog } from "./mcp-servers";
+import {
+  listMcpServers,
+  listMcpCatalog,
+  setMcpServerEnabled,
+} from "./mcp-servers";
 
 describe("remote MCP requests", () => {
   beforeEach(() => {
     request.mockReset();
+    connection.current.mode = "remote";
     connection.current.remoteAuthMode = "oauth";
   });
 
@@ -99,6 +105,42 @@ describe("remote MCP requests", () => {
     await expect(listMcpServers("work")).resolves.toEqual([]);
     expect(bare).toHaveBeenCalledWith(
       "http://r:9119/api/mcp/servers?profile=work",
+      expect.anything(),
+    );
+  });
+
+  it("preserves non-default profile query param for SSH tunnel Dashboard requests", async () => {
+    connection.current.mode = "ssh";
+    const bare = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          servers: [{ name: "example-mcp", url: "https://x", enabled: true }],
+        }),
+      ),
+    );
+    vi.stubGlobal("fetch", bare);
+
+    const servers = await listMcpServers("example-profile");
+    expect(servers.map((server) => server.name)).toEqual(["example-mcp"]);
+    expect(bare).toHaveBeenCalledWith(
+      "http://r:9119/api/mcp/servers?profile=example-profile",
+      expect.objectContaining({ headers: {} }),
+    );
+    expect(request).not.toHaveBeenCalled();
+
+    bare.mockResolvedValueOnce(new Response("{}"));
+    await expect(
+      setMcpServerEnabled("example-mcp", false, "example-profile"),
+    ).resolves.toEqual({ success: true });
+    expect(bare).toHaveBeenLastCalledWith(
+      "http://r:9119/api/mcp/servers/example-mcp/enabled?profile=example-profile",
+      expect.objectContaining({ method: "PUT" }),
+    );
+
+    bare.mockResolvedValueOnce(new Response('{"servers":[]}'));
+    await expect(listMcpServers("default")).resolves.toEqual([]);
+    expect(bare).toHaveBeenLastCalledWith(
+      "http://r:9119/api/mcp/servers",
       expect.anything(),
     );
   });
