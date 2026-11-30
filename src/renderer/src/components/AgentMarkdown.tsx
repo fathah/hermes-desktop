@@ -130,6 +130,7 @@ function CodeBlock({
   const boxDiagram = !isDiff && isBoxDiagram(code);
 
   const linesCount = code.split("\n").length;
+  const showLineNumbers = linesCount > 1;
   const isLong = linesCount > 15 || code.length > 800;
 
   // Trigger lazy load when code block mounts. Box diagrams and diffs never
@@ -155,6 +156,9 @@ function CodeBlock({
       style={_oneDark}
       language={language || "text"}
       PreTag="div"
+      showLineNumbers={showLineNumbers}
+      wrapLines={showLineNumbers}
+      lineNumberStyle={{ color: "var(--text-muted)" }}
       customStyle={{
         margin: 0,
         borderRadius: 0,
