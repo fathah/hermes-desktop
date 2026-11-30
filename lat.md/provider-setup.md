@@ -249,7 +249,7 @@ The Local/Remote preset chips are also branded: each renders the same `BrandLogo
 
 OAuth catalogue subprocesses use the requested profile home. Their model lists and free-model annotations are cached per provider and normalized profile home, so another profile cannot reuse them.
 
-[[src/main/model-discovery.ts#discoverProviderModels]] uses [[src/main/utils.ts#profileHome]] for both subprocess configuration and cache identity. Default and omitted profiles share the root home. [[tests/oauth-model-discovery.test.ts]] verifies the subprocess boundary and switching back to a previously cached profile.
+[[src/main/model-discovery.ts#discoverProviderModels]] uses [[src/main/utils.ts#profileHome]] for both subprocess configuration and cache identity. Default and omitted profiles share the root home. [[tests/oauth-model-discovery.test.ts]] verifies the subprocess boundary with platform-native path separators and checks switching back to a previously cached profile.
 
 ## MiniMax text model choices
 

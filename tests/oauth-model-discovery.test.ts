@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -87,7 +88,7 @@ describe("OAuth provider model discovery", () => {
     behavior.stdout = '["profile-model"]';
     await discoverProviderModels("openai-codex", undefined, undefined, "work");
     expect(execFileSpy.mock.calls[0][2]).toMatchObject({
-      env: { HERMES_HOME: "/tmp/hermes-home/profiles/work" },
+      env: { HERMES_HOME: join("/tmp/hermes-home", "profiles", "work") },
     });
   });
 
