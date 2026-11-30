@@ -363,7 +363,7 @@ An isolated fixture selects the preset and enters a model ID and fake key. Actua
 
 MartLLM is an optional paid OpenAI-compatible gateway preset, with a dedicated API-key field and model discovery. One key reaches text, image, video and speech models.
 
-Select **Local / OpenAI-Compatible** during setup, then **MartLLM** under remote APIs. Get a key from https://martllm.com/signup, paste it, fetch models and select a chat model such as `deepseek/deepseek-v4-flash`. The preset uses https://api.martllm.com/v1 and stores models as `custom` with that base URL. Model IDs use the `vendor/model` form and are preserved. Prices per model are at https://martllm.com/models and setup is at https://martllm.com/docs/quickstart.
+Select **Local / OpenAI-Compatible** during setup, then **MartLLM** under remote APIs. Get a key from https://martllm.com/signup, paste it and enter a chat model ID such as `deepseek/deepseek-v4-flash`. To fetch the catalog, finish setup and open the model picker under Providers. The preset uses https://api.martllm.com/v1 and stores models as `custom` with that base URL. Model IDs use the `vendor/model` form and are preserved. Prices per model are at https://martllm.com/models and setup is at https://martllm.com/docs/quickstart.
 
 The key is stored as `MARTLLM_API_KEY`, matching Hermes Agent's hostname-derived variable for `api.martllm.com`. The existing CLI path forwards the selected endpoint's resolved key to this variable and the legacy `OPENAI_API_KEY` slot; no native agent provider id is required.
 
