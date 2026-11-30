@@ -81,9 +81,6 @@ export default {
   usageCacheRead: "Чытанне з кэша: {{tokens}}",
   usageCacheWrite: "Запіс у кэш: {{tokens}}",
   usageCost: "Кошт: {{cost}}",
-  remoteNoticeTitle: "Падключана да аддаленага Hermes",
-  remoteNoticeDesc:
-    "{{feature}} недаступныя ў аддаленым рэжыме. Гэтыя даныя захоўваюцца на серверы і пакуль недаступныя праз API.",
   chatTransport: "Транспарт чату",
   noRecentFolders: "Няма нядаўніх папак",
   openFolder: "Адкрыць папку…",

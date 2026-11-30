@@ -43,6 +43,7 @@ export default {
   atlascloud: "AtlasCloud",
   novita: "NovitaAI",
   requesty: "Requesty",
+  opper: "Opper",
   api_route: "API Route",
   cheaperinference: "Cheaper Inference",
   mistral: "Mistral",
@@ -110,6 +111,8 @@ export default {
   apiRouteApiKey: "Ключ API Route",
   apiRouteHint: "Мультымадэльны шлюз, сумяшчальны з OpenAI",
   requestyHint: "Мультымадэльны шлюз, сумяшчальны з OpenAI",
+  opperApiKey: "API-ключ Opper",
+  opperHint: "Мультымадэльны шлюз, сумяшчальны з OpenAI",
   cheaperinferenceApiKey: "API-ключ Cheaper Inference",
   cheaperinferenceHint:
     "GPT, Claude, Gemini і адкрытыя мадэлі праз Cheaper Inference. Кожная мадэль каштуе на 15–60 % менш за каталожны кошт яе распрацоўшчыка.",

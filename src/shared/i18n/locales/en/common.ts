@@ -79,9 +79,6 @@ export default {
   usageCacheRead: "Cache read: {{tokens}}",
   usageCacheWrite: "Cache write: {{tokens}}",
   usageCost: "Cost: {{cost}}",
-  remoteNoticeTitle: "Connected to remote Hermes",
-  remoteNoticeDesc:
-    "{{feature}} is not available in remote mode. This data lives on the server and is not accessible through the API yet.",
   chatTransport: "Chat transport",
   noRecentFolders: "No recent folders",
   openFolder: "Open folder...",
