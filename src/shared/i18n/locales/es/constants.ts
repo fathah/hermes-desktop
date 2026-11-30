@@ -47,6 +47,7 @@ export default {
   opper: "Opper",
   api_route: "API Route",
   martllm: "MartLLM",
+  standardcompute: "Standard Compute",
   mistral: "Mistral",
   // Theme
   themeSystem: "Sistema",
@@ -104,6 +105,8 @@ export default {
   apiRouteHint: "Gateway multimodelo compatible con OpenAI",
   martllmApiKey: "API key de MartLLM",
   martllmHint: "Gateway multimodelo compatible con OpenAI",
+  standardcomputeApiKey: "API key de Standard Compute",
+  standardcomputeHint: "Gateway multimodelo compatible con OpenAI",
   requestyHint: "Gateway multimodelo compatible con OpenAI",
   opperApiKey: "API key de Opper",
   opperHint: "Gateway multimodelo compatible con OpenAI",

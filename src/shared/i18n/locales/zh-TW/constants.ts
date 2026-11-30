@@ -37,6 +37,7 @@ export default {
   opper: "Opper",
   api_route: "API Route",
   martllm: "MartLLM",
+  standardcompute: "Standard Compute",
   mistral: "Mistral",
   // Theme
   themeSystem: "跟隨系統",
@@ -92,6 +93,8 @@ export default {
   apiRouteHint: "相容 OpenAI 的多模型閘道",
   martllmApiKey: "MartLLM API Key",
   martllmHint: "相容 OpenAI 的多模型閘道",
+  standardcomputeApiKey: "Standard Compute API Key",
+  standardcomputeHint: "相容 OpenAI 的多模型閘道",
   requestyHint: "相容 OpenAI 的多模型閘道",
   opperApiKey: "Opper API Key",
   opperHint: "相容 OpenAI 的多模型閘道",

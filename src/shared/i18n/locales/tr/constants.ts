@@ -41,6 +41,7 @@ export default {
   opper: "Opper",
   api_route: "API Route",
   martllm: "MartLLM",
+  standardcompute: "Standard Compute",
   mistral: "Mistral",
   // Theme
   themeSystem: "Sistem",
@@ -99,6 +100,8 @@ export default {
   apiRouteHint: "OpenAI uyumlu çok modelli ağ geçidi",
   martllmApiKey: "MartLLM API Anahtarı",
   martllmHint: "OpenAI uyumlu çok modelli ağ geçidi",
+  standardcomputeApiKey: "Standard Compute API Anahtarı",
+  standardcomputeHint: "OpenAI uyumlu çok modelli ağ geçidi",
   requestyHint: "OpenAI uyumlu çok modelli ağ geçidi",
   opperApiKey: "Opper API Anahtarı",
   opperHint: "OpenAI uyumlu çok modelli ağ geçidi",

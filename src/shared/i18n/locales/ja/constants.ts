@@ -38,6 +38,7 @@ export default {
   opper: "Opper",
   api_route: "API Route",
   martllm: "MartLLM",
+  standardcompute: "Standard Compute",
   mistral: "Mistral",
   // Theme
   themeSystem: "システム",
@@ -93,6 +94,8 @@ export default {
   apiRouteHint: "OpenAI 互換のマルチモデルゲートウェイ",
   martllmApiKey: "MartLLM API キー",
   martllmHint: "OpenAI 互換のマルチモデルゲートウェイ",
+  standardcomputeApiKey: "Standard Compute API キー",
+  standardcomputeHint: "OpenAI 互換のマルチモデルゲートウェイ",
   requestyHint: "OpenAI 互換のマルチモデルゲートウェイ",
   opperApiKey: "Opper API キー",
   opperHint: "OpenAI 互換のマルチモデルゲートウェイ",

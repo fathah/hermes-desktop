@@ -45,6 +45,7 @@ export default {
   opper: "Opper",
   api_route: "API Route",
   martllm: "MartLLM",
+  standardcompute: "Standard Compute",
   mistral: "Mistral",
   // Theme
   themeSystem: "النظام",
@@ -107,6 +108,8 @@ export default {
   apiRouteHint: "بوابة نماذج متعددة متوافقة مع OpenAI",
   martllmApiKey: "مفتاح MartLLM API",
   martllmHint: "بوابة نماذج متعددة متوافقة مع OpenAI",
+  standardcomputeApiKey: "مفتاح Standard Compute API",
+  standardcomputeHint: "بوابة نماذج متعددة متوافقة مع OpenAI",
   requestyHint: "بوابة نماذج متعددة متوافقة مع OpenAI",
   opperApiKey: "مفتاح Opper API",
   opperHint: "بوابة نماذج متعددة متوافقة مع OpenAI",

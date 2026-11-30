@@ -95,6 +95,7 @@ export const PROVIDERS = {
     requesty: "Requesty",
     api_route: "API Route",
     martllm: "MartLLM",
+    standardcompute: "Standard Compute",
     cheaperinference: "Cheaper Inference",
     opper: "Opper",
     openrouter: "constants.openrouterName",
@@ -422,6 +423,7 @@ export const OPENAI_COMPATIBLE_BASE_URLS: Record<string, string> = {
   requesty: "https://router.requesty.ai/v1",
   api_route: "https://global.api-route.com/v1",
   martllm: "https://api.martllm.com/v1",
+  standardcompute: "https://api.stdcmpt.com/v1",
   cheaperinference: "https://api.cheaperinference.com/v1",
   opper: "https://api.opper.ai/v3/compat",
   perplexity: "https://api.perplexity.ai",
@@ -556,6 +558,13 @@ export const LOCAL_PRESETS: LocalPreset[] = [
     baseUrl: "https://api.martllm.com/v1",
     group: "remote",
     envKey: "MARTLLM_API_KEY",
+  },
+  {
+    id: "standardcompute",
+    name: "constants.standardcompute",
+    baseUrl: "https://api.stdcmpt.com/v1",
+    group: "remote",
+    envKey: "STDCMPT_API_KEY",
   },
   {
     id: "requesty",
@@ -963,6 +972,12 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
         label: "constants.martllmApiKey",
         type: "password",
         hint: "constants.martllmHint",
+      },
+      {
+        key: "STDCMPT_API_KEY",
+        label: "constants.standardcomputeApiKey",
+        type: "password",
+        hint: "constants.standardcomputeHint",
       },
       {
         key: "REQUESTY_API_KEY",

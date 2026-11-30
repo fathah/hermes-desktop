@@ -28,6 +28,7 @@ export default {
     opper: "Opper",
     api_route: "API Route",
     martllm: "MartLLM",
+    standardcompute: "Standard Compute",
     cheaperinference: "Cheaper Inference",
     mistral: "Mistral",
     aimlapi: "AIML API",

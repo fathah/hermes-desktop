@@ -31,6 +31,7 @@ export default {
     opper: "Opper",
     api_route: "API Route",
     martllm: "MartLLM",
+    standardcompute: "Standard Compute",
     mistral: "Mistral",
     aimlapi: "AIML API",
   },

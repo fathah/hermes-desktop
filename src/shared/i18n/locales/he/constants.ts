@@ -41,6 +41,7 @@ export default {
   opper: "Opper",
   api_route: "API Route",
   martllm: "MartLLM",
+  standardcompute: "Standard Compute",
   mistral: "Mistral",
   // Theme
   themeSystem: "מערכת",
@@ -99,6 +100,8 @@ export default {
   apiRouteHint: "שער רב-מודלים תואם OpenAI",
   martllmApiKey: "מפתח API של MartLLM",
   martllmHint: "שער רב-מודלים תואם OpenAI",
+  standardcomputeApiKey: "מפתח API של Standard Compute",
+  standardcomputeHint: "שער רב-מודלים תואם OpenAI",
   requestyHint: "שער רב-מודלים תואם OpenAI",
   opperApiKey: "מפתח API של Opper",
   opperHint: "שער רב-מודלים תואם OpenAI",
