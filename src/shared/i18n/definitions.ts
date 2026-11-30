@@ -404,6 +404,6 @@ export function localizeDefinition(
   text: string,
   locale: AppLocale = getLocale(),
 ): string {
-  if (locale !== "be") return text;
+  if (locale !== "be" || !Object.hasOwn(DEFINITIONS_BE, text)) return text;
   return DEFINITIONS_BE[text] ?? text;
 }
