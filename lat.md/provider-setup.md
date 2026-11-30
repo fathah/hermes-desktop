@@ -363,7 +363,7 @@ An isolated fixture selects the preset and enters a model ID and fake key. Actua
 
 AI Stupid Level is an optional OpenAI-compatible router preset, with a dedicated API-key field and authenticated model discovery. Routing modes pick a model per request from measured benchmark results.
 
-Select **Local / OpenAI-Compatible** during setup, then **AI Stupid Level** under remote APIs. Create a router key at https://aistupidlevel.info/router/keys and add your own provider keys to that account, paste the router key, then enter a routing mode such as `auto-tooling` or pick an ID from the fetched list. The preset uses https://aistupidlevel.info/v1 and stores models as `custom` with that base URL. Model IDs are preserved. Routing modes are described at https://aistupidlevel.info/router/docs#strategies. The router accepts text input only.
+Select **Local / OpenAI-Compatible** during setup, then **AI Stupid Level** under remote APIs. Create a router key at https://aistupidlevel.info/router/keys and add your own provider keys to that account. Paste the router key and enter a routing mode such as `auto-tooling` or a known model ID. To fetch the catalog, finish setup and open the model picker under Providers. The preset uses https://aistupidlevel.info/v1 and stores models as `custom` with that base URL. Model IDs are preserved. Routing modes are described at https://aistupidlevel.info/router/docs#strategies. The router accepts text input only.
 
 The key is stored as `AISTUPIDLEVEL_API_KEY`, matching Hermes Agent's hostname-derived variable for `aistupidlevel.info`. The existing CLI path forwards the selected endpoint's resolved key to this variable and the legacy `OPENAI_API_KEY` slot; no native agent provider id is required.
 
