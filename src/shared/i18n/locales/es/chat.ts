@@ -1,4 +1,5 @@
 export default {
+  showEarlierMessages: "Mostrar {{count}} mensajes anteriores",
   title: "Nuevo chat",
   sessionTitle: "Sesión {{id}}",
   noModel: "No hay un modelo configurado",
@@ -108,6 +109,7 @@ export default {
   },
   queued: "{{count}} mensaje(s) en cola — se enviará cuando el agente termine",
   queuedCancel: "Quitar de la cola",
+  copyMessage: "Copiar mensaje",
   worktree: {
     loading: "Cargando",
     empty: "La carpeta está vacía",

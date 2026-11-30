@@ -1,7 +1,13 @@
+import type { ProfileEditorTarget } from "../shared/profile-editor-target";
+import { resolveProfileEditorTarget } from "./profile-editor-target";
 import { execFile } from "child_process";
+import { load as loadYaml } from "js-yaml";
+import { splitSingleYamlDocument } from "./yaml-document";
 import { existsSync, readFileSync } from "fs";
 import { profilePaths, safeWriteFile } from "./utils";
 import { getApiUrl, getRemoteAuthHeader, isRemoteMode } from "./hermes";
+import { getConnectionConfig } from "./config";
+import { remoteDashboardRequestJson } from "./remote-api";
 import { getApiServerKey } from "./config";
 import { getEnhancedPath, HERMES_PYTHON, hermesCliArgs } from "./installer";
 
@@ -212,8 +218,10 @@ function serverBlocks(lines: string[]): Array<{
   lines: string[];
   startOffset: number;
 }> {
-  const blocks: Array<{ name: string; lines: string[]; startOffset: number }> = [];
-  let current: { name: string; lines: string[]; startOffset: number } | null = null;
+  const blocks: Array<{ name: string; lines: string[]; startOffset: number }> =
+    [];
+  let current: { name: string; lines: string[]; startOffset: number } | null =
+    null;
 
   const pushCurrent = (): void => {
     if (!current) return;
@@ -291,9 +299,7 @@ function parseServerBlock(lines: string[]): {
 
   for (let i = 1; i < lines.length; i++) {
     const line = lines[i];
-    const scalar = line.match(
-      /^ {4}([A-Za-z_][A-Za-z0-9_-]*)\s*:\s*(.*)$/,
-    );
+    const scalar = line.match(/^ {4}([A-Za-z_][A-Za-z0-9_-]*)\s*:\s*(.*)$/);
     if (!scalar) continue;
     const key = scalar[1];
     const raw = scalar[2] || "";
@@ -335,11 +341,13 @@ function parseServerBlock(lines: string[]): {
   return result;
 }
 
-function validateServerInput(input: McpServerInput): {
-  ok: true;
-  value: Required<Pick<McpServerInput, "name" | "type">> &
-    Omit<McpServerInput, "name" | "type">;
-} | { ok: false; error: string } {
+function validateServerInput(input: McpServerInput):
+  | {
+      ok: true;
+      value: Required<Pick<McpServerInput, "name" | "type">> &
+        Omit<McpServerInput, "name" | "type">;
+    }
+  | { ok: false; error: string } {
   const name = (input.name || "").trim();
   if (!SERVER_NAME_RE.test(name)) {
     return {
@@ -356,7 +364,10 @@ function validateServerInput(input: McpServerInput): {
   if (input.type === "http") {
     const url = (input.url || "").trim();
     if (!/^https?:\/\//i.test(url)) {
-      return { ok: false, error: "HTTP MCP servers need an http:// or https:// URL." };
+      return {
+        ok: false,
+        error: "HTTP MCP servers need an http:// or https:// URL.",
+      };
     }
     return {
       ok: true,
@@ -365,7 +376,8 @@ function validateServerInput(input: McpServerInput): {
   }
 
   const command = (input.command || "").trim();
-  if (!command) return { ok: false, error: "stdio MCP servers need a command." };
+  if (!command)
+    return { ok: false, error: "stdio MCP servers need a command." };
 
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(input.env || {})) {
@@ -425,8 +437,17 @@ export function upsertMcpServerInConfig(
   const lines = content ? content.split(/\r?\n/) : [];
 
   if (!block) {
-    const prefix = lines.length && lines[lines.length - 1] === "" ? lines.slice(0, -1) : lines;
-    return [...prefix, ...(prefix.length ? [""] : []), "mcp_servers:", ...rendered, ""].join("\n");
+    const prefix =
+      lines.length && lines[lines.length - 1] === ""
+        ? lines.slice(0, -1)
+        : lines;
+    return [
+      ...prefix,
+      ...(prefix.length ? [""] : []),
+      "mcp_servers:",
+      ...rendered,
+      "",
+    ].join("\n");
   }
 
   const nextBlockLines = ["mcp_servers:"];
@@ -444,15 +465,24 @@ export function upsertMcpServerInConfig(
     nextBlockLines.push("");
   }
 
-  lines.splice(block.startLine, block.endLine - block.startLine, ...nextBlockLines);
+  lines.splice(
+    block.startLine,
+    block.endLine - block.startLine,
+    ...nextBlockLines,
+  );
   return lines.join("\n");
 }
 
-export function removeMcpServerFromConfig(content: string, name: string): string {
+export function removeMcpServerFromConfig(
+  content: string,
+  name: string,
+): string {
   const block = findMcpBlock(content);
   if (!block) return content;
 
-  const remaining = serverBlocks(block.lines).filter((server) => server.name !== name);
+  const remaining = serverBlocks(block.lines).filter(
+    (server) => server.name !== name,
+  );
   const lines = content.split(/\r?\n/);
   if (remaining.length === serverBlocks(block.lines).length) return content;
 
@@ -493,7 +523,8 @@ export function setMcpServerEnabledInConfig(
         /^ {4}enabled\s*:/.test(line),
       );
       if (enabledIdx >= 0) {
-        lines[start + enabledIdx] = `    enabled: ${enabled ? "true" : "false"}`;
+        lines[start + enabledIdx] =
+          `    enabled: ${enabled ? "true" : "false"}`;
       } else {
         lines.splice(end, 0, `    enabled: ${enabled ? "true" : "false"}`);
       }
@@ -584,11 +615,51 @@ async function mcpApi<T>(
   init: RequestInit = {},
   profile?: string,
 ): Promise<T> {
+  const conn = getConnectionConfig();
+  if (
+    conn.mode === "remote" &&
+    !(conn.remoteAuthMode === "token" && !conn.apiKey.trim())
+  ) {
+    // Direct Remote: a bare fetch carries no OAuth cookie (401 Unauthorized).
+    const method = (init.method || "GET").toUpperCase() as
+      | "GET"
+      | "POST"
+      | "PUT"
+      | "PATCH"
+      | "DELETE";
+    const body =
+      typeof init.body === "string" && init.body
+        ? JSON.parse(init.body)
+        : undefined;
+    try {
+      const data = await remoteDashboardRequestJson<T>(
+        conn,
+        path,
+        { method, body },
+        profile,
+      );
+      return (data ?? {}) as T;
+    } catch (err) {
+      if (
+        conn.remoteAuthMode === "auto" &&
+        !conn.apiKey.trim() &&
+        err instanceof Error &&
+        err.message === "Remote Hermes dashboard token is not configured."
+      ) {
+        // The shared boundary resolved auto to token mode before rejecting
+        // the absent key. Preserve anonymous access only for that outcome.
+      } else {
+        const statusCode = (err as { statusCode?: number }).statusCode;
+        if (statusCode) Object.assign(err as object, { status: statusCode });
+        throw err;
+      }
+    }
+  }
   const headers: Record<string, string> = {
-    ...getRemoteAuthHeader(),
+    ...getRemoteAuthHeader(conn),
     ...((init.headers as Record<string, string>) || {}),
   };
-  if (!isRemoteMode()) {
+  if (!isRemoteMode(conn)) {
     const apiServerKey = getApiServerKey(profile);
     if (apiServerKey && !headers.Authorization) {
       headers.Authorization = `Bearer ${apiServerKey}`;
@@ -597,7 +668,11 @@ async function mcpApi<T>(
   if (init.body && !headers["Content-Type"]) {
     headers["Content-Type"] = "application/json";
   }
-  const response = await fetch(`${getApiUrl(profile)}${path}`, {
+  const url = new URL(`${getApiUrl(profile, conn)}${path}`);
+  if (conn.mode === "remote" && profile && profile !== "default") {
+    url.searchParams.set("profile", profile);
+  }
+  const response = await fetch(url.toString(), {
     ...init,
     headers,
   });
@@ -627,7 +702,9 @@ function isNotFoundError(err: unknown): boolean {
   );
 }
 
-function unsupportedMcpApiMessage(feature: "catalog" | "install" | "test"): string {
+function unsupportedMcpApiMessage(
+  feature: "catalog" | "install" | "test",
+): string {
   if (feature === "catalog") {
     return "MCP catalog is not available from this Hermes Agent gateway yet. Add a custom MCP server manually.";
   }
@@ -637,7 +714,9 @@ function unsupportedMcpApiMessage(feature: "catalog" | "install" | "test"): stri
   return "MCP server testing is not available from this Hermes Agent gateway yet.";
 }
 
-export async function listMcpServers(profile?: string): Promise<McpServerInfo[]> {
+export async function listMcpServers(
+  profile?: string,
+): Promise<McpServerInfo[]> {
   if (isRemoteMode()) {
     const data = await mcpApi<{ servers?: Record<string, unknown>[] }>(
       "/api/mcp/servers",
@@ -649,22 +728,96 @@ export async function listMcpServers(profile?: string): Promise<McpServerInfo[]>
   return parseMcpServersFromConfig(readConfig(profile));
 }
 
+/** Preserve a captured profile's document and existing server blocks verbatim. */
+// @lat: [[external-memory-providers#Captured MCP YAML safety]]
+function appendCapturedMcpServer(
+  content: string,
+  input: McpServerInput,
+): string {
+  const document = splitSingleYamlDocument(content);
+  if (!document)
+    throw new Error("MCP registration requires one YAML document.");
+  const parsed = loadYaml(content);
+  const emptyDocument = document.body
+    .split(/\r?\n/)
+    .every((line) => !line.trim() || line.trimStart().startsWith("#"));
+  if (
+    parsed !== undefined &&
+    !(parsed === null && emptyDocument) &&
+    (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))
+  )
+    throw new Error("MCP registration requires a YAML mapping.");
+  const existing = (parsed as Record<string, unknown> | undefined)?.mcp_servers;
+  const block = findMcpBlock(document.body);
+  if (
+    existing !== undefined &&
+    !(existing === null && block) &&
+    (existing === null ||
+      typeof existing !== "object" ||
+      Array.isArray(existing))
+  )
+    throw new Error("MCP servers must use a plain YAML mapping.");
+  if (existing && Object.hasOwn(existing, input.name))
+    throw new Error(`MCP server "${input.name}" already exists.`);
+  // Quoted keys, aliases and flow maps need a YAML editor. Do not append a
+  // duplicate root key or rewrite an unsupported existing block.
+  if (existing !== undefined && !block)
+    throw new Error("MCP servers must use a plain YAML mapping.");
+  const newline = content.includes("\r\n") ? "\r\n" : "\n";
+  let insertion = document.body.length;
+  if (block) {
+    insertion = 0;
+    for (let i = 0; i < block.endLine; i++) {
+      const end = document.body.indexOf("\n", insertion);
+      insertion = end < 0 ? document.body.length : end + 1;
+    }
+  }
+  const before = document.body.slice(0, insertion);
+  const after = document.body.slice(insertion);
+  const rendered = renderServerBlock(input).join(newline) + newline;
+  const addition =
+    (before && !before.endsWith("\n") ? newline : "") +
+    (block ? "" : (before ? newline : "") + "mcp_servers:" + newline) +
+    rendered;
+  const body = before + addition + after;
+  const separator =
+    document.prefix && !document.prefix.endsWith("\n") ? newline : "";
+  const result = document.prefix + separator + body + document.suffix;
+  const saved = loadYaml(result) as { mcp_servers?: Record<string, unknown> };
+  if (!saved?.mcp_servers || !Object.hasOwn(saved.mcp_servers, input.name))
+    throw new Error("Could not register the MCP server in this YAML layout.");
+  return result;
+}
+
 export async function addMcpServer(
   input: McpServerInput,
   profile?: string,
+  target?: ProfileEditorTarget,
 ): Promise<McpOperationResult> {
   const validated = validateServerInput(input);
   if (!validated.ok) return { success: false, error: validated.error };
 
   try {
-    if (isRemoteMode()) {
+    if (target) {
+      const captured = resolveProfileEditorTarget(profile, target);
+      if (captured.connection.mode !== "local") {
+        return {
+          success: false,
+          error:
+            "Captured MCP installation is available only on this local machine.",
+        };
+      }
+      profile = captured.profile;
+    }
+    if (!target && isRemoteMode()) {
       await mcpApi(
         "/api/mcp/servers",
         {
           method: "POST",
           body: JSON.stringify({
             name: validated.value.name,
-            url: validated.value.type === "http" ? validated.value.url : undefined,
+            url:
+              validated.value.type === "http" ? validated.value.url : undefined,
             command:
               validated.value.type === "stdio"
                 ? validated.value.command
@@ -679,14 +832,99 @@ export async function addMcpServer(
       return { success: true };
     }
 
+    if (target) {
+      const content = appendCapturedMcpServer(
+        readConfig(profile),
+        validated.value,
+      );
+      safeWriteFile(configFilePath(profile), content);
+      return { success: true };
+    }
+
     const existing = parseMcpServersFromConfig(readConfig(profile));
     if (existing.some((server) => server.name === validated.value.name)) {
-      return { success: false, error: `MCP server "${validated.value.name}" already exists.` };
+      return {
+        success: false,
+        error: `MCP server "${validated.value.name}" already exists.`,
+      };
     }
-    writeConfig(upsertMcpServerInConfig(readConfig(profile), validated.value), profile);
+    writeConfig(
+      upsertMcpServerInConfig(readConfig(profile), validated.value),
+      profile,
+    );
     return { success: true };
   } catch (err) {
-    return { success: false, error: (err as Error).message || "Failed to add MCP server." };
+    return {
+      success: false,
+      error: (err as Error).message || "Failed to add MCP server.",
+    };
+  }
+}
+
+export async function updateMcpServer(
+  originalName: string,
+  input: McpServerInput,
+  profile?: string,
+): Promise<McpOperationResult> {
+  const validated = validateServerInput(input);
+  if (!validated.ok) return { success: false, error: validated.error };
+
+  try {
+    if (isRemoteMode()) {
+      // Remote has no rename-in-place; drop the old entry if the name changed.
+      if (originalName !== validated.value.name) {
+        await mcpApi(
+          `/api/mcp/servers/${encodeURIComponent(originalName)}`,
+          { method: "DELETE" },
+          profile,
+        );
+      }
+      await mcpApi(
+        "/api/mcp/servers",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            name: validated.value.name,
+            url:
+              validated.value.type === "http" ? validated.value.url : undefined,
+            command:
+              validated.value.type === "stdio"
+                ? validated.value.command
+                : undefined,
+            args: validated.value.args || [],
+            env: validated.value.env || {},
+            auth: validated.value.auth,
+          }),
+        },
+        profile,
+      );
+      return { success: true };
+    }
+
+    let config = readConfig(profile);
+    const renamed = originalName !== validated.value.name;
+    if (
+      renamed &&
+      parseMcpServersFromConfig(config).some(
+        (server) => server.name === validated.value.name,
+      )
+    ) {
+      return {
+        success: false,
+        error: `MCP server "${validated.value.name}" already exists.`,
+      };
+    }
+    if (renamed) {
+      config = removeMcpServerFromConfig(config, originalName);
+    }
+    // upsert overwrites the same-named entry in place — atomic, no delete gap.
+    writeConfig(upsertMcpServerInConfig(config, validated.value), profile);
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error: (err as Error).message || "Failed to update MCP server.",
+    };
   }
 }
 
@@ -696,15 +934,22 @@ export async function removeMcpServer(
 ): Promise<McpOperationResult> {
   try {
     if (isRemoteMode()) {
-      await mcpApi(`/api/mcp/servers/${encodeURIComponent(name)}`, {
-        method: "DELETE",
-      }, profile);
+      await mcpApi(
+        `/api/mcp/servers/${encodeURIComponent(name)}`,
+        {
+          method: "DELETE",
+        },
+        profile,
+      );
       return { success: true };
     }
     writeConfig(removeMcpServerFromConfig(readConfig(profile), name), profile);
     return { success: true };
   } catch (err) {
-    return { success: false, error: (err as Error).message || "Failed to remove MCP server." };
+    return {
+      success: false,
+      error: (err as Error).message || "Failed to remove MCP server.",
+    };
   }
 }
 
@@ -722,10 +967,16 @@ export async function setMcpServerEnabled(
       );
       return { success: true };
     }
-    writeConfig(setMcpServerEnabledInConfig(readConfig(profile), name, enabled), profile);
+    writeConfig(
+      setMcpServerEnabledInConfig(readConfig(profile), name, enabled),
+      profile,
+    );
     return { success: true };
   } catch (err) {
-    return { success: false, error: (err as Error).message || "Failed to update MCP server." };
+    return {
+      success: false,
+      error: (err as Error).message || "Failed to update MCP server.",
+    };
   }
 }
 
@@ -746,7 +997,11 @@ export async function testMcpServer(
       ok?: boolean;
       error?: string;
       tools?: Array<{ name: string; description: string }>;
-    }>(`/api/mcp/servers/${encodeURIComponent(name)}/test`, { method: "POST" }, profile);
+    }>(
+      `/api/mcp/servers/${encodeURIComponent(name)}/test`,
+      { method: "POST" },
+      profile,
+    );
     return {
       success: data.ok !== false,
       error: data.error,
@@ -756,13 +1011,18 @@ export async function testMcpServer(
     if (isNotFoundError(err)) {
       return { success: false, error: unsupportedMcpApiMessage("test") };
     }
-    return { success: false, error: (err as Error).message || "Failed to test MCP server." };
+    return {
+      success: false,
+      error: (err as Error).message || "Failed to test MCP server.",
+    };
   }
 }
 
-export async function listMcpCatalog(
-  profile?: string,
-): Promise<{ entries: McpCatalogEntry[]; diagnostics: unknown[]; error?: string }> {
+export async function listMcpCatalog(profile?: string): Promise<{
+  entries: McpCatalogEntry[];
+  diagnostics: unknown[];
+  error?: string;
+}> {
   try {
     if (!isRemoteMode()) {
       const result = await runHermesMcpCli(["catalog"], profile);
@@ -829,7 +1089,11 @@ export async function installMcpCatalogEntry(
       return { success: true };
     }
 
-    const data = await mcpApi<{ ok?: boolean; background?: boolean; action?: string }>(
+    const data = await mcpApi<{
+      ok?: boolean;
+      background?: boolean;
+      action?: string;
+    }>(
       "/api/mcp/catalog/install",
       {
         method: "POST",
@@ -846,6 +1110,9 @@ export async function installMcpCatalogEntry(
     if (isNotFoundError(err)) {
       return { success: false, error: unsupportedMcpApiMessage("install") };
     }
-    return { success: false, error: (err as Error).message || "Failed to install MCP server." };
+    return {
+      success: false,
+      error: (err as Error).message || "Failed to install MCP server.",
+    };
   }
 }

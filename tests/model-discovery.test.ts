@@ -46,6 +46,7 @@ describe("model-discovery", () => {
 
   afterEach(async () => {
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
     if (server && server.listening) await close();
     rmSync(testHome, { recursive: true, force: true });
   });
@@ -80,6 +81,47 @@ describe("model-discovery", () => {
     // Sorted alphabetically
     expect(result.models).toEqual(["alpha", "beta", "gamma"]);
   });
+
+  it.each([4096, undefined])(
+    "refreshes expired context metadata initially %s",
+    async (initial) => {
+      let requests = 0;
+      let now = 1_000_000;
+      vi.spyOn(Date, "now").mockImplementation(() => now);
+      server = http.createServer((_req, res) => {
+        requests++;
+        res.end(
+          JSON.stringify({
+            data: [
+              {
+                id: "resizable",
+                context_length: requests === 1 ? initial : 16384,
+              },
+            ],
+          }),
+        );
+      });
+      await listen();
+      const { getModelContextWindow } = await loadDiscovery();
+      const read = (): Promise<number | null> =>
+        getModelContextWindow(
+          "custom",
+          "resizable",
+          baseUrl,
+          undefined,
+          undefined,
+        );
+      expect(await read()).toBe(initial ?? null);
+      now += 60_000;
+      expect(await read()).toBe(initial ?? null);
+      expect(requests).toBe(1);
+      now += 5 * 60_000;
+      expect(await read()).toBe(16384);
+      expect(requests).toBe(2);
+      expect(await read()).toBe(16384);
+      expect(requests).toBe(2);
+    },
+  );
 
   it("returns status=no-key for public custom endpoints when no apiKey is provided or in .env", async () => {
     server = http.createServer(() => {
@@ -541,6 +583,66 @@ describe("model-discovery", () => {
     expect(ctx).toBeNull();
     // Only the discovery call should have hit the server — no re-fetch.
     expect(calls).toBe(1);
+  });
+
+  // A manual `model.context_length` override in config.yaml must win over
+  // /models detection (and the heuristic) for the active model — the primary
+  // fix for providers like qwen that don't advertise context_length.
+  it("getModelContextWindow returns the config override for the active model", async () => {
+    writeFileSync(
+      join(testHome, "config.yaml"),
+      ["model:", '  default: "qwen-max"', '  context_length: "65536"', ""].join(
+        "\n",
+      ),
+    );
+    // qwen is non-discoverable, so without the override this would be null.
+    const { getModelContextWindow } = await loadDiscovery();
+    const ctx = await getModelContextWindow(
+      "qwen",
+      "qwen-max",
+      undefined,
+      undefined,
+      undefined,
+    );
+    expect(ctx).toBe(65536);
+  });
+
+  it("getModelContextWindow ignores the override for a non-active model id", async () => {
+    writeFileSync(
+      join(testHome, "config.yaml"),
+      ["model:", '  default: "qwen-max"', '  context_length: "65536"', ""].join(
+        "\n",
+      ),
+    );
+    const { getModelContextWindow } = await loadDiscovery();
+    // Different model id → override must not leak; qwen has no /models, → null.
+    const ctx = await getModelContextWindow(
+      "qwen",
+      "some-other-model",
+      undefined,
+      undefined,
+      undefined,
+    );
+    expect(ctx).toBeNull();
+  });
+
+  it("getModelContextWindow does not apply the override when model.default is absent", async () => {
+    // A hand-edited / partial config can carry context_length without a
+    // model.default. The override must NOT leak onto an arbitrary model id
+    // (regression: the old `override.model === ""` branch matched everything).
+    writeFileSync(
+      join(testHome, "config.yaml"),
+      ["model:", '  context_length: "65536"', ""].join("\n"),
+    );
+    const { getModelContextWindow } = await loadDiscovery();
+    const ctx = await getModelContextWindow(
+      "qwen",
+      "qwen-max",
+      undefined,
+      undefined,
+      undefined,
+    );
+    expect(ctx).toBeNull();
   });
 
   it("getModelContextWindow returns null for providers without a /models endpoint", async () => {

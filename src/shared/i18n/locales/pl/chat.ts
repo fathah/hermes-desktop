@@ -1,4 +1,5 @@
 export default {
+  showEarlierMessages: "Pokaż {{count}} wcześniejszych wiadomości",
   title: "Nowy czat",
   sessionTitle: "Sesja {{id}}",
   noModel: "Nie ustawiono modelu",
@@ -88,6 +89,7 @@ export default {
   queued:
     "{{count}} wiadomość/wiadomości w kolejce — zostaną wysłane po zakończeniu pracy agenta",
   queuedCancel: "Usuń z kolejki",
+  copyMessage: "Kopiuj wiadomość",
   worktree: {
     loading: "Ładowanie",
     empty: "Folder jest pusty",

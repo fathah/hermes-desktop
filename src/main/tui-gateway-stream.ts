@@ -11,7 +11,9 @@ function stringValue(value: unknown): string {
 }
 
 function numberValue(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  return typeof value === "number" && Number.isFinite(value)
+    ? value
+    : undefined;
 }
 
 function resultText(payload: Record<string, unknown>): string {
@@ -72,25 +74,57 @@ export function gatewayCompletionSuffix(
     return finalText.slice(streamedText.length);
   }
   if (finalText.trim() === streamedText.trim()) return "";
-  return "";
+
+  // @lat: [[chat-commands#Legacy completion tail recovery]]
+  // Compare the complete streamed prefix, allowing only whitespace runs to
+  // differ. Track the original final offset so the missing suffix keeps its
+  // formatting and the text already delivered is never replaced.
+  const prefix = streamedText.trim();
+  let streamOffset = 0;
+  let finalOffset = finalText.length - finalText.trimStart().length;
+  while (streamOffset < prefix.length) {
+    if (/\s/.test(prefix[streamOffset])) {
+      if (!/\s/.test(finalText[finalOffset] || "")) return "";
+      while (streamOffset < prefix.length && /\s/.test(prefix[streamOffset]))
+        streamOffset += 1;
+      while (
+        finalOffset < finalText.length &&
+        /\s/.test(finalText[finalOffset])
+      )
+        finalOffset += 1;
+    } else if (prefix[streamOffset++] !== finalText[finalOffset++]) {
+      return "";
+    }
+  }
+  // An existing trailing separator cannot become a mid-word completion.
+  const hasTrailingWhitespace = /\s$/.test(streamedText);
+  if (
+    hasTrailingWhitespace &&
+    finalOffset < finalText.length &&
+    !/\s/.test(finalText[finalOffset])
+  )
+    return "";
+  const suffix = finalText.slice(finalOffset);
+  if (!suffix.trim()) return "";
+  return hasTrailingWhitespace ? suffix.trimStart() : suffix;
 }
 
-export function gatewayUsage(event: GatewayEvent):
-  | {
-      promptTokens: number;
-      completionTokens: number;
-      totalTokens: number;
-      cost?: number;
-      cacheReadTokens?: number;
-      cacheWriteTokens?: number;
-    }
-  | null {
+export function gatewayUsage(event: GatewayEvent): {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  cost?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+} | null {
   if (event.type !== "message.complete") return null;
   const usage = event.payload?.usage;
   if (!usage || typeof usage !== "object" || Array.isArray(usage)) return null;
   const u = usage as Record<string, unknown>;
   const promptTokens =
-    numberValue(u.input) ?? numberValue(u.prompt) ?? numberValue(u.prompt_tokens);
+    numberValue(u.input) ??
+    numberValue(u.prompt) ??
+    numberValue(u.prompt_tokens);
   const completionTokens =
     numberValue(u.output) ??
     numberValue(u.completion) ??
@@ -105,7 +139,9 @@ export function gatewayUsage(event: GatewayEvent):
     promptTokens: prompt,
     completionTokens: completion,
     totalTokens: totalTokens ?? prompt + completion,
-    ...(numberValue(u.cost_usd) != null ? { cost: numberValue(u.cost_usd) } : {}),
+    ...(numberValue(u.cost_usd) != null
+      ? { cost: numberValue(u.cost_usd) }
+      : {}),
     ...(numberValue(u.cache_read) != null
       ? { cacheReadTokens: numberValue(u.cache_read) }
       : {}),
@@ -121,7 +157,8 @@ export function gatewayToolEvent(event: GatewayEvent): ChatToolEvent | null {
   }
   const payload = event.payload || {};
   const name = stringValue(payload.name) || "tool";
-  const callId = stringValue(payload.tool_id) || `${event.session_id || "gateway"}:${name}`;
+  const callId =
+    stringValue(payload.tool_id) || `${event.session_id || "gateway"}:${name}`;
   const result = event.type === "tool.complete" ? resultText(payload) : "";
   return {
     callId,

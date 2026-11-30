@@ -1,4 +1,5 @@
 export default {
+  showEarlierMessages: "Önceki {{count}} mesajı göster",
   title: "Yeni Sohbet",
   sessionTitle: "Oturum {{id}}",
   noModel: "Model ayarlanmamış",
@@ -105,6 +106,7 @@ export default {
   },
   queued: "{{count}} mesaj sırada — ajan işini bitirince gönderilecek",
   queuedCancel: "Sıradan kaldır",
+  copyMessage: "Mesajı kopyala",
   worktree: {
     loading: "Yükleniyor",
     empty: "Klasör boş",

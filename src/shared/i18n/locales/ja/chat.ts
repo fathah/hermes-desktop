@@ -1,4 +1,5 @@
 export default {
+  showEarlierMessages: "以前のメッセージを{{count}}件表示",
   title: "新規チャット",
   sessionTitle: "セッション {{id}}",
   noModel: "モデル未設定",
@@ -81,6 +82,7 @@ export default {
     version: "Hermes バージョンを表示",
   },
   queuedCancel: "キューから削除",
+  copyMessage: "メッセージをコピー",
   worktree: {
     loading: "読み込み中",
     empty: "フォルダは空です",

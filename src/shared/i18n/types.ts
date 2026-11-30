@@ -1,9 +1,12 @@
 export type AppLocale =
   | "en"
+  | "ar"
   | "es"
+  | "fa"
   | "he"
   | "id"
   | "ja"
+  | "ko"
   | "pl"
   | "pt-BR"
   | "pt-PT"

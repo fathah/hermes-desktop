@@ -36,6 +36,22 @@ afterEach(() => {
   rmSync(TEST_DIR, { recursive: true, force: true });
 });
 
+describe("quoted config round trips", () => {
+  it.each([
+    'http://proxy/path?name="quoted"',
+    String.raw`C:\Users\Renquan\workspace`,
+    "it's #work",
+    "line one\nline two",
+    "  padded value  ",
+  ])("reads a newly written scalar exactly: %j", async (value) => {
+    writeFileSync(join(TEST_DIR, "config.yaml"), "network:\n");
+    const { getConfigValue, setConfigValue } =
+      await importConfigWithHome(TEST_DIR);
+    setConfigValue("network.proxy", value);
+    expect(getConfigValue("network.proxy")).toBe(value);
+  });
+});
+
 describe("getConfigValue — dotted paths (issue #247)", () => {
   it("resolves a 2-segment path: agent.service_tier", async () => {
     writeFileSync(
@@ -115,11 +131,9 @@ describe("getConfigValue — dotted paths (issue #247)", () => {
     expect(getConfigValue("agent.service_tier")).toBeNull();
   });
 
-  // Skipped: getYamlPath (introduced by #243) is currently permissive on
-  // grandchildren and flat-key column-0 enforcement.  The strictness
-  // these cases document is desired but not yet present; tracked as a
-  // follow-up against `yaml-path.ts`.
-  it.skip("ignores grandchildren — agent.service_tier matches only direct child", async () => {
+  // getYamlPath enforces direct-child depth: a dotted path's leaf must be a
+  // direct child of its parent block, not a grandchild nested deeper down.
+  it("ignores grandchildren — agent.service_tier matches only direct child", async () => {
     writeFileSync(
       join(TEST_DIR, "config.yaml"),
       [
@@ -150,10 +164,9 @@ describe("getConfigValue — flat keys pinned to top level", () => {
     expect(getConfigValue("timezone")).toBe("America/New_York");
   });
 
-  // Skipped: see note on the grandchildren test above — `getYamlPath`
-  // currently falls through to nested matches when called with a flat
-  // key.  Desired behavior is column-0 enforcement; tracked separately.
-  it.skip("does NOT match a nested occurrence when called with a flat key", async () => {
+  // Flat (single-segment) keys are pinned to column 0, so a nested
+  // occurrence of the same name must not be returned.
+  it("does NOT match a nested occurrence when called with a flat key", async () => {
     writeFileSync(
       join(TEST_DIR, "config.yaml"),
       ["agent:", "  service_tier: fast", "  max_turns: 60", ""].join("\n"),
@@ -163,7 +176,7 @@ describe("getConfigValue — flat keys pinned to top level", () => {
     expect(getConfigValue("service_tier")).toBeNull();
   });
 
-  it.skip("does NOT pick the first nested occurrence across siblings", async () => {
+  it("does NOT pick the first nested occurrence across siblings", async () => {
     writeFileSync(
       join(TEST_DIR, "config.yaml"),
       [

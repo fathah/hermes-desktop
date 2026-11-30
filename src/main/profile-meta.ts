@@ -11,6 +11,8 @@ export { PROFILE_COLORS, defaultColorForName } from "../shared/profileColors";
  * the CLI's settings.
  */
 export interface ProfileMeta {
+  /** User-facing agent name. The underlying profile id/directory is stable. */
+  name?: string;
   /** Hex colour (e.g. "#3498DB"). When unset, a stable default is derived. */
   color?: string;
   /** Avatar image as a data URL. When unset, a letter avatar is shown. */
@@ -42,24 +44,42 @@ export async function readProfileMeta(name: string): Promise<ProfileMeta> {
     ) {
       meta.avatar = parsed.avatar;
     }
+    const rawName = typeof parsed.name === "string" ? parsed.name.trim() : "";
+    if (rawName) {
+      meta.name = rawName.slice(0, 80);
+    }
     return meta;
   } catch {
     return {};
   }
 }
 
+const pendingMetaWrites = new Map<string, Promise<void>>();
+
 async function writeProfileMeta(
   name: string,
   patch: Partial<ProfileMeta>,
 ): Promise<void> {
   if (!isValidProfileName(name)) throw new Error(PROFILE_NAME_ERROR);
-  const current = await readProfileMeta(name);
-  const next: ProfileMeta = { ...current, ...patch };
-  // Drop keys explicitly cleared with undefined.
-  for (const k of Object.keys(next) as (keyof ProfileMeta)[]) {
-    if (next[k] === undefined) delete next[k];
+  const file = metaPath(name);
+  const previous = pendingMetaWrites.get(file) ?? Promise.resolve();
+  const write = previous
+    .catch(() => {})
+    .then(async () => {
+      const current = await readProfileMeta(name);
+      const next: ProfileMeta = { ...current, ...patch };
+      for (const k of Object.keys(next) as (keyof ProfileMeta)[]) {
+        if (next[k] === undefined) delete next[k];
+      }
+      await fs.mkdir(profileHome(name), { recursive: true });
+      await fs.writeFile(file, JSON.stringify(next, null, 2), "utf-8");
+    });
+  pendingMetaWrites.set(file, write);
+  try {
+    await write;
+  } finally {
+    if (pendingMetaWrites.get(file) === write) pendingMetaWrites.delete(file);
   }
-  await fs.writeFile(metaPath(name), JSON.stringify(next, null, 2), "utf-8");
 }
 
 export async function setProfileColor(
@@ -100,6 +120,21 @@ export async function removeProfileAvatar(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     await writeProfileMeta(name, { avatar: undefined });
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function setProfileName(
+  name: string,
+  agentName: string,
+): Promise<{ success: boolean; error?: string }> {
+  const trimmed = agentName.trim();
+  try {
+    await writeProfileMeta(name, {
+      name: trimmed ? trimmed.slice(0, 80) : undefined,
+    });
     return { success: true };
   } catch (err) {
     return { success: false, error: (err as Error).message };

@@ -117,10 +117,22 @@ exit 1
   };
 }
 
-async function showPasswordDialog(
+/**
+ * Show a hardened, modal password/secret prompt and resolve with the entered
+ * value (or null on cancel). CSP-locked (`default-src 'none'`), sandboxed,
+ * ephemeral data-URL — the value is never persisted. Reused by both the
+ * installer's sudo askpass bridge and the mid-turn gateway sudo/secret prompts
+ * (see `gatewayPrompt.ts`). `title` / `heading` default to the installer's
+ * wording so existing callers are unchanged.
+ */
+export async function showPasswordDialog(
   parent: BrowserWindow | null,
   prompt: string,
+  opts: { title?: string; heading?: string; signal?: AbortSignal } = {},
 ): Promise<string | null> {
+  if (opts.signal?.aborted) return null;
+  const title = opts.title ?? "Administrator Password Required";
+  const heading = opts.heading ?? "The installer needs your password";
   return new Promise((resolve) => {
     const win = new BrowserWindow({
       width: 460,
@@ -131,7 +143,7 @@ async function showPasswordDialog(
       minimizable: false,
       maximizable: false,
       fullscreenable: false,
-      title: "Administrator Password Required",
+      title,
       webPreferences: {
         preload: join(__dirname, "../preload/askpass.js"),
         nodeIntegration: false,
@@ -147,6 +159,7 @@ async function showPasswordDialog(
     function finish(value: string | null): void {
       if (settled) return;
       settled = true;
+      opts.signal?.removeEventListener("abort", onAbort);
       ipcMain.removeListener(ASKPASS_SUBMIT_CHANNEL, onSubmit);
       try {
         if (!win.isDestroyed()) win.close();
@@ -154,6 +167,10 @@ async function showPasswordDialog(
         /* non-fatal */
       }
       resolve(value);
+    }
+
+    function onAbort(): void {
+      finish(null);
     }
 
     function onSubmit(event: IpcMainEvent, value: unknown): void {
@@ -166,6 +183,11 @@ async function showPasswordDialog(
     }
 
     ipcMain.on(ASKPASS_SUBMIT_CHANNEL, onSubmit);
+    opts.signal?.addEventListener("abort", onAbort, { once: true });
+    if (opts.signal?.aborted) {
+      finish(null);
+      return;
+    }
     win.on("closed", () => finish(null));
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", (event) => event.preventDefault());
@@ -173,7 +195,7 @@ async function showPasswordDialog(
       event.preventDefault(),
     );
 
-    const html = buildDialogHtml(prompt);
+    const html = buildDialogHtml(prompt, heading);
     win.loadURL(
       "data:text/html;charset=UTF-8;base64," +
         Buffer.from(html).toString("base64"),
@@ -181,12 +203,15 @@ async function showPasswordDialog(
   });
 }
 
-function buildDialogHtml(prompt: string): string {
-  const safePrompt = prompt
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+function buildDialogHtml(prompt: string, heading: string): string {
+  const esc = (s: string): string =>
+    s
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  const safePrompt = esc(prompt);
+  const safeHeading = esc(heading);
   return `<!doctype html>
 <html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src 'none'; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
@@ -203,7 +228,7 @@ function buildDialogHtml(prompt: string): string {
   button:hover { opacity:0.9; }
 </style></head>
 <body>
-<div class="title">The installer needs your password</div>
+<div class="title">${safeHeading}</div>
 <div class="prompt">${safePrompt}</div>
 <input id="pw" type="password" autofocus autocomplete="off" />
 <div class="row">

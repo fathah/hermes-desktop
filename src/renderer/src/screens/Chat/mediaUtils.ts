@@ -156,14 +156,7 @@ function toToken(raw: string, wasQuoted: boolean): MediaToken | null {
   // Bare MEDIA: tokens may swallow trailing sentence punctuation.
   if (!wasQuoted) src = src.replace(/[).,;:!?\]}]+$/, "");
   if (!src) return null;
-  const isUrl = /^(?:https?:\/\/|data:image\/)/i.test(src);
-  const name = src.split(/[\\/]/).filter(Boolean).pop() || src;
-  return {
-    src,
-    isUrl,
-    isImage: /^data:image\//i.test(src) || IMAGE_EXT.test(src),
-    name,
-  };
+  return describeImageSrc(src);
 }
 
 function isAbsoluteFileLike(src: string): boolean {
@@ -201,7 +194,8 @@ function codeRanges(content: string): Array<[number, number]> {
 function markdownDestinationRanges(content: string): Array<[number, number]> {
   const ranges: Array<[number, number]> = [];
   let m: RegExpExecArray | null;
-  const link = /!?\[[^\]\n]*\]\(\s*(<[^>\n]+>|[^)\s\n]+)(?:\s+["'][^)\n]*["'])?\s*\)/g;
+  const link =
+    /!?\[[^\]\n]*\]\(\s*(<[^>\n]+>|[^)\s\n]+)(?:\s+["'][^)\n]*["'])?\s*\)/g;
   while ((m = link.exec(content)) !== null) {
     const destination = m[1];
     const relativeStart = m[0].indexOf(destination);
@@ -386,9 +380,7 @@ export function parseMediaTokens(content: string): MediaSegment[] {
   const seenImages = new Set<string>();
   const hasDirectMarkdownImage = hits.some(
     (hit) =>
-      hit.origin === "markdown-image" &&
-      hit.token.isImage &&
-      hit.token.isUrl,
+      hit.origin === "markdown-image" && hit.token.isImage && hit.token.isUrl,
   );
   const uniqueHits: Hit[] = [];
   for (const hit of hits) {
@@ -539,11 +531,38 @@ export function cleanLeakedToolTags(content: string): string {
 export function describeImageSrc(src: string): MediaToken {
   const trimmed = src.trim();
   const isUrl = /^(?:https?:\/\/|data:image\/)/i.test(trimmed);
-  const name = trimmed.split(/[\\/]/).filter(Boolean).pop() || trimmed;
+  let filenameSource = trimmed;
+  let fallbackName = trimmed;
+  let decodeName = false;
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      // Signed URLs need their original query for fetching, but only the
+      // pathname determines the file type and suggested download name.
+      const url = new URL(trimmed);
+      filenameSource = url.pathname;
+      fallbackName = url.hostname;
+      decodeName = true;
+    } catch {
+      // Keep malformed destinations renderable as before.
+    }
+  }
+  let name =
+    filenameSource.split(/[\\/]/).filter(Boolean).pop() || fallbackName;
+  if (decodeName) {
+    try {
+      const decodedName = decodeURIComponent(name);
+      // The save dialog uses this name as a path: do not introduce separators
+      // or characters that are invalid in cross-platform download filenames.
+      // eslint-disable-next-line no-control-regex -- reject decoded control chars
+      if (!/[\x00-\x1F<>:"/\\|?*]/.test(decodedName)) name = decodedName;
+    } catch {
+      // Invalid percent escapes must not prevent rendering or downloading.
+    }
+  }
   return {
     src: trimmed,
     isUrl,
-    isImage: /^data:image\//i.test(trimmed) || IMAGE_EXT.test(trimmed),
+    isImage: /^data:image\//i.test(trimmed) || IMAGE_EXT.test(filenameSource),
     name,
   };
 }

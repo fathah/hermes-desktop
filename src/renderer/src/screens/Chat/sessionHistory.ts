@@ -4,6 +4,7 @@ import {
   isBubbleMessage,
   normalizeMessageText,
 } from "./chatMessages";
+import { isLossyChunkCopy } from "./lossyText";
 import type { ActiveTurn, ChatMessage, ChatBubbleMessage } from "./types";
 
 /**
@@ -50,6 +51,9 @@ export function dbItemsToChatMessages(
             id: `db-${it.id}`,
             role: "user",
             content: it.content || "",
+            ...(typeof it.timestamp === "number"
+              ? { timestamp: it.timestamp }
+              : {}),
             ...(it.attachments && it.attachments.length > 0
               ? { attachments: it.attachments }
               : {}),
@@ -59,6 +63,9 @@ export function dbItemsToChatMessages(
             id: `db-${it.id}`,
             role: "agent",
             content: it.content || "",
+            ...(typeof it.timestamp === "number"
+              ? { timestamp: it.timestamp }
+              : {}),
             ...(it.error ? { error: it.error, localOnly: true } : {}),
             ...(it.attachments && it.attachments.length > 0
               ? { attachments: it.attachments }
@@ -267,8 +274,8 @@ function consumeCanonicalToolMatch(
 }
 
 /**
- * Merge DB-only metadata (e.g. attachments) into a streamed message
- * while preserving the streamed message's React identity (id).
+ * Merge DB metadata and a confirmed missing assistant tail into a streamed
+ * message while preserving the streamed message's React identity (id).
  * This prevents React from remounting the DOM node, which would
  * disrupt scroll position and cause visual reordering.
  */
@@ -280,13 +287,40 @@ function mergeDbMetadataIntoStreamed(
   if ("kind" in streamed) return streamed;
   const s = streamed as ChatBubbleMessage;
   const d = db as ChatBubbleMessage;
+  // The canonical DB row carries the recorded timestamp the live stream
+  // never had — adopt it so the hover time matches history after refresh.
+  const timestamp =
+    s.timestamp ?? (typeof d.timestamp === "number" ? d.timestamp : undefined);
+  // @lat: [[chat-commands#Canonical database tail recovery]]
+  // The existing reconciliation match identifies the logical row. Only a
+  // strictly longer readable assistant prefix can recover missing text;
+  // wrappers, divergent text, and optimistic user submissions stay untouched.
+  const streamedText = normalizeBubbleContentForMatch(s.content);
+  const canonicalText = normalizeBubbleContentForMatch(d.content);
+  const needsContent =
+    s.role === "agent" &&
+    d.role === "agent" &&
+    !s.error &&
+    !s.localOnly &&
+    !!streamedText &&
+    canonicalText.length > streamedText.length &&
+    canonicalText.startsWith(streamedText);
   // Attachments from the DB that the stream didn't deliver.
-  if (
-    d.attachments &&
+  const needsAttachments =
+    !!d.attachments &&
     d.attachments.length > 0 &&
-    (!s.attachments || s.attachments.length === 0)
+    (!s.attachments || s.attachments.length === 0);
+  if (
+    needsContent ||
+    needsAttachments ||
+    (timestamp !== undefined && timestamp !== s.timestamp)
   ) {
-    return { ...s, attachments: d.attachments };
+    return {
+      ...s,
+      ...(needsContent ? { content: d.content } : {}),
+      ...(needsAttachments ? { attachments: d.attachments } : {}),
+      ...(timestamp !== undefined ? { timestamp } : {}),
+    };
   }
   return s;
 }
@@ -524,7 +558,8 @@ function hasEquivalentAssistantError(
     }
     if (!isAssistantError(candidate)) continue;
     if (normalizeMessageText(candidate.error) !== wantedError) continue;
-    if (normalizeMessageText(candidate.content || "") !== wantedContent) continue;
+    if (normalizeMessageText(candidate.content || "") !== wantedContent)
+      continue;
     return true;
   }
   return false;
@@ -555,7 +590,9 @@ export function preserveLocalAssistantErrors(
     if (!isAssistantError(error) || existingIds.has(error.id)) continue;
 
     const localUser = previousUserBefore(currentMessages, i);
-    if (hasEquivalentAssistantError(output, currentMessages, error, localUser)) {
+    if (
+      hasEquivalentAssistantError(output, currentMessages, error, localUser)
+    ) {
       continue;
     }
 
@@ -659,7 +696,8 @@ function dbWithActiveUserAnchor(
   if (currentActiveUserIndex < 0) return [...db];
 
   const activeUser = current[currentActiveUserIndex];
-  if (!isBubbleMessage(activeUser) || activeUser.role !== "user") return [...db];
+  if (!isBubbleMessage(activeUser) || activeUser.role !== "user")
+    return [...db];
 
   if (findMatchingUserIndex(db, current, activeUser) >= 0) return [...db];
 
@@ -826,19 +864,8 @@ export function reconcileStreamedWithDb(
   // Interleave unconsumed streamed messages at their correct chronological
   // positions instead of dumping them all into a suffix (which caused messages
   // from the *middle* of the conversation to jump to the bottom — issue #431).
-  //
-  // Strategy: once a streamed turn has a consumed DB anchor, surviving
-  // unconsumed messages are interleaved at their streamed position. If no DB
-  // anchor exists at all, they stay in a trailing suffix.
   const merged: ChatMessage[] = [];
   let resultIdx = 0;
-  const trailingSuffix: ChatMessage[] = [];
-
-  // Find the last streamed index that was consumed (matched a DB row).
-  let lastConsumedStreamIdx = -1;
-  for (let i = 0; i < streamed.length; i++) {
-    if (consumedIds.has(streamed[i].id)) lastConsumedStreamIdx = i;
-  }
 
   for (let si = 0; si < streamed.length; si++) {
     const sm = streamed[si];
@@ -852,15 +879,8 @@ export function reconcileStreamedWithDb(
         }
       }
     } else if (shouldKeepUnconsumed(sm)) {
-      // Interleave all surviving streamed rows that occurred before the last
-      // consumed DB match. That includes renderer-only synthetic tool rows:
-      // keeping them in live order prevents grouped tool calls/results from
-      // jumping below later assistant text during session restore.
-      if (lastConsumedStreamIdx >= 0) {
-        merged.push(sm);
-      } else {
-        trailingSuffix.push(sm);
-      }
+      // Unconsumed streamed message — insert at current chronological slot.
+      merged.push(sm);
     }
   }
 
@@ -871,45 +891,186 @@ export function reconcileStreamedWithDb(
     resultIdx++;
   }
 
-  // Append trailing suffix (renderer-only bubbles past the last consumed msg).
-  for (const m of trailingSuffix) merged.push(m);
-
   // Reposition inline clarify cards to their original chronological slot.
   // A clarify card is renderer-only — it's never written to state.db, so it
   // has no reconciliationKey and would otherwise be flushed to the suffix,
   // landing *below* any agent content the gateway streamed after the user
   // answered (the reverse of what the user saw live). Re-anchor each card
   // immediately after the streamed message that preceded it.
-  return repositionClarifyCards(dedupeMessageIds(merged), streamed);
+  return repositionInteractiveCards(
+    dropLossyStreamedReasoning(
+      foldShortPartialReplies(dedupeMessageIds(merged), streamed, consumedIds),
+    ),
+    streamed,
+  );
 }
 
 /**
- * Move `kind === "clarify"` cards from wherever the reconcile placed them back
+ * Fold a short, unmatched live assistant reply into the database reply that
+ * completes it in the same turn.
+ *
+ * Match keys use the first 200 normalized characters, so a live reply cut
+ * off before 200 characters ("Hello") never meets its database row
+ * ("Hello world") and both survive (#1089). Within one turn (between user
+ * rows and tool rows the live feed showed), only one unmatched database
+ * bubble may strictly extend the live text. Its content and metadata replace
+ * the live bubble through [[mergeDbMetadataIntoStreamed]], preserving the live
+ * id and position. Multiple possible completions keep all affected rows
+ * visible. Each database row completes at most one live row.
+ */
+function foldShortPartialReplies(
+  messages: ReadonlyArray<ChatMessage>,
+  streamed: ReadonlyArray<ChatMessage>,
+  consumedIds: ReadonlySet<string>,
+): ChatMessage[] {
+  const streamedIds = new Set(streamed.map((m) => m.id));
+  const isAgentBubble = (m: ChatMessage): m is ChatBubbleMessage =>
+    isBubbleMessage(m) && m.role === "agent" && !m.error && !m.localOnly;
+
+  const output = [...messages];
+  const drop = new Set<string>();
+  let turnStart = 0;
+  const scanTurn = (end: number): void => {
+    for (let i = turnStart; i < end; i++) {
+      const live = output[i];
+      if (!isAgentBubble(live)) continue;
+      if (!streamedIds.has(live.id) || consumedIds.has(live.id)) continue;
+      const liveText = normalizeBubbleContentForMatch(live.content || "");
+      if (!liveText) continue;
+      let completion: ChatBubbleMessage | undefined;
+      for (let j = turnStart; j < end; j++) {
+        const db = output[j];
+        if (!isAgentBubble(db) || streamedIds.has(db.id)) continue;
+        const dbText = normalizeBubbleContentForMatch(db.content || "");
+        if (dbText.length <= liveText.length || !dbText.startsWith(liveText)) {
+          continue;
+        }
+        // A saved row remains evidence of ambiguity even if it already
+        // completed an earlier live bubble in this span.
+        if (completion) {
+          completion = undefined;
+          break;
+        }
+        completion = db;
+      }
+      if (completion && !drop.has(completion.id)) {
+        output[i] = mergeDbMetadataIntoStreamed(live, completion);
+        drop.add(completion.id);
+      }
+    }
+  };
+
+  // A tool row the live feed showed also closes the span, so a reply never
+  // borrows text from the other side of a tool call. Tool rows that only the
+  // database has do not split it: the live feed never placed the reply
+  // relative to them.
+  for (let i = 0; i < output.length; i++) {
+    const m = output[i];
+    const isLiveTool =
+      "kind" in m &&
+      (m.kind === "tool_call" || m.kind === "tool_result") &&
+      streamedIds.has(m.id);
+    if (isLiveTool || (isBubbleMessage(m) && m.role === "user")) {
+      scanTurn(i);
+      turnStart = i + 1;
+    }
+  }
+  scanTurn(output.length);
+
+  if (drop.size === 0) return output;
+  return output.filter((m) => !drop.has(m.id));
+}
+
+const normalizeReasoningText = (text: string): string =>
+  (text || "").replace(/\s+/g, " ").trim();
+
+/**
+ * Drop live-streamed reasoning rows that are lossy previews of a canonical DB
+ * reasoning row in the same turn.
+ *
+ * The live reasoning stream is best-effort: dropped delta chunks leave the
+ * streamed row with garbled text (e.g. "moon-k3 … ous" for
+ * "moonshotai/kimi-k3 … nous"), so its text-based reconciliation key never
+ * matches the DB row and both survive the merge — the user sees the corrupt
+ * partial AND the full thought stacked in one Thought block. A dropped-chunks
+ * preview is, by construction, a concatenation of contiguous runs of the
+ * canonical text — matched by [[isLossyChunkCopy]], whose run/length/coverage
+ * guards separate "same thought, chunks missing" (drop) from a genuinely
+ * distinct short reasoning segment whose characters merely embed as scattered
+ * fragments (keep). Scoped per turn (between user rows) so identical thoughts
+ * in different turns can't cross-cancel, and only a strictly shorter streamed
+ * row is dropped — equal text means the key match already handled it.
+ */
+function dropLossyStreamedReasoning(
+  messages: ReadonlyArray<ChatMessage>,
+): ChatMessage[] {
+  const isReasoning = (
+    m: ChatMessage,
+  ): m is Extract<ChatMessage, { kind: "reasoning" }> =>
+    "kind" in m && m.kind === "reasoning";
+
+  const drop = new Set<string>();
+  let turnStart = 0;
+  const scanTurn = (end: number): void => {
+    const canonical: string[] = [];
+    for (let i = turnStart; i < end; i++) {
+      const m = messages[i];
+      if (isReasoning(m) && m.id.startsWith("db-r-")) {
+        canonical.push(normalizeReasoningText(m.text));
+      }
+    }
+    if (canonical.length === 0) return;
+    for (let i = turnStart; i < end; i++) {
+      const m = messages[i];
+      if (!isReasoning(m) || m.id.startsWith("db-r-")) continue;
+      const text = normalizeReasoningText(m.text);
+      if (!text) continue;
+      if (canonical.some((c) => isLossyChunkCopy(text, c))) {
+        drop.add(m.id);
+      }
+    }
+  };
+
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i];
+    if (isBubbleMessage(m) && m.role === "user") {
+      scanTurn(i);
+      turnStart = i + 1;
+    }
+  }
+  scanTurn(messages.length);
+
+  if (drop.size === 0) return [...messages];
+  return messages.filter((m) => !drop.has(m.id));
+}
+
+/**
+ * Move interactive cards from wherever the reconcile placed them back
  * to their streamed position: directly after the message that immediately
  * preceded them in `streamed`. Pure, order-preserving for all other rows.
  */
-function repositionClarifyCards(
+function repositionInteractiveCards(
   merged: ChatMessage[],
   streamed: ReadonlyArray<ChatMessage>,
 ): ChatMessage[] {
-  const isClarify = (m: ChatMessage): boolean =>
-    "kind" in m && m.kind === "clarify";
-  if (!streamed.some(isClarify)) return merged;
+  const isInteractive = (m: ChatMessage): boolean =>
+    "kind" in m && (m.kind === "clarify" || m.kind === "approval");
+  if (!streamed.some(isInteractive)) return merged;
 
-  // Pull clarify cards out of the merged list; remember each card's streamed
+  // Pull interactive cards out of the merged list; remember each card's streamed
   // predecessor id so we can re-anchor it.
-  const cards = merged.filter(isClarify);
+  const cards = merged.filter(isInteractive);
   if (cards.length === 0) return merged;
-  const without = merged.filter((m) => !isClarify(m));
+  const without = merged.filter((m) => !isInteractive(m));
 
   const predecessorIdByCardId = new Map<string, string | null>();
   for (let i = 0; i < streamed.length; i++) {
     const m = streamed[i];
-    if (!isClarify(m)) continue;
-    // Nearest preceding non-clarify message in the streamed order.
+    if (!isInteractive(m)) continue;
+    // Nearest preceding non-card message in the streamed order.
     let predId: string | null = null;
     for (let j = i - 1; j >= 0; j--) {
-      if (!isClarify(streamed[j])) {
+      if (!isInteractive(streamed[j])) {
         predId = streamed[j].id;
         break;
       }

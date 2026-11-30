@@ -1,4 +1,5 @@
 export default {
+  showEarlierMessages: "显示更早的 {{count}} 条消息",
   title: "新聊天",
   sessionTitle: "会话 {{id}}",
   noModel: "未设置模型",
@@ -78,6 +79,7 @@ export default {
     version: "查看 Hermes 版本",
   },
   queuedCancel: "从队列中移除",
+  copyMessage: "复制消息",
   worktree: {
     loading: "加载中",
     empty: "文件夹为空",

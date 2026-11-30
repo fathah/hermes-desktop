@@ -5,6 +5,7 @@ import { installSkill, listInstalledSkills } from "./skills";
 import { createProfile } from "./profiles";
 import { writeSoul } from "./soul";
 import { listMcpServers } from "./installer";
+import { registrySnapshot, REGISTRY_COMMIT } from "./registry-integrity";
 import type {
   RegistryKind,
   RegistryItem,
@@ -23,19 +24,18 @@ export type {
 
 /**
  * The "Discover" marketplace reads its catalog from a public GitHub repo:
- *   https://github.com/fathah/hermes-registry
+ *   https://github.com/hermesonehq/hermes-registry
  *
  * `index.json` is a flat list of entries, each with a `type`
  * (agent|mcp|skill|workflow) and a `path` to its folder in the repo. "Set up"
  * actions download the entry's files into the active profile.
  */
 const REGISTRY_REPO = "fathah/hermes-registry";
-const REGISTRY_BRANCH = "main";
-const REGISTRY_RAW_BASE = `https://raw.githubusercontent.com/${REGISTRY_REPO}/refs/heads/${REGISTRY_BRANCH}`;
+const REGISTRY_BRANCH = REGISTRY_COMMIT;
 const REGISTRY_REPO_BASE = `https://github.com/${REGISTRY_REPO}/tree/${REGISTRY_BRANCH}`;
-const INDEX_URL = `${REGISTRY_RAW_BASE}/index.json`;
-const MODELS_URL = `${REGISTRY_RAW_BASE}/models.json`;
-const TREE_URL = `https://api.github.com/repos/${REGISTRY_REPO}/git/trees/${REGISTRY_BRANCH}?recursive=1`;
+// Icons are served by the registry web service (from its DB), not raw GitHub —
+// e.g. https://registry.hermesone.org/registry-icon/mcp/aws/icon.svg.
+const REGISTRY_ICON_BASE = "https://registry.hermesone.org/registry-icon";
 
 /** index.json entry shape. */
 interface IndexEntry {
@@ -50,6 +50,8 @@ interface IndexEntry {
   license?: string;
   platforms?: string[];
   path?: string;
+  /** Repo-relative path to the entry's icon, e.g. "mcp/ableton/icon.svg". */
+  icon?: string;
 }
 
 /** Per-entry manifest.json (mcp / agent / workflow). */
@@ -87,8 +89,12 @@ const EMPTY_CATALOG: RegistryCatalog = {
 };
 
 // Short-lived cache so flipping between Discover sub-tabs doesn't refetch.
+// Covers the raw.githubusercontent fetches (index + models), which are
+// CDN-backed and not subject to the api.github.com rate limit — so this stays
+// short to keep the catalog/model list fresh. The rate-limited git-tree fetch
+// caches separately for far longer (see TREE_CACHE_TTL_MS).
 let cache: { at: number; data: RegistryCatalog } | null = null;
-const CACHE_TTL_MS = 5 * 60 * 1000;
+const CACHE_TTL_MS = 5 * 60 * 1000; // 5 min
 
 function authorName(author: IndexEntry["author"]): string | undefined {
   if (!author) return undefined;
@@ -108,6 +114,9 @@ function toItem(e: IndexEntry): RegistryItem {
     platforms: e.platforms,
     path: e.path,
     homepage: e.path ? `${REGISTRY_REPO_BASE}/${e.path}` : undefined,
+    // Resolve the repo-relative icon path to the registry service's icon URL,
+    // loaded as an <img> on a white tile — see the registry web UI's EntryIcon.
+    icon: e.icon ? `${REGISTRY_ICON_BASE}/${e.icon}` : undefined,
   };
 }
 
@@ -123,13 +132,9 @@ export async function fetchRegistry(
     return cache.data;
   }
   try {
-    const res = await fetch(INDEX_URL, {
-      headers: { Accept: "application/json" },
-    });
-    if (!res.ok) {
-      return { ...EMPTY_CATALOG, error: `Registry returned ${res.status}` };
-    }
-    const raw = (await res.json()) as { entries?: IndexEntry[] };
+    const raw = JSON.parse(await registrySnapshot.readText("index.json")) as {
+      entries?: IndexEntry[];
+    };
     const data: RegistryCatalog = {
       skills: [],
       mcps: [],
@@ -165,13 +170,9 @@ export async function fetchModelRegistry(
     return modelCache.data;
   }
   try {
-    const res = await fetch(MODELS_URL, {
-      headers: { Accept: "application/json" },
-    });
-    if (!res.ok) {
-      return { providers: [], error: `Registry returned ${res.status}` };
-    }
-    const raw = (await res.json()) as ModelRegistry;
+    const raw = JSON.parse(
+      await registrySnapshot.readText("models.json"),
+    ) as ModelRegistry;
     const data: ModelRegistry = {
       schemaVersion: raw.schemaVersion,
       generated: raw.generated,
@@ -227,14 +228,7 @@ export interface InstallResult {
 }
 
 async function tryFetchText(path: string): Promise<string> {
-  try {
-    const res = await fetch(`${REGISTRY_RAW_BASE}/${path}`);
-    if (!res.ok) return "";
-    const text = await res.text();
-    return text.trim() ? text : "";
-  } catch {
-    return "";
-  }
+  return (await registrySnapshot.readOptionalText(path)) || "";
 }
 
 /** Build a structured spec (lead + labeled rows) from an entry's manifest. */
@@ -318,54 +312,20 @@ export async function fetchRegistryDetail(
 }
 
 async function fetchManifest(path: string): Promise<EntryManifest | null> {
-  try {
-    const res = await fetch(`${REGISTRY_RAW_BASE}/${path}/manifest.json`);
-    if (!res.ok) return null;
-    return (await res.json()) as EntryManifest;
-  } catch {
-    return null;
-  }
+  const text = await registrySnapshot.readOptionalText(`${path}/manifest.json`);
+  return text === null ? null : (JSON.parse(text) as EntryManifest);
 }
 
-/** One blob in the repo's recursive git tree. */
-interface TreeBlob {
-  path: string;
-  type: string;
-}
-let treeCache: { at: number; blobs: TreeBlob[] } | null = null;
-
-/** All file paths under a folder, via the cached recursive git tree. */
-async function listFolderFiles(folder: string): Promise<string[]> {
-  if (!treeCache || Date.now() - treeCache.at >= CACHE_TTL_MS) {
-    const res = await fetch(TREE_URL, {
-      headers: { Accept: "application/vnd.github+json" },
-    });
-    if (!res.ok) throw new Error(`Tree fetch failed (${res.status})`);
-    const json = (await res.json()) as { tree?: TreeBlob[] };
-    treeCache = { at: Date.now(), blobs: json.tree ?? [] };
-  }
-  const prefix = `${folder}/`;
-  return treeCache.blobs
-    .filter((b) => b.type === "blob" && b.path.startsWith(prefix))
-    .map((b) => b.path);
-}
-
-/** Download every file under an entry's repo folder into a local directory. */
+/** Verify the complete download before writing any selected entry files. */
 async function downloadFolder(
   repoFolder: string,
   destDir: string,
 ): Promise<InstallResult> {
-  const files = await listFolderFiles(repoFolder);
-  if (files.length === 0) {
+  const files = await registrySnapshot.readFolder(repoFolder);
+  if (!files.length)
     return { success: false, error: "No files found for this entry" };
-  }
-  for (const file of files) {
-    const rel = file.slice(repoFolder.length + 1);
-    const res = await fetch(`${REGISTRY_RAW_BASE}/${file}`);
-    if (!res.ok) return { success: false, error: `Fetch failed: ${rel}` };
-    const body = await res.text();
-    safeWriteFile(join(destDir, rel), body);
-  }
+  for (const file of files)
+    safeWriteFile(join(destDir, file.relativePath), file.bytes);
   return { success: true };
 }
 
@@ -487,17 +447,18 @@ async function installWorkflow(
  * the published agent.
  */
 async function installAgent(item: RegistryItem): Promise<InstallResult> {
-  const created = createProfile(item.id, true);
+  if (!item.path) return { success: false, error: "Agent entry has no path" };
+  const manifest = await fetchManifest(item.path);
+  const markdown = await registrySnapshot.readText(
+    `${item.path}/${manifest?.entry || "AGENT.md"}`,
+  );
+  if (!markdown.trim())
+    return { success: false, error: "Agent persona is empty" };
+  const created = createProfile(item.id, "default");
   if (!created.success) return created;
-  if (item.path) {
-    const m = await fetchManifest(item.path);
-    const entry = m?.entry || "AGENT.md";
-    const md = await tryFetchText(`${item.path}/${entry}`);
-    if (md && !writeSoul(md, item.id)) {
-      return { success: false, error: "Failed to write agent persona (SOUL.md)" };
-    }
-  }
-  return { success: true };
+  return writeSoul(markdown, item.id)
+    ? { success: true }
+    : { success: false, error: "Failed to write agent persona (SOUL.md)" };
 }
 
 /**

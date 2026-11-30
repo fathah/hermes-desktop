@@ -67,12 +67,7 @@ describe("processFiles", () => {
     // the compression path which downsamples to fit the gateway. Only
     // pathologically large inputs (>50 MB) are rejected outright. Use
     // 51 MB to exercise that boundary.
-    const file = makeFile(
-      "huge.png",
-      "image/png",
-      "x",
-      51 * 1024 * 1024,
-    );
+    const file = makeFile("huge.png", "image/png", "x", 51 * 1024 * 1024);
     const out = await processFiles([file], 0);
     expect(out.attachments).toEqual([]);
     expect(out.errors).toHaveLength(1);
@@ -200,6 +195,23 @@ describe("processFiles", () => {
       "3.txt",
       "4.txt",
       "5.txt",
+    ]);
+  });
+
+  // @lat: [[chat-input#Attachment capacity#Rejected files do not consume slots]]
+  it("does not count rejected files toward the attachment cap", async () => {
+    const files = [
+      makeFile("big.md", "text/markdown", "x", 300 * 1024),
+      makeFile("valid.txt", "text/plain", "hello"),
+    ];
+
+    const out = await processFiles(files, 9);
+
+    expect(out.attachments.map((attachment) => attachment.name)).toEqual([
+      "valid.txt",
+    ]);
+    expect(out.errors).toEqual([
+      { code: "text-too-large", filename: "big.md" },
     ]);
   });
 });

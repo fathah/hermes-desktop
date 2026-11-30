@@ -13,6 +13,9 @@ export default {
   newTaskTooltip: "Create a new task on the current board",
   newBoard: "New board",
   newBoardTooltip: "Create a new kanban board",
+  showArchived: "Show archived",
+  hideArchived: "Hide archived",
+  archivedTooltip: "Toggle the archived column",
 
   // Remote-mode unsupported notice
   remoteUnsupportedTitle:
@@ -24,10 +27,13 @@ export default {
   status: {
     triage: "Triage",
     todo: "To-do",
+    scheduled: "Scheduled",
     ready: "Ready",
     running: "Running",
     blocked: "Blocked",
+    review: "Review",
     done: "Done",
+    archived: "Archived",
   },
 
   // Card action tooltips
@@ -56,6 +62,7 @@ export default {
   workspaceWorktree: "Worktree (current repo)",
   workspaceChoose: "Choose folder…",
   workspaceNoFolder: "No folder selected",
+  workspaceServerPath: "Absolute path on the server",
   browse: "Browse…",
   triageCheckbox:
     "Park in triage (a specifier expands the spec before promoting to to-do)",

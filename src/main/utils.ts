@@ -9,8 +9,8 @@ import {
   writeFileSync,
 } from "fs";
 import { HERMES_HOME } from "./installer";
+import { PROFILE_NAME_RE } from "../shared/profile-name";
 
-const PROFILE_NAME_RE = /^[a-z0-9_][a-z0-9_-]{0,63}$/;
 export const PROFILE_NAME_ERROR =
   "Profile names may contain lowercase letters, numbers, underscores, and hyphens, and cannot start with a hyphen.";
 
@@ -194,8 +194,11 @@ export function getActiveProfileNameSync(): string {
  * used to read the root state.db unconditionally, so named-profile users
  * saw an empty or wrong session list (issue #311).
  */
-export function activeStateDbPath(): string {
-  return join(profileHome(getActiveProfileNameSync()), "state.db");
+export function activeStateDbPath(profile?: unknown): string {
+  return join(
+    profileHome(profile === undefined ? getActiveProfileNameSync() : profile),
+    "state.db",
+  );
 }
 
 /**
@@ -210,7 +213,10 @@ export function escapeRegex(str: string): string {
  * Write a file, creating parent directories if they don't exist.
  * Prevents ENOENT crashes when ~/.hermes has been deleted or doesn't exist yet.
  */
-export function safeWriteFile(filePath: string, content: string): void {
+export function safeWriteFile(
+  filePath: string,
+  content: string | Uint8Array,
+): void {
   const dir = dirname(filePath);
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
 
@@ -221,18 +227,15 @@ export function safeWriteFile(filePath: string, content: string): void {
       .slice(2)}.tmp`,
   );
 
-  let tempWritten = false;
   try {
     writeFileSync(tempPath, content, "utf-8");
-    tempWritten = true;
     renameSync(tempPath, filePath);
   } catch (err) {
-    if (tempWritten) {
-      try {
-        unlinkSync(tempPath);
-      } catch {
-        // Best-effort cleanup. Preserve the original write/rename error.
-      }
+    // writeFileSync can create a partial file before throwing (e.g. ENOSPC).
+    try {
+      unlinkSync(tempPath);
+    } catch {
+      // It may not exist or may be locked. Keep the original write error.
     }
     throw err;
   }
