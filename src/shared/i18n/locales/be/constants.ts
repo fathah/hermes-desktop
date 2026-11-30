@@ -45,6 +45,7 @@ export default {
   requesty: "Requesty",
   opper: "Opper",
   api_route: "API Route",
+  martllm: "MartLLM",
   cheaperinference: "Cheaper Inference",
   mistral: "Mistral",
   // Theme
@@ -110,6 +111,8 @@ export default {
   requestyApiKey: "API-ключ Requesty",
   apiRouteApiKey: "Ключ API Route",
   apiRouteHint: "Мультымадэльны шлюз, сумяшчальны з OpenAI",
+  martllmApiKey: "API-ключ MartLLM",
+  martllmHint: "Мультымадэльны шлюз, сумяшчальны з OpenAI",
   requestyHint: "Мультымадэльны шлюз, сумяшчальны з OpenAI",
   opperApiKey: "API-ключ Opper",
   opperHint: "Мультымадэльны шлюз, сумяшчальны з OpenAI",

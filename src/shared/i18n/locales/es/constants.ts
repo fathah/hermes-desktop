@@ -46,6 +46,7 @@ export default {
   requesty: "Requesty",
   opper: "Opper",
   api_route: "API Route",
+  martllm: "MartLLM",
   mistral: "Mistral",
   // Theme
   themeSystem: "Sistema",
@@ -101,6 +102,8 @@ export default {
   requestyApiKey: "API key de Requesty",
   apiRouteApiKey: "API key de API Route",
   apiRouteHint: "Gateway multimodelo compatible con OpenAI",
+  martllmApiKey: "API key de MartLLM",
+  martllmHint: "Gateway multimodelo compatible con OpenAI",
   requestyHint: "Gateway multimodelo compatible con OpenAI",
   opperApiKey: "API key de Opper",
   opperHint: "Gateway multimodelo compatible con OpenAI",

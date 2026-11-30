@@ -40,6 +40,7 @@ export default {
   requesty: "Requesty",
   opper: "Opper",
   api_route: "API Route",
+  martllm: "MartLLM",
   mistral: "Mistral",
   // Theme
   themeSystem: "מערכת",
@@ -96,6 +97,8 @@ export default {
   requestyApiKey: "מפתח API של Requesty",
   apiRouteApiKey: "מפתח API של API Route",
   apiRouteHint: "שער רב-מודלים תואם OpenAI",
+  martllmApiKey: "מפתח API של MartLLM",
+  martllmHint: "שער רב-מודלים תואם OpenAI",
   requestyHint: "שער רב-מודלים תואם OpenAI",
   opperApiKey: "מפתח API של Opper",
   opperHint: "שער רב-מודלים תואם OpenAI",

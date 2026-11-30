@@ -25,6 +25,7 @@ export default {
     requesty: "Requesty",
     opper: "Opper",
     api_route: "API Route",
+    martllm: "MartLLM",
     mistral: "Mistral",
   },
   serverPreset: "תבנית שרת",

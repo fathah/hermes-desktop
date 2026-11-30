@@ -1,4 +1,10 @@
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import {
+  act,
+  render,
+  screen,
+  fireEvent,
+  cleanup,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HTMLAttributes, PropsWithChildren } from "react";
 
@@ -71,6 +77,22 @@ function renderInput(
   return { onSubmit, textarea };
 }
 
+// @lat: [[chat-input#Prompt direction]]
+it("uses automatic direction and submits the original mixed-direction prompt", async () => {
+  const { onSubmit, textarea } = renderInput();
+  const prompt = "مرحبا Hermes (123)\nEnglish starts here — שלום";
+
+  fireEvent.change(textarea, { target: { value: prompt } });
+
+  expect(textarea).toHaveAttribute("dir", "auto");
+  expect(textarea).toHaveValue(prompt);
+
+  await act(async () => {
+    fireEvent.keyDown(textarea, { key: "Enter" });
+  });
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(prompt, []);
+});
+
 describe("ChatInput — border beam", () => {
   // @lat: [[chat-input#Animated composer border#Uses the requested beam preset]]
   it("renders the requested border beam without clipping composer overlays", () => {
@@ -88,6 +110,26 @@ describe("ChatInput — border beam", () => {
     expect(shell).toContainElement(textarea);
     expect(shell?.querySelector(".chat-input-toolbar")).not.toBeNull();
   });
+});
+
+// @lat: [[chat-performance#Textarea auto-resize avoids per-keystroke reflow#Composer growth cap]]
+it("grows the composer past its former limit and caps tall drafts at 200px", () => {
+  const { textarea } = renderInput();
+  let contentHeight = 160;
+  Object.defineProperty(textarea, "scrollHeight", {
+    get: () => contentHeight,
+  });
+
+  fireEvent.change(textarea, { target: { value: "A multiline draft" } });
+  expect(textarea.style.height).toBe("160px");
+
+  contentHeight = 280;
+  fireEvent.change(textarea, { target: { value: "A taller multiline draft" } });
+  expect(textarea.style.height).toBe("200px");
+
+  contentHeight = 48;
+  fireEvent.change(textarea, { target: { value: "A shorter draft" } });
+  expect(textarea.style.height).toBe("48px");
 });
 
 describe("ChatInput — CJK IME Enter handling", () => {

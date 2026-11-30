@@ -94,6 +94,7 @@ export const PROVIDERS = {
     novita: "NovitaAI",
     requesty: "Requesty",
     api_route: "API Route",
+    martllm: "MartLLM",
     cheaperinference: "Cheaper Inference",
     opper: "Opper",
     openrouter: "constants.openrouterName",
@@ -420,6 +421,7 @@ export const OPENAI_COMPATIBLE_BASE_URLS: Record<string, string> = {
   novita: "https://api.novita.ai/openai/v1",
   requesty: "https://router.requesty.ai/v1",
   api_route: "https://global.api-route.com/v1",
+  martllm: "https://api.martllm.com/v1",
   cheaperinference: "https://api.cheaperinference.com/v1",
   opper: "https://api.opper.ai/v3/compat",
   perplexity: "https://api.perplexity.ai",
@@ -547,6 +549,13 @@ export const LOCAL_PRESETS: LocalPreset[] = [
     baseUrl: "https://global.api-route.com/v1",
     group: "remote",
     envKey: "API_ROUTE_API_KEY",
+  },
+  {
+    id: "martllm",
+    name: "constants.martllm",
+    baseUrl: "https://api.martllm.com/v1",
+    group: "remote",
+    envKey: "MARTLLM_API_KEY",
   },
   {
     id: "requesty",
@@ -948,6 +957,12 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
         label: "constants.apiRouteApiKey",
         type: "password",
         hint: "constants.apiRouteHint",
+      },
+      {
+        key: "MARTLLM_API_KEY",
+        label: "constants.martllmApiKey",
+        type: "password",
+        hint: "constants.martllmHint",
       },
       {
         key: "REQUESTY_API_KEY",

@@ -40,6 +40,7 @@ export default {
   requesty: "Requesty",
   opper: "Opper",
   api_route: "API Route",
+  martllm: "MartLLM",
   mistral: "Mistral",
   // Theme
   themeSystem: "Sistem",
@@ -96,6 +97,8 @@ export default {
   requestyApiKey: "Requesty API Anahtarı",
   apiRouteApiKey: "API Route API Anahtarı",
   apiRouteHint: "OpenAI uyumlu çok modelli ağ geçidi",
+  martllmApiKey: "MartLLM API Anahtarı",
+  martllmHint: "OpenAI uyumlu çok modelli ağ geçidi",
   requestyHint: "OpenAI uyumlu çok modelli ağ geçidi",
   opperApiKey: "Opper API Anahtarı",
   opperHint: "OpenAI uyumlu çok modelli ağ geçidi",

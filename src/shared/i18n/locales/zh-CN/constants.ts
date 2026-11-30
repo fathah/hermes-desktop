@@ -43,6 +43,7 @@ export default {
   requesty: "Requesty",
   opper: "Opper",
   api_route: "API Route",
+  martllm: "MartLLM",
   mistral: "Mistral",
   // Theme
   themeSystem: "跟随系统",
@@ -98,6 +99,8 @@ export default {
   requestyApiKey: "Requesty API Key",
   apiRouteApiKey: "API Route API Key",
   apiRouteHint: "兼容 OpenAI 的多模型网关",
+  martllmApiKey: "MartLLM API Key",
+  martllmHint: "兼容 OpenAI 的多模型网关",
   requestyHint: "兼容 OpenAI 的多模型网关",
   opperApiKey: "Opper API Key",
   opperHint: "兼容 OpenAI 的多模型网关",

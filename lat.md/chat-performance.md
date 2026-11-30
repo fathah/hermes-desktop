@@ -139,6 +139,10 @@ In [[src/renderer/src/screens/Chat/ChatInput.tsx]] every path that changes the v
 
 The textarea opts out of the app-wide inset focus shadow and brightness filter because `.chat-input-wrapper:focus-within` already provides the composer's visible focus treatment. This avoids a redundant rectangular outline while preserving keyboard focus visibility.
 
+### Composer growth cap
+
+The textarea grows to 200 pixels before scrolling. The layout effect and CSS share this limit. The composer test verifies growth above the previous cap, the maximum height, and shrinking when the draft gets shorter.
+
 ## Slash command palette uses fixed-row virtualization
 
 Large Agent command catalogs must not make opening, filtering, scrolling, or keyboard navigation proportional to the number of mounted command elements.

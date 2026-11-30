@@ -6,6 +6,10 @@ import { createProfile } from "./profiles";
 import { writeSoul } from "./soul";
 import { listMcpServers } from "./installer";
 import { registrySnapshot, REGISTRY_COMMIT } from "./registry-integrity";
+import {
+  isLegacyMiniMaxTextModel,
+  miniMaxRegistryModels,
+} from "./minimax-models";
 import { localizeDefinition } from "../shared/i18n/definitions";
 import type {
   RegistryKind,
@@ -182,8 +186,34 @@ export async function fetchModelRegistry(
       generated: raw.generated,
       providerCount: raw.providerCount,
       modelCount: raw.modelCount,
-      providers: Array.isArray(raw.providers) ? raw.providers : [],
+      // @lat: [[provider-setup#Provider setup#MiniMax text model choices]]
+      // Refresh MiniMax's own choices after integrity verification. Other
+      // providers' verified route entries remain intact.
+      providers: (Array.isArray(raw.providers) ? raw.providers : []).map(
+        (provider) => {
+          if (
+            !["minimax", "minimax-cn", "minimax-oauth"].includes(provider.id)
+          ) {
+            return provider;
+          }
+          return {
+            ...provider,
+            models: [
+              ...miniMaxRegistryModels(provider.id === "minimax-oauth"),
+              ...provider.models.filter(
+                ({ name }) =>
+                  !isLegacyMiniMaxTextModel(name) &&
+                  !/^MiniMax-M3(?:\.1-Flash)?$/i.test(name),
+              ),
+            ],
+          };
+        },
+      ),
     };
+    data.modelCount = data.providers.reduce(
+      (count, provider) => count + provider.models.length,
+      0,
+    );
     modelCache = { at: Date.now(), data };
     return data;
   } catch (err) {

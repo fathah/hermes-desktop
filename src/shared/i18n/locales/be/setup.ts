@@ -31,6 +31,7 @@ export default {
     requesty: "Requesty",
     opper: "Opper",
     api_route: "API Route",
+    martllm: "MartLLM",
     cheaperinference: "Cheaper Inference",
     mistral: "Mistral",
     aimlapi: "AIML API",
