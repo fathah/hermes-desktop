@@ -34,6 +34,24 @@ A rejected file followed by a valid file can still fill the final available atta
 
 [[src/renderer/src/screens/Chat/attachmentUtils.test.ts]] covers an oversized text file followed by a valid text file when one slot remains.
 
+## Attachment order
+
+Composer attachments can change order by dragging a grip to another chip or pressing an arrow key while a grip has focus.
+
+[[src/renderer/src/screens/Chat/ChatInput.tsx#ChatInput]] moves attachments by ID so changes to the staged list during a drag preserve the intended source and target. A private drag format separates chip reordering from operating-system file drops.
+
+### Drag feedback follows the active target
+
+The composer clears the target outline when the pointer leaves a chip, avoids outlining the source, and clears drag feedback on drop or drag end.
+
+### Keyboard reordering preserves accepted snapshots
+
+Arrow keys change the staged order with focus on the moved grip. A pending send keeps its original order and clears only the attachment IDs it submitted when accepted.
+
+### External file drops retain their route
+
+Dropping an operating-system file over an attachment chip reaches the outer file-drop handler without reordering staged files.
+
 ## Submission acknowledgement
 
 The composer clears only an accepted submission snapshot. Refused Send, Quick Ask and slash selections keep their draft and staged files and show the rejection for retry.

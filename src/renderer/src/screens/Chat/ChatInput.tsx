@@ -8,7 +8,14 @@ import {
   forwardRef,
   useImperativeHandle,
 } from "react";
-import { Square as Stop, Search, Paperclip, Mic, ArrowUp } from "lucide-react";
+import {
+  Square as Stop,
+  Search,
+  Paperclip,
+  Mic,
+  ArrowUp,
+  GripVertical,
+} from "lucide-react";
 import { BorderBeam } from "border-beam";
 import { isImeComposing } from "./keyboard";
 import { useI18n } from "../../components/useI18n";
@@ -38,6 +45,13 @@ import type { Attachment } from "../../../../shared/attachments";
 const THEME_APPEARANCE = new Map(
   THEMES.map((theme) => [theme.id, theme.appearance]),
 );
+const ATTACHMENT_DRAG_TYPE = "application/x-hermes-composer-attachment";
+
+interface AttachmentDrag {
+  sourceId: string;
+  targetId: string | null;
+  scope: string | undefined;
+}
 
 export interface ChatInputHandle {
   setText(text: string): void;
@@ -116,6 +130,18 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     const [slashSelectedIndex, setSlashSelectedIndex] = useState(0);
     const [attachments, setAttachments] = useState<Attachment[]>([]);
     const [attachmentError, setAttachmentError] = useState<string | null>(null);
+    const [attachmentDrag, setAttachmentDrag] = useState<AttachmentDrag | null>(
+      null,
+    );
+    const attachmentReorderFocusRef = useRef<HTMLButtonElement | null>(null);
+    const activeAttachmentDrag =
+      attachmentDrag &&
+      attachmentDrag.scope === submissionScope &&
+      attachments.some(
+        (attachment) => attachment.id === attachmentDrag.sourceId,
+      )
+        ? attachmentDrag
+        : null;
     const [submissionError, setSubmissionError] = useState<string | null>(null);
     const [pendingSubmissions, setPendingSubmissions] = useState<
       ReadonlySet<string>
@@ -179,6 +205,11 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     useLayoutEffect(() => {
       autoResize();
     }, [input, autoResize]);
+
+    useLayoutEffect(() => {
+      attachmentReorderFocusRef.current?.focus();
+      attachmentReorderFocusRef.current = null;
+    }, [attachments]);
 
     const applyHistoryText = useCallback(
       (text: string): void => {
@@ -273,6 +304,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
           setInput("");
           setAttachments([]);
           setAttachmentError(null);
+          setAttachmentDrag(null);
           setSubmissionError(null);
           if (inputRef.current) inputRef.current.style.height = "auto";
         },
@@ -581,6 +613,100 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       setAttachmentError(null);
     }
 
+    function moveAttachment(sourceId: string, targetId: string): void {
+      setAttachments((current) => {
+        const from = current.findIndex(
+          (attachment) => attachment.id === sourceId,
+        );
+        const to = current.findIndex(
+          (attachment) => attachment.id === targetId,
+        );
+        if (from < 0 || to < 0 || from === to) return current;
+
+        const next = [...current];
+        next.splice(from, 1);
+        next.splice(to, 0, current[from]);
+        return next;
+      });
+    }
+
+    function startAttachmentDrag(
+      event: React.DragEvent<HTMLButtonElement>,
+      sourceId: string,
+    ): void {
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData(ATTACHMENT_DRAG_TYPE, sourceId);
+      setAttachmentDrag({ sourceId, targetId: null, scope: submissionScope });
+    }
+
+    function canReorderFromTransfer(transfer: DataTransfer): boolean {
+      return (
+        transfer.types.includes(ATTACHMENT_DRAG_TYPE) &&
+        !transfer.types.includes("Files")
+      );
+    }
+
+    function hoverAttachment(
+      event: React.DragEvent<HTMLDivElement>,
+      id: string,
+    ): void {
+      if (!activeAttachmentDrag || !canReorderFromTransfer(event.dataTransfer))
+        return;
+      event.preventDefault();
+      const targetId = id === activeAttachmentDrag.sourceId ? null : id;
+      event.dataTransfer.dropEffect = targetId ? "move" : "none";
+      if (activeAttachmentDrag.targetId !== targetId)
+        setAttachmentDrag({ ...activeAttachmentDrag, targetId });
+    }
+
+    function leaveAttachment(
+      event: React.DragEvent<HTMLDivElement>,
+      id: string,
+    ): void {
+      if (
+        event.relatedTarget instanceof Node &&
+        event.currentTarget.contains(event.relatedTarget)
+      )
+        return;
+      setAttachmentDrag((current) =>
+        current?.targetId === id ? { ...current, targetId: null } : current,
+      );
+    }
+
+    function dropAttachment(
+      event: React.DragEvent<HTMLDivElement>,
+      targetId: string,
+    ): void {
+      if (!activeAttachmentDrag || !canReorderFromTransfer(event.dataTransfer))
+        return;
+      event.preventDefault();
+      setAttachmentDrag(null);
+      const sourceId = event.dataTransfer.getData(ATTACHMENT_DRAG_TYPE);
+      if (sourceId === activeAttachmentDrag.sourceId)
+        moveAttachment(sourceId, targetId);
+    }
+
+    function reorderAttachmentWithKeyboard(
+      event: React.KeyboardEvent<HTMLButtonElement>,
+      sourceId: string,
+    ): void {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+        return;
+
+      event.preventDefault();
+      const index = attachments.findIndex(
+        (attachment) => attachment.id === sourceId,
+      );
+      const rtl = getComputedStyle(event.currentTarget).direction === "rtl";
+      const previous = rtl ? "ArrowRight" : "ArrowLeft";
+      const target = attachments[index + (event.key === previous ? -1 : 1)];
+      if (index < 0 || !target) return;
+
+      attachmentReorderFocusRef.current = event.currentTarget;
+      moveAttachment(sourceId, target.id);
+    }
+
     // Pre-send validation gate (#369): even with the queue model from
     // PR #379, we still block Send when readiness fails — a queued message
     // with a missing API key would just fail later. The !isLoading gate
@@ -738,12 +864,39 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
         )}
         {(attachments.length > 0 || attachmentError) && (
           <div className="chat-attachment-strip">
-            {attachments.map((att) => (
-              <AttachmentChip
+            {attachments.map((att, index) => (
+              <div
                 key={att.id}
-                attachment={att}
-                onRemove={() => removeAttachment(att.id)}
-              />
+                className={`chat-attachment-item${activeAttachmentDrag?.sourceId === att.id ? " attachment-dragging" : ""}${activeAttachmentDrag?.targetId === att.id ? " attachment-drag-over" : ""}`}
+                onDragOver={(event) => hoverAttachment(event, att.id)}
+                onDragLeave={(event) => leaveAttachment(event, att.id)}
+                onDrop={(event) => dropAttachment(event, att.id)}
+              >
+                {attachments.length > 1 && (
+                  <button
+                    type="button"
+                    className="attachment-reorder-handle"
+                    aria-label={t("chat.reorderAttachment", {
+                      name: att.name,
+                      position: index + 1,
+                      total: attachments.length,
+                    })}
+                    aria-keyshortcuts="ArrowLeft ArrowRight"
+                    draggable
+                    onDragStart={(event) => startAttachmentDrag(event, att.id)}
+                    onDragEnd={() => setAttachmentDrag(null)}
+                    onKeyDown={(event) =>
+                      reorderAttachmentWithKeyboard(event, att.id)
+                    }
+                  >
+                    <GripVertical size={14} aria-hidden="true" />
+                  </button>
+                )}
+                <AttachmentChip
+                  attachment={att}
+                  onRemove={() => removeAttachment(att.id)}
+                />
+              </div>
             ))}
             {attachmentError && (
               <div className="chat-attachment-error" role="alert">

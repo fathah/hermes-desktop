@@ -95,6 +95,8 @@ export default {
   contextEstimated: "Estimated from the transcript",
   contextCache: "Cache: {{pct}}% hit ({{read}} read / {{write}} write)",
   removeAttachment: "Remove attachment",
+  reorderAttachment:
+    "Reorder {{name}}, attachment {{position}} of {{total}}. Use the Left and Right Arrow keys.",
   dropToAttach: "Drop files to attach",
   dashboardUnavailableFallback:
     "Dashboard chat isn't available on this connection — using basic chat. Profile switching and session history are limited.",

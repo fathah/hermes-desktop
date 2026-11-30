@@ -7,10 +7,14 @@ import {
 } from "@testing-library/react";
 import { createRef } from "react";
 import { expect, it, vi } from "vitest";
+import type { Attachment } from "../../../../shared/attachments";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 
 vi.mock("../../components/useI18n", () => ({
-  useI18n: () => ({ t: (key: string) => key }),
+  useI18n: () => ({
+    t: (key: string, options?: { name?: string }) =>
+      options?.name ? `${key} ${options.name}` : key,
+  }),
 }));
 vi.mock("border-beam", () => ({ BorderBeam: () => null }));
 
@@ -31,20 +35,25 @@ function deferred(): {
   };
 }
 
-function fixture(onSubmit: () => Promise<void>): {
+function fixture(
+  onSubmit: React.ComponentProps<typeof ChatInput>["onSubmit"],
+  onDrop?: React.DragEventHandler<HTMLDivElement>,
+): {
   input: HTMLTextAreaElement;
   ref: React.RefObject<ChatInputHandle | null>;
 } {
   const ref = createRef<ChatInputHandle>();
   render(
-    <ChatInput
-      ref={ref}
-      isLoading={false}
-      hasSession
-      onSubmit={onSubmit}
-      onQuickAsk={onSubmit}
-      onAbort={vi.fn()}
-    />,
+    <div onDrop={onDrop}>
+      <ChatInput
+        ref={ref}
+        isLoading={false}
+        hasSession
+        onSubmit={onSubmit}
+        onQuickAsk={onSubmit}
+        onAbort={vi.fn()}
+      />
+    </div>,
   );
   return {
     ref,
@@ -64,6 +73,112 @@ async function attach(
     ]);
   });
 }
+
+function reorderHandle(name: string): HTMLElement {
+  return screen.getByRole("button", { name: `chat.reorderAttachment ${name}` });
+}
+
+function attachmentItem(name: string): Element {
+  return reorderHandle(name).closest(".chat-attachment-item")!;
+}
+
+function stagedOrder(): (string | null)[] {
+  return screen
+    .getAllByRole("button", { name: /^Remove / })
+    .map((button) => button.getAttribute("aria-label"));
+}
+
+// @lat: [[chat-input#Attachment order#Drag feedback follows the active target]]
+it("moves the dragged attachment by ID after another chip leaves the list", async () => {
+  const { ref } = fixture(vi.fn());
+  await attach(ref, "first.txt");
+  await attach(ref, "middle.txt");
+  await attach(ref, "last.txt");
+  const data = new Map<string, string>();
+  const dataTransfer = {
+    effectAllowed: "none",
+    dropEffect: "none",
+    get types(): string[] {
+      return [...data.keys()];
+    },
+    setData: (type: string, value: string) => data.set(type, value),
+    getData: (type: string) => data.get(type) ?? "",
+  };
+
+  const source = attachmentItem("last.txt");
+  const target = attachmentItem("first.txt");
+  fireEvent.dragStart(reorderHandle("last.txt"), { dataTransfer });
+  expect(source).toHaveClass("attachment-dragging");
+  expect(dataTransfer.types).not.toContain("text/plain");
+  fireEvent.dragOver(source, { dataTransfer });
+  expect(source).not.toHaveClass("attachment-drag-over");
+  fireEvent.dragOver(target, { dataTransfer });
+  expect(target).toHaveClass("attachment-drag-over");
+  fireEvent.dragLeave(target, { dataTransfer });
+  expect(target).not.toHaveClass("attachment-drag-over");
+  fireEvent.dragOver(target, { dataTransfer });
+  fireEvent.click(screen.getByRole("button", { name: "Remove middle.txt" }));
+
+  fireEvent.drop(target, { dataTransfer });
+
+  expect(stagedOrder()).toEqual(["Remove last.txt", "Remove first.txt"]);
+  expect(source).not.toHaveClass("attachment-dragging");
+  expect(target).not.toHaveClass("attachment-drag-over");
+});
+
+// @lat: [[chat-input#Attachment order#Keyboard reordering preserves accepted snapshots]]
+it("keeps a pending send's original attachment order when the draft is reordered", async () => {
+  const pending = deferred();
+  const submit = vi.fn<(_text: string, _files: Attachment[]) => Promise<void>>(
+    () => pending.promise,
+  );
+  const { input, ref } = fixture(submit);
+  await attach(ref, "first.txt");
+  await attach(ref, "second.txt");
+  fireEvent.change(input, { target: { value: "submitted" } });
+  const send = screen.getByTitle("chat.send");
+  fireEvent.click(send);
+  expect(send).toBeDisabled();
+
+  await attach(ref, "newer.txt");
+  const handle = reorderHandle("second.txt");
+  handle.focus();
+  fireEvent.keyDown(handle, { key: "ArrowLeft" });
+  expect(handle).toHaveFocus();
+  expect(stagedOrder()).toEqual([
+    "Remove second.txt",
+    "Remove first.txt",
+    "Remove newer.txt",
+  ]);
+  expect(submit.mock.calls[0][1].map((attachment) => attachment.name)).toEqual([
+    "first.txt",
+    "second.txt",
+  ]);
+
+  await act(async () => pending.resolve());
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(stagedOrder()).toEqual(["Remove newer.txt"]);
+});
+
+// @lat: [[chat-input#Attachment order#External file drops retain their route]]
+it("lets an operating-system file drop over a chip reach the outer drop handler", async () => {
+  const onDrop = vi.fn<React.DragEventHandler<HTMLDivElement>>();
+  const { ref } = fixture(vi.fn(), onDrop);
+  await attach(ref, "first.txt");
+  await attach(ref, "second.txt");
+  const newFile = new File(["dropped"], "external.txt", { type: "text/plain" });
+  const dataTransfer = { types: ["Files"], files: [newFile] };
+
+  const chip = attachmentItem("second.txt");
+  expect(fireEvent.dragOver(chip, { dataTransfer })).toBe(true);
+  fireEvent.drop(chip, { dataTransfer });
+
+  expect(onDrop).toHaveBeenCalledTimes(1);
+  const [event] = onDrop.mock.calls[0];
+  expect(event.defaultPrevented).toBe(false);
+  expect(event.dataTransfer.files[0]).toBe(newFile);
+  expect(stagedOrder()).toEqual(["Remove first.txt", "Remove second.txt"]);
+});
 
 // @lat: [[chat-input#Submission acknowledgement#Refusal preserves text and attachments]]
 it.each(["Send", "Quick Ask"])(
