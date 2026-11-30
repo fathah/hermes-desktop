@@ -42,6 +42,7 @@ export default {
   api_route: "API Route",
   martllm: "MartLLM",
   standardcompute: "Standard Compute",
+  runcrate: "Runcrate",
   mistral: "Mistral",
   // Theme
   themeSystem: "Sistema",
@@ -99,6 +100,8 @@ export default {
   martllmHint: "Gateway multimodelo compatível com OpenAI",
   standardcomputeApiKey: "Chave de API da Standard Compute",
   standardcomputeHint: "Gateway multimodelo compatível com OpenAI",
+  runcrateApiKey: "Chave de API da Runcrate",
+  runcrateHint: "Modelos abertos em uma API compatível com OpenAI",
   requestyHint: "Gateway multimodelo compatível com OpenAI",
   opperApiKey: "Chave de API da Opper",
   opperHint: "Gateway multimodelo compatível com OpenAI",

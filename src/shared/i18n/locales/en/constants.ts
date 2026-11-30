@@ -47,6 +47,7 @@ export default {
   api_route: "API Route",
   martllm: "MartLLM",
   standardcompute: "Standard Compute",
+  runcrate: "Runcrate",
   cheaperinference: "Cheaper Inference",
   mistral: "Mistral",
   // Theme
@@ -116,6 +117,8 @@ export default {
   martllmHint: "OpenAI-compatible multi-model gateway",
   standardcomputeApiKey: "Standard Compute API Key",
   standardcomputeHint: "OpenAI-compatible multi-model gateway",
+  runcrateApiKey: "Runcrate API Key",
+  runcrateHint: "Open models on an OpenAI-compatible API",
   requestyHint: "OpenAI-compatible multi-model gateway",
   opperApiKey: "Opper API Key",
   opperHint: "OpenAI-compatible multi-model gateway",

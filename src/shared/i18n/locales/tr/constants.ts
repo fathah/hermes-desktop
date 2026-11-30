@@ -42,6 +42,7 @@ export default {
   api_route: "API Route",
   martllm: "MartLLM",
   standardcompute: "Standard Compute",
+  runcrate: "Runcrate",
   mistral: "Mistral",
   // Theme
   themeSystem: "Sistem",
@@ -102,6 +103,8 @@ export default {
   martllmHint: "OpenAI uyumlu çok modelli ağ geçidi",
   standardcomputeApiKey: "Standard Compute API Anahtarı",
   standardcomputeHint: "OpenAI uyumlu çok modelli ağ geçidi",
+  runcrateApiKey: "Runcrate API Anahtarı",
+  runcrateHint: "OpenAI uyumlu API üzerinde açık modeller",
   requestyHint: "OpenAI uyumlu çok modelli ağ geçidi",
   opperApiKey: "Opper API Anahtarı",
   opperHint: "OpenAI uyumlu çok modelli ağ geçidi",

@@ -45,6 +45,7 @@ export default {
   api_route: "API Route",
   martllm: "MartLLM",
   standardcompute: "Standard Compute",
+  runcrate: "Runcrate",
   mistral: "Mistral",
   // Theme
   themeSystem: "跟随系统",
@@ -104,6 +105,8 @@ export default {
   martllmHint: "兼容 OpenAI 的多模型网关",
   standardcomputeApiKey: "Standard Compute API Key",
   standardcomputeHint: "兼容 OpenAI 的多模型网关",
+  runcrateApiKey: "Runcrate API Key",
+  runcrateHint: "通过兼容 OpenAI 的 API 使用开源模型",
   requestyHint: "兼容 OpenAI 的多模型网关",
   opperApiKey: "Opper API Key",
   opperHint: "兼容 OpenAI 的多模型网关",

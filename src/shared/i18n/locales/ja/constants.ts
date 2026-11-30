@@ -39,6 +39,7 @@ export default {
   api_route: "API Route",
   martllm: "MartLLM",
   standardcompute: "Standard Compute",
+  runcrate: "Runcrate",
   mistral: "Mistral",
   // Theme
   themeSystem: "システム",
@@ -96,6 +97,8 @@ export default {
   martllmHint: "OpenAI 互換のマルチモデルゲートウェイ",
   standardcomputeApiKey: "Standard Compute API キー",
   standardcomputeHint: "OpenAI 互換のマルチモデルゲートウェイ",
+  runcrateApiKey: "Runcrate API キー",
+  runcrateHint: "OpenAI 互換 API で使えるオープンモデル",
   requestyHint: "OpenAI 互換のマルチモデルゲートウェイ",
   opperApiKey: "Opper API キー",
   opperHint: "OpenAI 互換のマルチモデルゲートウェイ",

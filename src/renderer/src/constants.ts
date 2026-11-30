@@ -96,6 +96,7 @@ export const PROVIDERS = {
     api_route: "API Route",
     martllm: "MartLLM",
     standardcompute: "Standard Compute",
+    runcrate: "Runcrate",
     cheaperinference: "Cheaper Inference",
     opper: "Opper",
     openrouter: "constants.openrouterName",
@@ -424,6 +425,7 @@ export const OPENAI_COMPATIBLE_BASE_URLS: Record<string, string> = {
   api_route: "https://global.api-route.com/v1",
   martllm: "https://api.martllm.com/v1",
   standardcompute: "https://api.stdcmpt.com/v1",
+  runcrate: "https://api.runcrate.ai/v1",
   cheaperinference: "https://api.cheaperinference.com/v1",
   opper: "https://api.opper.ai/v3/compat",
   perplexity: "https://api.perplexity.ai",
@@ -565,6 +567,13 @@ export const LOCAL_PRESETS: LocalPreset[] = [
     baseUrl: "https://api.stdcmpt.com/v1",
     group: "remote",
     envKey: "STDCMPT_API_KEY",
+  },
+  {
+    id: "runcrate",
+    name: "constants.runcrate",
+    baseUrl: "https://api.runcrate.ai/v1",
+    group: "remote",
+    envKey: "RUNCRATE_API_KEY",
   },
   {
     id: "requesty",
@@ -978,6 +987,12 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
         label: "constants.standardcomputeApiKey",
         type: "password",
         hint: "constants.standardcomputeHint",
+      },
+      {
+        key: "RUNCRATE_API_KEY",
+        label: "constants.runcrateApiKey",
+        type: "password",
+        hint: "constants.runcrateHint",
       },
       {
         key: "REQUESTY_API_KEY",

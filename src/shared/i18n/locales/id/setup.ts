@@ -31,6 +31,7 @@ export default {
     api_route: "API Route",
     martllm: "MartLLM",
     standardcompute: "Standard Compute",
+    runcrate: "Runcrate",
     mistral: "Mistral",
   },
   serverPreset: "Preset Server",
