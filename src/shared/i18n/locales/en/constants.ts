@@ -45,6 +45,7 @@ export default {
   requesty: "Requesty",
   opper: "Opper",
   api_route: "API Route",
+  martllm: "MartLLM",
   cheaperinference: "Cheaper Inference",
   mistral: "Mistral",
   // Theme
@@ -110,6 +111,8 @@ export default {
   requestyApiKey: "Requesty API Key",
   apiRouteApiKey: "API Route API Key",
   apiRouteHint: "OpenAI-compatible multi-model gateway",
+  martllmApiKey: "MartLLM API Key",
+  martllmHint: "OpenAI-compatible multi-model gateway",
   requestyHint: "OpenAI-compatible multi-model gateway",
   opperApiKey: "Opper API Key",
   opperHint: "OpenAI-compatible multi-model gateway",
