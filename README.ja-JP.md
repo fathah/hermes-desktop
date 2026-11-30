@@ -243,9 +243,12 @@ Hermes のファイルは以下の場所で管理されます。
 
 デフォルトでは、API キーは `~/.hermes/.env` に保存されます（**env** プロバイダ）。設定は不要です。これは従来の動作とバイト単位で同一であり、何も変わりません。
 
-キーを平文の `.env` に置きたくない場合は、オプトインの **command** プロバイダを使うと、設定したヘルパーコマンドを実行してキーを解決できます。解決順序はどこでも `process.env` → `.env` → プロバイダ → 未設定 です。
+キーを平文の `.env` に置きたくない場合は、オプトインの **command** プロバイダを使うと、設定したヘルパーコマンドを実行してキーを解決できます。
 
-キーごとのヘルパー（要求されたキー名は `$HERMES_SECRET_KEY` として渡されます）:
+- MiniMax の音声機能などでキーを直接取得する場合は、最初に `process.env`、次に設定済みのプロバイダを参照します。**env** プロバイダはプロファイルの `.env` を読み取り、**command** プロバイダはヘルパーの出力を読み取ります。
+- ローカルゲートウェイと TUI ゲートウェイのモデルキーでは、プロファイルの `.env` に値があればプロセス環境変数より優先されます。CLI フォールバックでは、プロセス環境変数、プロファイルの `.env` の順に参照します。いずれも不足するキーはヘルパーの dotenv 出力で補います。
+
+キーごとのヘルパーは直接取得に使います。要求されたキー名は `$HERMES_SECRET_KEY` として渡されます。
 
 ```yaml
 # ~/.hermes/config.yaml
@@ -254,7 +257,7 @@ secrets:
   command: secret-tool lookup hermes "$HERMES_SECRET_KEY"
 ```
 
-または、dotenv 形式の内容をまとめて出力するヘルパー（例: tmpfs に展開される vault）:
+ゲートウェイ起動時や CLI フォールバックでモデルキーを渡すには、`HERMES_SECRET_KEY` が空のときにヘルパーが `KEY=VALUE` 形式の行を出力する必要があります。たとえば、vault から dotenv ファイルを tmpfs に展開できます。
 
 ```yaml
 secrets:
@@ -262,21 +265,28 @@ secrets:
   command: "cat /run/user/1000/hermes-secrets.env"
 ```
 
-ヘルパーの標準出力は、単一の値（キーごとのヘルパー）でも `KEY=VALUE` 形式の行（dotenv ダンプ）でも構いません。どちらの形式も自動判別されます。
+直接取得の際は、ヘルパーの標準出力に単一の値または `KEY=VALUE` 形式の行を含められます。同じヘルパーで直接取得とリストモードの両方に対応できます。
 
 ### Vault / シークレットマネージャーとの連携（TPM 不要）
 
 `command` プロバイダは **vault に依存しません**。設定されたヘルパーを実行し、その標準出力を読み取るだけです。シークレットストアとやり取りする必要があるのはヘルパーだけです。TPM で保護されたキーファイルがなくても、以下のいずれも Hermes のコードを変更せずに利用できます。
 
 - **KeePassXC（パスワードのみの DB、キーファイルなし）:** `secrets.command` に小さな `kpxc-export.sh` スクリプトを指定します。このスクリプトで `keepassxc-cli ls ~/secrets/hermes.kdbx <<<"$KPXC_PASSWORD"` を実行し、該当グループを dotenv 形式で出力します。マスターパスワードはセッションごとに一度ユーザーに尋ねます。
-- **パスフレーズのみの鍵を使う GnuPG:** `gpg --batch --passphrase-fd 0 --decrypt ~/.keys/api-keys.gpg` をそのまま `command` の値として使えます。パスフレーズはファイルディスクリプタまたは環境変数で渡し、コマンドライン引数では決して渡さないでください。
+- **パスフレーズで保護された鍵を使う GnuPG。** Hermes はヘルパーの標準入力にデータを渡しません。`secrets.command` には、安全な保存先からパスフレーズを取得して GnuPG にパイプで渡す非対話型のラッパーを指定します。次の例では、ロック解除済みの libsecret キーリングに `hermes=gpg-passphrase` として保存したパスフレーズを使います。パスフレーズはコマンドライン引数に含めず、復号後のファイルは dotenv 形式にしてください。
+
+  ```sh
+  #!/bin/sh
+  secret-tool lookup hermes gpg-passphrase |
+    gpg --batch --pinentry-mode loopback --passphrase-fd 0 \
+      --decrypt "$HOME/.keys/api-keys.gpg"
+  ```
 - **`pass`（標準的な Unix パスワードマネージャー）:** キーごとのヘルパーなら `command: "pass show hermes/$HERMES_SECRET_KEY"`、dotenv ダンプなら小さなラッパースクリプトを使います。
-- **`secret-tool`（libsecret / GNOME Keyring）:** `command: "secret-tool lookup hermes $HERMES_SECRET_KEY"`（上記の代表的なキーごとの例と同じです）。
+- **`secret-tool`（libsecret / GNOME Keyring）:** `secret-tool lookup hermes "$HERMES_SECRET_KEY"`（上記のキーごとの例と同じです）。
 - **Bitwarden CLI:** `bw get item "$HERMES_SECRET_KEY" | jq -r .notes`（セッション内で `bw unlock` を実行した後）。
 - **1Password CLI:** `op read "op://vault/$HERMES_SECRET_KEY/credential"`。
 - **ユーザーが権限を管理するプレーンな env ファイル:** `command: "cat ~/.config/hermes/secrets.env"`。ファイルは `chmod 600` にし、自分のユーザーが所有するようにします。vault ほど安全ではありませんが、誰でも読める `.env` よりは安全です。
 
-要するに、**標準出力に値（キーごと）または dotenv 形式の内容（リストモード）を出力するヘルパーであれば何でも動作します**。Hermes はヘルパーに 3 秒のタイムアウトと 1 MiB の出力上限を課しているため、異常なヘルパーがアプリを固まらせることはありません。プロバイダは TPM、FIDO2、スマートカード、プラットフォームのキーチェーンについて一切の前提を置きません。
+プロバイダは TPM、FIDO2、スマートカード、プラットフォームのキーチェーンに依存しません。
 
 セキュリティモデル:
 
