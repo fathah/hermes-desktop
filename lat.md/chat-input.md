@@ -2,6 +2,12 @@
 
 The chat composer keeps message entry and its supporting controls inside one accessible, visually unified surface.
 
+## Prompt direction
+
+The textarea uses native automatic direction and plain-text bidi handling so mixed Arabic, Hebrew, Persian and English prompts display in their reading order while preserving the submitted text.
+
+[[src/renderer/src/screens/Chat/ChatInput.test.tsx]] checks that the actual textarea declares automatic direction and submits a mixed-language, multiline prompt verbatim. The shared renderer's message-direction behavior is described in [[rtl-chat#Bidirectional message rendering]].
+
 ## Animated composer border
 
 The composer uses a theme-aware decorative beam without changing its keyboard, attachment, voice, or submission behavior.

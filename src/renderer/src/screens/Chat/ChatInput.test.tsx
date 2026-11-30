@@ -1,4 +1,10 @@
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import {
+  act,
+  render,
+  screen,
+  fireEvent,
+  cleanup,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HTMLAttributes, PropsWithChildren } from "react";
 
@@ -70,6 +76,22 @@ function renderInput(
   ) as HTMLTextAreaElement;
   return { onSubmit, textarea };
 }
+
+// @lat: [[chat-input#Prompt direction]]
+it("uses automatic direction and submits the original mixed-direction prompt", async () => {
+  const { onSubmit, textarea } = renderInput();
+  const prompt = "مرحبا Hermes (123)\nEnglish starts here — שלום";
+
+  fireEvent.change(textarea, { target: { value: prompt } });
+
+  expect(textarea).toHaveAttribute("dir", "auto");
+  expect(textarea).toHaveValue(prompt);
+
+  await act(async () => {
+    fireEvent.keyDown(textarea, { key: "Enter" });
+  });
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(prompt, []);
+});
 
 describe("ChatInput — border beam", () => {
   // @lat: [[chat-input#Animated composer border#Uses the requested beam preset]]

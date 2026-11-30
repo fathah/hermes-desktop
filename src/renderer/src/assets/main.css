@@ -6282,6 +6282,7 @@ body:has(.shell-vibrant),
   border: none;
   box-shadow: none;
   color: var(--text-primary);
+  unicode-bidi: plaintext;
   filter: none;
   font-size: 14px;
   font-family: var(--font-sans);
