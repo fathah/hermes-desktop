@@ -14,6 +14,12 @@ The chat loads the stored folder when resuming a session and saves it whenever i
 
 In [[src/renderer/src/screens/Chat/Chat.tsx#Chat]] a load effect fetches the folder for `initialSessionId` on mount; a save effect writes `contextFolder` via `setSessionContextFolder` on every change. The save is gated on a "loaded" ref so the initial null can't overwrite a resumed session's stored folder before the load resolves. A brand-new chat saves once its session id resolves after the first message, binding the pre-selected folder to the new session.
 
+## Recent folders dropdown
+
+The context folder picker displays recently used project folders first, allowing quick selection across sessions without opening the OS folder dialog.
+
+[[src/renderer/src/screens/Chat/ContextFolderChip.tsx#ContextFolderChip]] presents a dropdown menu populated by [[src/main/session-context-folder-store.ts#getRecentSessionContextFolders]] via the `list-recent-session-context-folders` IPC channel, combining distinct database folder bindings with cached session paths.
+
 ## Resizable tree panel
 
 The context-folder tree panel uses a compact header and can be resized from its left edge, mirroring the in-app browser panel.
@@ -28,6 +34,12 @@ Remote and SSH chats use an in-app picker so users do not accidentally select a 
 
 ## Muted tree icons
 
-The tree keeps file-type icon shapes but normalizes their colors so the explorer reads quietly in the chat sidebar.
+The tree keeps category-specific file icon shapes but normalizes their colors so the explorer reads quietly in the chat sidebar.
 
-The `@wesbos/code-icons` SVGs render inside `.worktree-file-icon-wrapper`; CSS overrides inline fills/strokes to `currentColor` while preserving `fill:none` outlines, and folder icons use the same low-opacity white tone.
+Lucide SVGs render inside `.worktree-file-icon-wrapper` with the same low-opacity white tone as folder icons.
+
+### Browser-safe file icons
+
+Worktree file icons must remain renderer-only, avoid runtime filesystem access and raw SVG injection, and preserve useful category distinctions.
+
+[[src/renderer/src/screens/Chat/WorktreePanel.tsx#worktreeFileIconKind]] maps common source, text, image, archive, and spreadsheet names to bundled Lucide components. Unknown files receive a generic icon. [[src/renderer/src/screens/Chat/WorktreePanel.test.tsx]] protects representative mappings.

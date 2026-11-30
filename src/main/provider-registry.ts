@@ -15,6 +15,8 @@
 export const PROVIDER_BASE_URLS: Record<string, string> = {
   openai: "https://api.openai.com/v1",
   openrouter: "https://openrouter.ai/api/v1",
+  "opencode-zen": "https://opencode.ai/zen/v1",
+  "opencode-go": "https://opencode.ai/zen/go/v1",
   "ollama-cloud": "https://ollama.com/v1",
   aimlapi: "https://api.aimlapi.com/v1",
   deepseek: "https://api.deepseek.com/v1",
@@ -23,9 +25,20 @@ export const PROVIDER_BASE_URLS: Record<string, string> = {
   together: "https://api.together.xyz/v1",
   fireworks: "https://api.fireworks.ai/inference/v1",
   atlascloud: "https://api.atlascloud.ai/v1",
+  novita: "https://api.novita.ai/openai/v1",
+  requesty: "https://router.requesty.ai/v1",
+  api_route: "https://global.api-route.com/v1",
+  cheaperinference: "https://api.cheaperinference.com/v1",
   cerebras: "https://api.cerebras.ai/v1",
   perplexity: "https://api.perplexity.ai",
   huggingface: "https://router.huggingface.co/v1",
+  // The agent's default is the INTERNATIONAL endpoint — this entry must
+  // mirror it: setModelConfig fills an empty base_url from this registry,
+  // so a CN value here would silently repoint existing intl users' keys at
+  // the mainland endpoint. The mainland-first choice lives in the UI picker
+  // (DASHSCOPE_ENDPOINTS in renderer constants), which writes base_url
+  // explicitly when the user selects it.
+  alibaba: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
   xiaomi: "https://api.xiaomimimo.com/v1",
   zai: "https://api.z.ai/api/paas/v4",
   anthropic: "https://api.anthropic.com/v1",

@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useRef } from "react";
 import type { ChatInputHandle } from "../ChatInput";
-import { createTurn, shouldSendToAgent } from "../chatMessages";
+import {
+  createTurn,
+  markActiveTurnFailed,
+  shouldSendToAgent,
+} from "../chatMessages";
 import type { SlashExecOutcome } from "../slashExec";
+import { handleSlashCommand } from "../slash/handleSlashCommand";
+import { parseSlashCommand } from "../slash/parseSlashCommand";
+import type {
+  PreparedModelSubmission,
+  SlashCommandCatalog,
+} from "../slash/types";
 import type { ActiveTurn, Attachment, ChatMessage } from "../types";
 import type { SessionModelOverride } from "../../../../../shared/model-override";
 
@@ -25,14 +35,16 @@ export function parseBackgroundCommand(text: string): string | null {
 }
 
 interface LocalCommands {
-  isLocal: (text: string) => boolean;
   executeLocal: (text: string) => Promise<boolean>;
 }
 
 interface UseChatActionsArgs {
+  /** Captured connection authority must still match before prompt admission. */
+  authorizeSend?: () => Promise<boolean>;
   /** This conversation's run id — threaded to the main process so its events
    *  are tagged and its abort targets only this run. */
   runId: string;
+  connectionId: string;
   profile?: string;
   hermesSessionId: string | null;
   messages: ChatMessage[];
@@ -42,6 +54,10 @@ interface UseChatActionsArgs {
   onSessionStarted?: () => void;
   chatInputRef: React.RefObject<ChatInputHandle | null>;
   localCommands: LocalCommands;
+  slashCatalog: SlashCommandCatalog;
+  /** Open Desktop settings, optionally scrolling to a named section
+   *  (e.g. `/settings appearance`). */
+  onOpenSettings?: (section?: string) => void;
   activeTurnRef: React.MutableRefObject<ActiveTurn | null>;
   /** Working folder bound to this conversation (issue #27), or null. */
   contextFolder: string | null;
@@ -53,9 +69,8 @@ interface UseChatActionsArgs {
     text: string,
     attachments?: Attachment[],
   ) => Promise<boolean>;
-  /** Run a slash command through the gateway's slash pipeline (dashboard
-   *  transport only). Undefined on the legacy transport, where slash commands
-   *  fall back to being sent as plain text. */
+  /** Run an Agent-owned slash command through the gateway pipeline. Undefined
+   *  on legacy transport; the central router reports it as unavailable. */
   execSlashViaDashboard?: (
     command: string,
     sys: (text: string) => void,
@@ -69,7 +84,7 @@ interface UseChatActionsArgs {
   addAgentMessage?: (content: string) => void;
   /** Defer a message onto the busy queue. Used when a slash command resolves to
    *  an agent prompt while a turn is already in flight. */
-  enqueueMessage?: (text: string) => void;
+  enqueueMessage?: (text: string, attachments?: Attachment[]) => void;
   abortDashboard?: () => void;
 }
 
@@ -99,7 +114,9 @@ interface UseChatActionsResult {
  */
 // @lat: [[chat-commands#Slash command execution#Local vs gateway commands]]
 export function useChatActions({
+  authorizeSend,
   runId,
+  connectionId,
   profile,
   hermesSessionId,
   messages,
@@ -109,6 +126,8 @@ export function useChatActions({
   onSessionStarted,
   chatInputRef,
   localCommands,
+  slashCatalog,
+  onOpenSettings,
   activeTurnRef,
   contextFolder,
   sessionModel,
@@ -127,6 +146,13 @@ export function useChatActions({
     isLoadingRef.current = isLoading;
     sessionModelRef.current = sessionModel;
   });
+
+  const requireSendAuthority = useCallback(async (): Promise<void> => {
+    if (authorizeSend && !(await authorizeSend()))
+      throw new Error(
+        "Connection settings changed before this message could be sent. Try again on the current connection.",
+      );
+  }, [authorizeSend]);
 
   const pushUser = useCallback(
     (content: string, idPrefix = "user", attachments?: Attachment[]) => {
@@ -148,29 +174,61 @@ export function useChatActions({
 
   const sendToAgent = useCallback(
     async (text: string, attachments?: Attachment[]): Promise<void> => {
+      const admittedTurn = activeTurnRef.current;
       try {
         if (sendViaDashboard) {
           const handled = await sendViaDashboard(text, attachments);
           if (handled) return;
         }
-        await window.hermesAPI.sendMessage(
-          text,
-          profile,
-          hermesSessionId || undefined,
-          messagesRef.current.filter(shouldSendToAgent).map((m) => ({
-            role: m.role,
-            content: m.content,
-          })),
-          attachments,
-          contextFolder ?? undefined,
-          runId,
-          sessionModelRef.current || undefined,
-        );
-      } catch {
-        // onChatError IPC already surfaces this to the user
+        await requireSendAuthority();
+        // Legacy IPC resolves after streaming. A validated dispatch admits the
+        // composer now; later errors retain their existing onChatError path.
+        void window.hermesAPI
+          .sendMessage(
+            text,
+            profile,
+            hermesSessionId || undefined,
+            messagesRef.current.filter(shouldSendToAgent).map((m) => ({
+              role: m.role,
+              content: m.content,
+            })),
+            attachments,
+            contextFolder ?? undefined,
+            runId,
+            sessionModelRef.current || undefined,
+            connectionId,
+          )
+          .catch(() => undefined);
+      } catch (error) {
+        if (activeTurnRef.current === admittedTurn) {
+          if (admittedTurn) {
+            admittedTurn.status = "failed";
+            setMessages((current) =>
+              markActiveTurnFailed(
+                current,
+                error instanceof Error ? error.message : String(error),
+                admittedTurn,
+              ),
+            );
+          }
+          activeTurnRef.current = null;
+          setIsLoading(false);
+        }
+        throw error;
       }
     },
-    [runId, profile, hermesSessionId, contextFolder, sendViaDashboard],
+    [
+      runId,
+      connectionId,
+      profile,
+      hermesSessionId,
+      contextFolder,
+      sendViaDashboard,
+      activeTurnRef,
+      requireSendAuthority,
+      setIsLoading,
+      setMessages,
+    ],
   );
 
   // Shared "side question" flow (the 💭 quick-ask button and a typed `/btw`).
@@ -179,6 +237,7 @@ export function useChatActions({
   const runQuickAsk = useCallback(
     async (question: string, attachments?: Attachment[]): Promise<void> => {
       if (!question) return;
+      await requireSendAuthority();
       setIsLoading(true);
       const turn = pushUser(`💭 ${question}`, "user-btw", attachments);
       activeTurnRef.current = {
@@ -188,7 +247,7 @@ export function useChatActions({
       };
       await sendToAgent(`/btw ${question}`, attachments);
     },
-    [activeTurnRef, pushUser, sendToAgent, setIsLoading],
+    [activeTurnRef, requireSendAuthority, pushUser, sendToAgent, setIsLoading],
   );
 
   // Side question (`/btw` and the 💭 button). On the dashboard transport it runs
@@ -199,6 +258,7 @@ export function useChatActions({
   const runBackground = useCallback(
     async (question: string, attachments?: Attachment[]): Promise<void> => {
       if (!question) return;
+      await requireSendAuthority();
       // `prompt.background` is text-only — it can't carry attachments. When the
       // side question has attachments, fall back to the (blocking) quick-ask
       // path, which sends them via `prompt.submit` and shows them in the bubble,
@@ -211,9 +271,19 @@ export function useChatActions({
         if (r.error) addAgentMessage?.(`error: ${r.error}`);
         return;
       }
-      if (!isLoadingRef.current) await runQuickAsk(question, attachments);
+      if (isLoadingRef.current)
+        throw new Error(
+          "Wait for the current turn before sending this side question with attachments.",
+        );
+      await runQuickAsk(question, attachments);
     },
-    [runBackgroundViaDashboard, pushUser, addAgentMessage, runQuickAsk],
+    [
+      requireSendAuthority,
+      runBackgroundViaDashboard,
+      pushUser,
+      addAgentMessage,
+      runQuickAsk,
+    ],
   );
 
   const handleSend = useCallback(
@@ -224,14 +294,11 @@ export function useChatActions({
     ): Promise<void> => {
       const hasPayload = text.length > 0 || (attachments?.length ?? 0) > 0;
       if (!hasPayload) return;
-      if (!skipLoadingCheck && isLoadingRef.current) return;
-
-      if (text && localCommands.isLocal(text)) {
-        const cmd = text.split(/\s+/)[0].toLowerCase();
-        if (cmd !== "/new" && cmd !== "/clear") pushUser(text);
-        await localCommands.executeLocal(text);
-        return;
-      }
+      await requireSendAuthority();
+      if (!skipLoadingCheck && isLoadingRef.current)
+        throw new Error(
+          "The chat is still busy. Queue this message or try again.",
+        );
 
       const cmdName = text.startsWith("/")
         ? text.split(/\s+/)[0].toLowerCase()
@@ -247,34 +314,35 @@ export function useChatActions({
         return;
       }
 
-      // Non-local slash command on the dashboard transport: route through the
-      // gateway's slash.exec / command.dispatch pipeline instead of submitting
-      // the literal text to the model (which would just echo it back as prose).
-      // `slash.exec` runs on the gateway's persistent slash-worker subprocess —
-      // concurrent with any in-flight turn — so commands like `/status` and
-      // `/compact` must run instantly and NOT touch the main turn's loading or
-      // active-turn state. Skipped on the legacy transport, for slash text with
-      // attachments, and for approval responses (`/approve`, `/deny`) which have
-      // dedicated prompt-level handling.
-      if (
-        execSlashViaDashboard &&
-        text.startsWith("/") &&
-        !RENDERER_NATIVE_SLASH.has(cmdName) &&
-        (attachments?.length ?? 0) === 0
-      ) {
+      if (text.startsWith("/") && !RENDERER_NATIVE_SLASH.has(cmdName)) {
+        const parsed = parseSlashCommand(text);
+        const definition = parsed.ok
+          ? slashCatalog.resolve(parsed.command.normalizedName)
+          : undefined;
+        // Pure UI desktop actions (open a page/picker, toggle a mode, reset
+        // the chat) leave no transcript output, so echoing a `/command` user
+        // bubble would just be a dangling artifact. Output-producing desktop
+        // commands (/help, /memory, …) still show it.
+        const shouldShowUser = !(
+          definition?.target === "desktop" && definition.uiAction === true
+        );
+        const turn = shouldShowUser ? pushUser(text) : createTurn("slash");
         const startIndex = messagesRef.current.length;
-        const turn = pushUser(text);
-
-        // These commands set no global loading state (they run concurrently on
-        // the slash worker), so without an in-place indicator there'd be no
-        // feedback at all while the gateway responds. Show a pending bubble and
-        // replace it with the result. Buffer pipeline output so the single
-        // bubble carries the final text rather than appending a second message.
-        const pendingId = `slash-${createTurn("slash").turnId}`;
-        setMessages((prev) => [
-          ...prev,
-          { id: pendingId, role: "agent", content: `⏳ Running ${text}…` },
-        ]);
+        // Reuse this turn's id for the pending loader bubble rather than
+        // minting a second throwaway turn — keeps the loader correlated to it.
+        const pendingId = `slash-${turn.turnId}`;
+        const showPending = definition?.target === "agent";
+        if (showPending) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: pendingId,
+              role: "agent",
+              isSlashLoader: true,
+              content: `Running ${text}…`,
+            },
+          ]);
+        }
         const replacePending = (content: string): void =>
           setMessages((prev) =>
             prev.map((m) =>
@@ -290,31 +358,75 @@ export function useChatActions({
         const collect = (chunk: string): void => {
           buffer = buffer ? `${buffer}\n${chunk}` : chunk;
         };
-        const outcome = await execSlashViaDashboard(text, collect);
 
-        if (outcome.kind === "error") {
-          replacePending(`error: ${outcome.message}`);
-        } else if (outcome.kind === "send") {
-          // The command resolved to an agent prompt, which needs the
-          // single-flight main session: run it now if idle, otherwise defer it
-          // onto the queue rather than colliding with the running turn.
-          removePending();
-          if (buffer) addAgentMessage?.(buffer);
-          if (isLoadingRef.current) {
-            enqueueMessage?.(outcome.message);
-          } else {
+        const result = await handleSlashCommand(text, slashCatalog, {
+          profile,
+          sessionId: hermesSessionId ?? undefined,
+          attachments: attachments ?? [],
+          isModelBusy: isLoadingRef.current,
+          executeAgentSlash:
+            execSlashViaDashboard ??
+            (async () => ({
+              kind: "error",
+              message:
+                "This command requires the Hermes Agent gateway. Switch chat transport to Auto or Dashboard and try again.",
+            })),
+          submitPrompt: async (submission: PreparedModelSubmission) => {
+            removePending();
             setIsLoading(true);
             activeTurnRef.current = { ...turn, startIndex, status: "running" };
             onSessionStarted?.();
-            await sendToAgent(outcome.message);
+            await sendToAgent(submission.content, submission.attachments);
+          },
+          enqueuePrompt: (submission) => {
+            removePending();
+            enqueueMessage?.(submission.content, submission.attachments);
+          },
+          addSystemMessage: collect,
+          executeDesktopSlash: localCommands.executeLocal,
+          renderSlashHelp: () => {
+            const grouped = new Map<string, typeof slashCatalog.commands>();
+            for (const command of slashCatalog.commands) {
+              const rows = grouped.get(command.category) ?? [];
+              rows.push(command);
+              grouped.set(command.category, rows);
+            }
+            const sections = Array.from(grouped.entries()).map(
+              ([category, commands]) =>
+                `**${category}**\n${commands
+                  .map(
+                    (command) =>
+                      `\`/${command.name}\` — ${command.description}`,
+                  )
+                  .join("\n")}`,
+            );
+            return `**Available commands**\n\n${sections.join("\n\n")}`;
+          },
+          openSettings: (section) => onOpenSettings?.(section),
+          openDialog: () => undefined,
+          startNewChat: () => onSessionStarted?.(),
+          clearTranscript: () => undefined,
+        });
+        if (result.type === "error") {
+          if (showPending) replacePending(`error: ${result.message}`);
+          else addAgentMessage?.(`error: ${result.message}`);
+        } else if (result.type === "handled") {
+          const out = buffer || result.output;
+          if (out) {
+            if (showPending) replacePending(out);
+            else addAgentMessage?.(out);
+          } else {
+            removePending();
           }
         } else {
-          replacePending(buffer || "(done)");
+          removePending();
+          if (buffer) addAgentMessage?.(buffer);
         }
         return;
       }
 
       setIsLoading(true);
+      isLoadingRef.current = true;
       const turn = pushUser(text, "user", attachments);
       activeTurnRef.current = {
         ...turn,
@@ -326,7 +438,12 @@ export function useChatActions({
     },
     [
       activeTurnRef,
+      requireSendAuthority,
+      hermesSessionId,
       localCommands,
+      profile,
+      slashCatalog,
+      onOpenSettings,
       execSlashViaDashboard,
       addAgentMessage,
       enqueueMessage,
@@ -349,11 +466,28 @@ export function useChatActions({
 
   const handleAbort = useCallback(() => {
     abortDashboard?.();
-    window.hermesAPI.abortChat(runId);
+    window.hermesAPI.abortChat(runId, connectionId);
     activeTurnRef.current = null;
+    setMessages((current) =>
+      current.map((message) =>
+        message.kind === "approval" &&
+        message.responsePath === "ipc" &&
+        !message.resolved
+          ? { ...message, unavailable: true }
+          : message,
+      ),
+    );
     setIsLoading(false);
     setTimeout(() => chatInputRef.current?.focus(), 50);
-  }, [abortDashboard, runId, activeTurnRef, chatInputRef, setIsLoading]);
+  }, [
+    abortDashboard,
+    runId,
+    connectionId,
+    activeTurnRef,
+    chatInputRef,
+    setIsLoading,
+    setMessages,
+  ]);
 
   const handleApprove = useCallback(() => {
     chatInputRef.current?.clear();

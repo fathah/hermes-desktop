@@ -11,11 +11,14 @@ import {
   upsertLiveToolEvent,
 } from "../liveToolEvents";
 import { upsertLiveReasoningChunk } from "../liveReasoningEvents";
+import { normalizeGatewayClarifyQuestions } from "../../../../../shared/gateway-server-requests";
 
 interface UseChatIPCArgs {
   /** This conversation's run id. Events tagged with a different runId belong
    *  to another mounted/background chat and are ignored. */
   runId: string;
+  connectionId: string;
+  profile?: string;
   /** The session currently visible in this Chat, if already known. */
   sessionScopeId: string | null;
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
@@ -24,6 +27,7 @@ interface UseChatIPCArgs {
   setIsLoading: (loading: boolean) => void;
   setUsage: React.Dispatch<React.SetStateAction<UsageState | null>>;
   activeTurnRef: React.MutableRefObject<ActiveTurn | null>;
+  onPetFailure?: () => void;
 }
 
 /**
@@ -44,6 +48,8 @@ export function eventMatchesRun(eventRunId: string, ownRunId: string): boolean {
  */
 export function useChatIPC({
   runId,
+  connectionId,
+  profile,
   sessionScopeId,
   setMessages,
   setHermesSessionId,
@@ -51,6 +57,7 @@ export function useChatIPC({
   setIsLoading,
   setUsage,
   activeTurnRef,
+  onPetFailure,
 }: UseChatIPCArgs): void {
   const reasoningSegmentClosedRef = useRef(false);
   const dbPollRef = useRef<ReturnType<typeof window.setInterval> | null>(null);
@@ -89,6 +96,8 @@ export function useChatIPC({
       try {
         const items = (await window.hermesAPI.getSessionMessages(
           sessionId,
+          connectionId,
+          profile,
         )) as DbHistoryItem[];
         if (
           disposed ||
@@ -189,6 +198,15 @@ export function useChatIPC({
         if (sessionId && !acceptedSessionId && !activeTurn) {
           return;
         }
+        setMessages((current) =>
+          current.map((message) =>
+            message.kind === "approval" &&
+            message.responsePath === "ipc" &&
+            !message.resolved
+              ? { ...message, unavailable: true }
+              : message,
+          ),
+        );
         if (sessionId) {
           acceptedSessionIdRef.current = sessionId;
           setHermesSessionId(sessionId);
@@ -202,6 +220,8 @@ export function useChatIPC({
         try {
           const items = (await window.hermesAPI.getSessionMessages(
             sessionId,
+            connectionId,
+            profile,
           )) as DbHistoryItem[];
           const dbMessages = dbItemsToChatMessages(items);
           if (dbMessages.length > 0) {
@@ -224,12 +244,20 @@ export function useChatIPC({
 
     const cleanupError = window.hermesAPI.onChatError((eventRunId, error) => {
       if (!eventMatchesRun(eventRunId, runId)) return;
+      onPetFailure?.();
       reasoningSegmentClosedRef.current = false;
       stopDbPolling();
       const activeTurn = activeTurnRef.current;
-      if (!activeTurn) return;
-      activeTurn.status = "failed";
-      setMessages((prev) => markActiveTurnFailed(prev, error, activeTurn));
+      if (activeTurn) activeTurn.status = "failed";
+      setMessages((prev) =>
+        markActiveTurnFailed(prev, error, activeTurn).map((message) =>
+          message.kind === "approval" &&
+          message.responsePath === "ipc" &&
+          !message.resolved
+            ? { ...message, unavailable: true }
+            : message,
+        ),
+      );
       setToolProgress(null);
       setIsLoading(false);
     });
@@ -257,6 +285,61 @@ export function useChatIPC({
               requestId: req.requestId,
               question: req.question,
               choices: Array.isArray(req.choices) ? req.choices : [],
+              ...(req.questions
+                ? {
+                    questions: normalizeGatewayClarifyQuestions(req.questions),
+                    answers: req.answers,
+                  }
+                : {}),
+            },
+          ];
+        });
+      },
+    );
+
+    const cleanupCancelled = window.hermesAPI.onChatRequestCancelled?.(
+      (eventRunId, request) => {
+        if (!eventMatchesRun(eventRunId, runId)) return;
+        setMessages((current) =>
+          current.map((message) =>
+            message.kind === request.kind &&
+            message.requestId === request.requestId &&
+            (message.responsePath === "ipc" ||
+              message.responsePath === undefined) &&
+            !message.resolved
+              ? { ...message, unavailable: true }
+              : message,
+          ),
+        );
+      },
+    );
+
+    const cleanupApproval = window.hermesAPI.onApprovalRequest(
+      (eventRunId, req) => {
+        if (!eventMatchesRun(eventRunId, runId)) return;
+        reasoningSegmentClosedRef.current = true;
+        setToolProgress(null);
+        setIsLoading(true);
+        setMessages((prev) => {
+          if (
+            prev.some(
+              (message) =>
+                message.kind === "approval" &&
+                message.responsePath === "ipc" &&
+                message.requestId === req.requestId,
+            )
+          ) {
+            return prev;
+          }
+          return [
+            ...prev,
+            {
+              id: `approval-ipc-${req.requestId}`,
+              kind: "approval",
+              role: "agent",
+              responsePath: "ipc",
+              runId,
+              ...req,
             },
           ];
         });
@@ -339,6 +422,8 @@ export function useChatIPC({
         totalTokens: (prev?.totalTokens || 0) + u.totalTokens,
         cost: u.cost != null ? (prev?.cost || 0) + u.cost : prev?.cost,
         contextTokens: u.promptTokens || prev?.contextTokens,
+        // A provider-reported prompt count is exact; keep the old flag otherwise.
+        contextEstimated: u.promptTokens ? false : prev?.contextEstimated,
         cacheReadTokens: u.cacheReadTokens ?? prev?.cacheReadTokens,
         cacheWriteTokens: u.cacheWriteTokens ?? prev?.cacheWriteTokens,
       }));
@@ -353,18 +438,23 @@ export function useChatIPC({
       cleanupDone();
       cleanupError();
       cleanupClarify();
+      cleanupCancelled?.();
+      cleanupApproval();
       cleanupToolProgress();
       cleanupToolEvent();
       cleanupUsage();
     };
   }, [
     runId,
+    connectionId,
+    profile,
     setMessages,
     setHermesSessionId,
     setToolProgress,
     setIsLoading,
     setUsage,
     activeTurnRef,
+    onPetFailure,
     stopDbPolling,
   ]);
 }

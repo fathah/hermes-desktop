@@ -1,3 +1,4 @@
+import { stopDashboardProcess } from "./dashboard-process-stop";
 import { spawn, type ChildProcess } from "child_process";
 import { randomBytes } from "crypto";
 import { closeSync, existsSync, mkdirSync, openSync } from "fs";
@@ -6,26 +7,33 @@ import https from "https";
 import net from "net";
 import { homedir } from "os";
 import { join } from "path";
-import { getConnectionConfig, type ConnectionConfig } from "./config";
+import {
+  getActiveConnection,
+  getConnectionConfig,
+  type ConnectionConfig,
+} from "./config";
 import {
   getEnhancedPath,
   hermesCliArgs,
+  hermesRuntimeKind,
   HERMES_HOME,
   HERMES_PYTHON,
   HERMES_REPO,
 } from "./installer";
 import { buildLocalDashboardCliArgs } from "./dashboard-launch";
-import {
-  ensureLocalDashboardCompatibility,
-  ensureSshDashboardCompatibility,
-} from "./hermes-agent-compat";
+import { dashboardWebSocketUrlForRenderer } from "./dashboard-websocket-relay";
+import { ensureLocalDashboardCompatibility } from "./hermes-agent-compat";
 import { HIDDEN_SUBPROCESS_OPTIONS } from "./process-options";
-import { ensureSshTunnel, getSshTunnelUrl } from "./ssh-tunnel";
 import {
-  sshGatewayStatus,
-  sshReadRemoteApiKey,
-  sshStartGateway,
-} from "./ssh-remote";
+  buildRemoteOAuthWsUrl,
+  mintRemoteOAuthWsTicket,
+  probeRemoteAuthMode,
+  RemoteOAuthError,
+  remoteOAuthSessionState,
+  requestRemoteOAuthJson,
+} from "./remote-oauth";
+import { ensureSshTunnel, getSshTunnelUrl } from "./ssh-tunnel";
+import { sshEnsureDashboard } from "./ssh-remote";
 import {
   getActiveProfileNameSync,
   normalizeProfileName,
@@ -36,6 +44,7 @@ export interface DashboardConnection {
   baseUrl: string;
   wsUrl: string;
   token: string;
+  authMode?: "token" | "oauth";
   mode: "local" | "remote" | "ssh";
   profile?: string;
   pid?: number;
@@ -50,6 +59,7 @@ export interface DashboardStatus {
   connection?: DashboardConnection;
   error?: string;
   logPath?: string;
+  needsOAuthLogin?: boolean;
 }
 
 interface ManagedDashboard {
@@ -58,6 +68,50 @@ interface ManagedDashboard {
 }
 
 const dashboards = new Map<string, ManagedDashboard>();
+const stopping = new Map<ChildProcess, Promise<boolean>>();
+const stoppingProfiles = new Map<string, Promise<boolean>>();
+const starting = new Map<
+  string,
+  {
+    promise: Promise<DashboardStatus>;
+    controller: AbortController;
+    cancellation: { requested: boolean };
+  }
+>();
+let shutdownStarted = false;
+
+/** App quit closes launch admission permanently for this process. */
+export function beginDashboardShutdown(): void {
+  shutdownStarted = true;
+}
+
+function shutdownStatus(): DashboardStatus {
+  return {
+    supported: true,
+    running: false,
+    error: "Hermes Desktop is shutting down.",
+  };
+}
+
+function stoppedStartupStatus(): DashboardStatus {
+  return shutdownStarted
+    ? shutdownStatus()
+    : {
+        supported: true,
+        running: false,
+        error: "Hermes dashboard startup was stopped.",
+      };
+}
+
+function stopManagedProcess(proc: ChildProcess): Promise<boolean> {
+  const existing = stopping.get(proc);
+  if (existing) return existing;
+  const pending = stopDashboardProcess(proc).finally(() =>
+    stopping.delete(proc),
+  );
+  stopping.set(proc, pending);
+  return pending;
+}
 
 function resolveProfile(profile?: string): string | undefined {
   return normalizeProfileName(profile ?? getActiveProfileNameSync());
@@ -65,6 +119,25 @@ function resolveProfile(profile?: string): string | undefined {
 
 function profileKey(profile?: string): string {
   return resolveProfile(profile) ?? "default";
+}
+
+function inactiveSshDashboardStatus(
+  config: ConnectionConfig,
+  connectionId?: unknown,
+): DashboardStatus | null {
+  if (
+    config.mode !== "ssh" ||
+    !connectionId ||
+    connectionId === getActiveConnection().connectionId
+  ) {
+    return null;
+  }
+  return {
+    supported: true,
+    running: false,
+    error:
+      "Select this SSH connection before starting its dashboard; Hermes Desktop uses one SSH tunnel at a time.",
+  };
 }
 
 function dashboardWsUrl(baseUrl: string, token: string): string {
@@ -98,11 +171,13 @@ export function remoteDashboardConnectionFromConfig(
   if (config.mode !== "remote") return null;
   const baseUrl = normalizeRemoteDashboardBaseUrl(config.remoteUrl);
   const token = config.apiKey.trim();
-  if (!baseUrl || !token) return null;
+  const authMode = config.remoteAuthMode === "oauth" ? "oauth" : "token";
+  if (!baseUrl || (authMode === "token" && !token)) return null;
   return {
     baseUrl,
-    wsUrl: dashboardWsUrl(baseUrl, token),
-    token,
+    wsUrl: authMode === "oauth" ? "" : dashboardWsUrl(baseUrl, token),
+    token: authMode === "oauth" ? "" : token,
+    authMode,
     mode: "remote",
     profile: resolveProfile(profile),
   };
@@ -122,6 +197,7 @@ export function sshDashboardConnectionFromTunnel(
     baseUrl: normalizedBaseUrl,
     wsUrl: dashboardWsUrl(normalizedBaseUrl, cleanToken),
     token: cleanToken,
+    authMode: "token",
     mode: "ssh",
     profile: resolveProfile(profile),
   };
@@ -133,17 +209,23 @@ async function sshDashboardConnectionFromConfig(
 ): Promise<DashboardConnection | null> {
   if (config.mode !== "ssh" || !config.ssh) return null;
 
-  await ensureSshDashboardCompatibility(config.ssh);
+  // Start `hermes dashboard` on the remote and tunnel to it (full parity with
+  // local mode). NB: the dashboard is NOT a /v1 superset — web_server.py has no
+  // /v1 chat routes (those live only on the gateway api_server, port 8642).
+  // This tunnel serves the /api/* set and the /api/ws chat WebSocket, gated by
+  // the dashboard session token, which is the SSH credential here. Returns
+  // null when the remote can't run the dashboard (no Node / no web dist) —
+  // the caller then falls back to legacy over the gateway /v1 tunnel.
+  const dash = await sshEnsureDashboard(config.ssh, profile);
+  if (shutdownStarted) throw new Error("Hermes Desktop is shutting down.");
+  if (!dash) return null;
 
-  if (!(await sshGatewayStatus(config.ssh))) {
-    await sshStartGateway(config.ssh);
-  }
-
-  await ensureSshTunnel(config.ssh);
+  await ensureSshTunnel({ ...config.ssh, remotePort: dash.port });
+  if (shutdownStarted) throw new Error("Hermes Desktop is shutting down.");
   return sshDashboardConnectionFromTunnel(
     config,
     getSshTunnelUrl(),
-    config.apiKey.trim() || (await sshReadRemoteApiKey(config.ssh)),
+    dash.token,
     profile,
   );
 }
@@ -205,10 +287,22 @@ function isPortFree(port: number): Promise<boolean> {
   });
 }
 
+class DashboardHttpError extends Error {
+  constructor(
+    message: string,
+    readonly statusCode: number,
+    readonly responseIsHtml: boolean,
+  ) {
+    super(message);
+    this.name = "DashboardHttpError";
+  }
+}
+
 function requestJson(
   url: string,
   token: string,
   timeoutMs = 2_000,
+  signal?: AbortSignal,
 ): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const parsed = new URL(url);
@@ -217,6 +311,7 @@ function requestJson(
       parsed,
       {
         method: "GET",
+        ...(signal ? { signal } : {}),
         headers: {
           "Content-Type": "application/json",
           "X-Hermes-Session-Token": token,
@@ -228,10 +323,23 @@ function requestJson(
         res.on("data", (chunk: Buffer) => chunks.push(chunk));
         res.on("end", () => {
           const text = Buffer.concat(chunks).toString("utf8");
-          if ((res.statusCode ?? 500) >= 400) {
+          const statusCode = res.statusCode ?? 500;
+          const responseIsHtml =
+            String(res.headers["content-type"] ?? "")
+              .toLowerCase()
+              .includes("text/html") || /^\s*<(?:!doctype|html)/i.test(text);
+          if (statusCode >= 400) {
             reject(
-              new Error(`${res.statusCode}: ${text || res.statusMessage}`),
+              new DashboardHttpError(
+                `${res.statusCode}: ${text || res.statusMessage}`,
+                statusCode,
+                responseIsHtml,
+              ),
             );
+            return;
+          }
+          if (responseIsHtml) {
+            reject(new Error(`Expected JSON from ${url} but received HTML.`));
             return;
           }
           if (!text) {
@@ -265,9 +373,34 @@ function requestJson(
   });
 }
 
+// @lat: [[scheduled-jobs#Fresh dashboard transport readiness]]
+async function verifyDashboardProtectedAccess(
+  baseUrl: string,
+  request: (url: string) => Promise<unknown>,
+): Promise<void> {
+  try {
+    await request(`${baseUrl}/api/sessions?limit=1`);
+  } catch (error) {
+    if (
+      !(
+        error instanceof DashboardHttpError || error instanceof RemoteOAuthError
+      ) ||
+      error.statusCode !== 503 ||
+      error.responseIsHtml !== false
+    ) {
+      throw error;
+    }
+    // Fresh Agent stores have no state.db before their first session. Keep
+    // verification on this exact authenticated transport; 503 alone is not
+    // readiness, and the caller must still verify the chat WebSocket.
+    await request(`${baseUrl}/api/profiles`);
+  }
+}
+
 export function probeDashboardWebSocket(
   connection: DashboardConnection,
   timeoutMs = 2_000,
+  signal?: AbortSignal,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const parsed = new URL(connection.wsUrl);
@@ -275,6 +408,7 @@ export function probeDashboardWebSocket(
     parsed.protocol = parsed.protocol === "wss:" ? "https:" : "http:";
     const req = client.request(parsed, {
       method: "GET",
+      ...(signal ? { signal } : {}),
       headers: {
         Connection: "Upgrade",
         Upgrade: "websocket",
@@ -325,14 +459,24 @@ export function probeDashboardWebSocket(
 async function waitForDashboardReady(
   connection: DashboardConnection,
   timeoutMs = 45_000,
+  signal?: AbortSignal,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   let lastError: unknown;
   while (Date.now() < deadline) {
+    if (shutdownStarted) throw new Error("Hermes Desktop is shutting down.");
+    signal?.throwIfAborted();
     try {
-      await requestJson(`${connection.baseUrl}/api/status`, connection.token);
+      await requestJson(
+        `${connection.baseUrl}/api/status`,
+        connection.token,
+        2_000,
+        signal,
+      );
+      signal?.throwIfAborted();
       return;
     } catch (err) {
+      if (shutdownStarted || signal?.aborted) throw err;
       lastError = err;
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
@@ -352,7 +496,15 @@ function dashboardStatusRequiresOAuth(status: unknown): boolean {
   );
 }
 
-async function getRemoteDashboardStatusForConfig(
+function errorNeedsOAuthLogin(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { needsOAuthLogin?: unknown }).needsOAuthLogin === true
+  );
+}
+
+export async function getRemoteDashboardStatusForConfig(
   config: ConnectionConfig,
   profile?: string,
 ): Promise<DashboardStatus> {
@@ -364,36 +516,58 @@ async function getRemoteDashboardStatusForConfig(
     };
   }
 
-  const connection = remoteDashboardConnectionFromConfig(config, profile);
-  if (!connection) {
+  const baseUrl = normalizeRemoteDashboardBaseUrl(config.remoteUrl);
+  if (!baseUrl) {
     return {
       supported: true,
       running: false,
-      error:
-        "Remote dashboard transport needs a valid dashboard URL and session token.",
+      error: "Remote dashboard transport needs a valid dashboard URL.",
     };
   }
 
+  let connection: DashboardConnection | undefined;
   try {
-    const status = await requestJson(
-      `${connection.baseUrl}/api/status`,
-      connection.token,
-    );
-    if (dashboardStatusRequiresOAuth(status)) {
+    const detected = await probeRemoteAuthMode(baseUrl);
+    connection =
+      remoteDashboardConnectionFromConfig(
+        { ...config, remoteAuthMode: detected.authMode },
+        profile,
+      ) ?? undefined;
+
+    if (detected.authMode === "oauth") {
+      if (!connection) throw new Error("Could not resolve remote OAuth URL.");
+      const sessionState = await remoteOAuthSessionState(baseUrl);
+      if (!sessionState.signedIn) {
+        return {
+          supported: true,
+          running: false,
+          connection,
+          needsOAuthLogin: true,
+          error: "Sign in with your browser to connect to this remote gateway.",
+        };
+      }
+
+      await verifyDashboardProtectedAccess(baseUrl, requestRemoteOAuthJson);
+      const ticket = await mintRemoteOAuthWsTicket(baseUrl);
+      await probeDashboardWebSocket({
+        ...connection,
+        wsUrl: buildRemoteOAuthWsUrl(baseUrl, ticket),
+      });
+      return { supported: true, running: true, connection };
+    }
+
+    if (!connection) {
       return {
         supported: true,
         running: false,
         error:
-          "Remote dashboard requires OAuth browser authentication. Token-based remote dashboard is supported now; OAuth ticket flow is not wired in Hermes One yet.",
+          "Remote dashboard transport needs a session token for this gateway.",
       };
     }
 
-    // /api/status is intentionally public upstream. Touch an authenticated
-    // endpoint as well so a legacy API key or stale token fails before the
-    // renderer opens the WebSocket.
-    await requestJson(
-      `${connection.baseUrl}/api/sessions?limit=1`,
-      connection.token,
+    const sessionToken = connection.token;
+    await verifyDashboardProtectedAccess(connection.baseUrl, (url) =>
+      requestJson(url, sessionToken),
     );
     await probeDashboardWebSocket(connection);
 
@@ -403,6 +577,7 @@ async function getRemoteDashboardStatusForConfig(
       supported: true,
       running: false,
       connection,
+      needsOAuthLogin: errorNeedsOAuthLogin(err),
       error: err instanceof Error ? err.message : String(err),
     };
   }
@@ -463,9 +638,8 @@ async function getSshDashboardStatusForConfig(
       };
     }
 
-    await requestJson(
-      `${connection.baseUrl}/api/sessions?limit=1`,
-      connection.token,
+    await verifyDashboardProtectedAccess(connection.baseUrl, (url) =>
+      requestJson(url, connection.token),
     );
     await probeDashboardWebSocket(connection);
 
@@ -482,13 +656,19 @@ async function getSshDashboardStatusForConfig(
 
 export async function getDashboardStatus(
   profile?: string,
+  connectionId?: unknown,
 ): Promise<DashboardStatus> {
-  const config = getConnectionConfig();
+  if (shutdownStarted) return shutdownStatus();
+  const config = getConnectionConfig(connectionId);
   const mode =
     config.mode === "remote" || config.mode === "ssh" ? config.mode : "local";
   if (mode === "remote")
     return getRemoteDashboardStatusForConfig(config, profile);
-  if (mode === "ssh") return getSshDashboardStatusForConfig(config, profile);
+  if (mode === "ssh") {
+    const inactive = inactiveSshDashboardStatus(config, connectionId);
+    if (inactive) return inactive;
+    return getSshDashboardStatusForConfig(config, profile);
+  }
 
   const managed = getManagedDashboard(profile);
   if (managed) {
@@ -512,18 +692,83 @@ export async function getDashboardStatus(
   };
 }
 
+export async function freshDashboardWebSocketUrl(
+  profile?: string,
+  connectionId?: unknown,
+): Promise<string> {
+  const config = getConnectionConfig(connectionId);
+  if (config.mode === "remote") {
+    const baseUrl = normalizeRemoteDashboardBaseUrl(config.remoteUrl);
+    if (!baseUrl) throw new Error("Remote dashboard URL is invalid.");
+    const detected = await probeRemoteAuthMode(baseUrl);
+    if (detected.authMode === "oauth") {
+      const ticket = await mintRemoteOAuthWsTicket(baseUrl);
+      return dashboardWebSocketUrlForRenderer(
+        buildRemoteOAuthWsUrl(baseUrl, ticket),
+      );
+    }
+    const connection = remoteDashboardConnectionFromConfig(
+      { ...config, remoteAuthMode: "token" },
+      profile,
+    );
+    if (!connection) {
+      throw new Error("Remote dashboard session token is missing.");
+    }
+    return dashboardWebSocketUrlForRenderer(connection.wsUrl);
+  }
+
+  const status = await getDashboardStatus(profile, connectionId);
+  if (!status.running || !status.connection?.wsUrl) {
+    throw new Error(status.error || "Dashboard WebSocket is unavailable.");
+  }
+  return dashboardWebSocketUrlForRenderer(status.connection.wsUrl);
+}
+
+// @lat: [[connections#Session locations#Connection-explicit dashboard transport]]
 export async function startDashboard(
   profile?: string,
+  connectionId?: unknown,
 ): Promise<DashboardStatus> {
-  const config = getConnectionConfig();
+  if (shutdownStarted) return shutdownStatus();
+  const config = getConnectionConfig(connectionId);
   const mode =
     config.mode === "remote" || config.mode === "ssh" ? config.mode : "local";
   if (mode === "remote")
     return getRemoteDashboardStatusForConfig(config, profile);
-  if (mode === "ssh") return getSshDashboardStatusForConfig(config, profile);
+  if (mode === "ssh") {
+    const inactive = inactiveSshDashboardStatus(config, connectionId);
+    if (inactive) return inactive;
+    return getSshDashboardStatusForConfig(config, profile);
+  }
 
-  const existing = getManagedDashboard(profile);
-  if (existing) {
+  const resolvedProfile = resolveProfile(profile);
+  const key = resolvedProfile ?? "default";
+  const pending = starting.get(key);
+  if (pending) return pending.promise;
+  const controller = new AbortController();
+  const cancellation = { requested: false };
+  const launch = startLocalDashboard(resolvedProfile, key, controller).then(
+    (result) =>
+      shutdownStarted || cancellation.requested
+        ? stoppedStartupStatus()
+        : result,
+  );
+  const entry = { promise: launch, controller, cancellation };
+  starting.set(key, entry);
+  try {
+    return await launch;
+  } finally {
+    if (starting.get(key) === entry) starting.delete(key);
+  }
+}
+
+async function startLocalDashboard(
+  resolvedProfile: string | undefined,
+  key: string,
+  controller: AbortController,
+): Promise<DashboardStatus> {
+  const existing = dashboards.get(key);
+  if (existing && existing.proc.exitCode === null && !existing.proc.killed) {
     return {
       supported: true,
       running: true,
@@ -544,16 +789,21 @@ export async function startDashboard(
       ? `${compat.detail}: ${compat.error}`
       : compat.detail;
 
-  const resolvedProfile = resolveProfile(profile);
-  const key = profileKey(profile);
   const token = randomBytes(24).toString("hex");
   const port = await getFreePort();
+  // A launch admitted before quit may still be waiting for its port. Nothing
+  // after this check awaits before registering the owned process.
+  if (shutdownStarted || controller.signal.aborted)
+    return stoppedStartupStatus();
   const baseUrl = `http://127.0.0.1:${port}`;
   const logPath = dashboardLogPath(resolvedProfile);
   const stderrFd = openSync(logPath, "a");
   const hasPrebuiltWebDist = dashboardHasPrebuiltWebDist();
   const cliArgs = buildLocalDashboardCliArgs(resolvedProfile, port, {
     skipBuild: hasPrebuiltWebDist,
+    headless:
+      typeof hermesRuntimeKind === "function" &&
+      hermesRuntimeKind() === "managed",
   });
 
   let proc: ChildProcess;
@@ -590,6 +840,7 @@ export async function startDashboard(
     baseUrl,
     wsUrl: dashboardWsUrl(baseUrl, token),
     token,
+    authMode: "token",
     mode: "local",
     profile: resolvedProfile,
     pid: proc.pid,
@@ -598,23 +849,24 @@ export async function startDashboard(
   };
 
   dashboards.set(key, { proc, connection });
-  proc.once("exit", () => {
+  proc.once("exit", (code, signal) => {
     if (dashboards.get(key)?.proc === proc) dashboards.delete(key);
+    controller.abort(
+      new Error(`Hermes dashboard exited during startup (${signal || code}).`),
+    );
   });
 
   try {
     await waitForDashboardReady(
       connection,
       hasPrebuiltWebDist ? 45_000 : 180_000,
+      controller.signal,
     );
-    await probeDashboardWebSocket(connection, 5_000);
+    if (shutdownStarted) throw new Error("Hermes Desktop is shutting down.");
+    await probeDashboardWebSocket(connection, 5_000, controller.signal);
   } catch (err) {
-    dashboards.delete(key);
-    try {
-      proc.kill();
-    } catch {
-      // Ignore shutdown errors for a failed probe; the log path is returned.
-    }
+    if (dashboards.get(key)?.proc === proc) dashboards.delete(key);
+    await stopManagedProcess(proc);
     return {
       supported: true,
       running: false,
@@ -628,24 +880,45 @@ export async function startDashboard(
     };
   }
 
+  if (shutdownStarted) return shutdownStatus();
+  if (controller.signal.aborted)
+    return {
+      supported: true,
+      running: false,
+      logPath,
+      error:
+        controller.signal.reason instanceof Error
+          ? controller.signal.reason.message
+          : "Hermes dashboard exited during startup.",
+    };
   return { supported: true, running: true, connection, logPath };
 }
 
-export function stopDashboard(profile?: string): boolean {
+export async function stopDashboard(profile?: string): Promise<boolean> {
   const key = profileKey(profile);
+  const launch = starting.get(key);
+  starting.delete(key);
+  if (launch) launch.cancellation.requested = true;
+  launch?.controller.abort();
   const managed = dashboards.get(key);
-  if (!managed) return true;
+  if (!managed) return stoppingProfiles.get(key) ?? true;
   dashboards.delete(key);
-  try {
-    managed.proc.kill();
-  } catch {
-    return false;
-  }
-  return true;
+  const pending = stopManagedProcess(managed.proc).finally(() => {
+    if (stoppingProfiles.get(key) === pending) stoppingProfiles.delete(key);
+  });
+  stoppingProfiles.set(key, pending);
+  return pending;
 }
 
-export function stopAllDashboards(): void {
-  for (const key of [...dashboards.keys()]) {
-    stopDashboard(key === "default" ? undefined : key);
-  }
+export async function stopAllDashboards(): Promise<void> {
+  const launches = [...starting.values()].map((entry) => entry.promise);
+  const keys = new Set([...dashboards.keys(), ...starting.keys()]);
+  const pending = [...keys].map((key) => stopDashboard(key));
+  // Include already admitted stops after their profile entries were removed.
+  const results = await Promise.all([...pending, ...stopping.values()]);
+  if (results.some((success) => !success))
+    console.warn("[SHUTDOWN] A managed dashboard did not confirm termination.");
+  // Drain the launches captured before stop removed their admission entries.
+  // Cancelled pre-spawn starts create no child and readiness probes stop retrying.
+  await Promise.allSettled(launches);
 }

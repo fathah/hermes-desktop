@@ -1,6 +1,16 @@
 export default {
   title: "Sessions",
   searchPlaceholder: "Search conversations...",
+  typeFilter: "Session type",
+  filter: {
+    chats: "Chats",
+    automation: "Automation",
+    all: "All",
+  },
+  allSources: "All sources",
+  sourcesSelected: "{{count}} sources",
+  filterEmpty: "No sessions match these filters",
+  filterEmptyHint: "Choose another session type or clear the source filter",
   noResults: "No results found",
   noResultsHint: "Try different search terms",
   empty: "No sessions yet",
@@ -14,8 +24,16 @@ export default {
   emptyHint: "Start chatting to create your first session",
   messages: "msg",
   messageSingular: "msg",
+  deleteFailed:
+    "Could not delete the selected conversations. Check the connection and try again.",
   delete: "Delete conversation",
   rename: "Rename conversation",
+  renameFailed: "Couldn't rename conversation",
+  renameInvalid: "Enter a valid name (max 100 characters)",
+  renameTooLong: "Title too long (max {{max}} characters)",
+  renameUnavailable: "Session database unavailable",
+  renameDuplicate: 'Title "{{title}}" is already in use',
+  renameNotFound: "Session not found",
   deleteConfirmTitle: "Delete conversation",
   deleteConfirm:
     "Delete this conversation? This cannot be undone — both the messages and the session record will be permanently removed.",

@@ -3,7 +3,11 @@ import type { Attachment } from "../shared/attachments";
 import { isImageMime } from "../shared/attachments";
 import { clearStagedAttachments } from "./attachment-staging";
 import { removeSessionFromCache } from "./session-cache";
-import { getDbConnection } from "./db";
+import {
+  getDbConnection,
+  conversationListPredicate,
+  preserveHiddenSessionChildren,
+} from "./db";
 import {
   attachmentFromLocalVisionImagePath,
   deletePromptImageAttachmentsForSession,
@@ -256,15 +260,20 @@ function decodeSearchSnippet(
   );
 }
 
-function getDb(readonly = true): Database.Database | null {
-  return getDbConnection(readonly);
+function getDb(readonly = true, profile?: unknown): Database.Database | null {
+  return getDbConnection(readonly, profile);
 }
 
-export function listSessions(limit = 30, offset = 0): SessionSummary[] {
-  const db = getDb();
-  if (!db) return [];
-
-  // Simple query without correlated subquery — titles come from session cache
+/**
+ * Rows for a human-facing conversation list, newest first. Exported so the
+ * listing rule can be tested against a real database rather than mocked.
+ */
+export function listConversationRows(
+  db: Database.Database,
+  limit: number,
+  offset: number,
+): SessionSummary[] {
+  // Titles come from the session cache, not a correlated subquery.
   const rows = db
     .prepare(
       `SELECT
@@ -276,6 +285,7 @@ export function listSessions(limit = 30, offset = 0): SessionSummary[] {
         s.model,
         s.title
       FROM sessions s
+      WHERE ${conversationListPredicate(db)}
       ORDER BY s.started_at DESC
       LIMIT ? OFFSET ?`,
     )
@@ -301,8 +311,23 @@ export function listSessions(limit = 30, offset = 0): SessionSummary[] {
   }));
 }
 
-export function searchSessions(query: string, limit = 20): SearchResult[] {
-  const db = getDb();
+export function listSessions(
+  limit = 30,
+  offset = 0,
+  profile?: unknown,
+): SessionSummary[] {
+  const db = getDb(true, profile);
+  if (!db) return [];
+
+  return listConversationRows(db, limit, offset);
+}
+
+export function searchSessions(
+  query: string,
+  limit = 20,
+  profile?: unknown,
+): SearchResult[] {
+  const db = getDb(true, profile);
   if (!db) return [];
 
   try {
@@ -667,8 +692,11 @@ export function mergeStoredPromptImageAttachments(
   });
 }
 
-export function getSessionMessages(sessionId: string): HistoryItem[] {
-  const db = getDb();
+export function getSessionMessages(
+  sessionId: string,
+  profile?: unknown,
+): HistoryItem[] {
+  const db = getDb(true, profile);
   if (!db) return [];
 
   const rows = db
@@ -694,8 +722,9 @@ export function applySessionLocalOverlays(
   sessionId: string,
   items: HistoryItem[],
   existingDb?: Database.Database | null,
+  profile?: unknown,
 ): HistoryItem[] {
-  const db = existingDb ?? getDb();
+  const db = existingDb ?? getDb(true, profile);
   if (!db) return items;
   const canonical = mergeStoredPromptImageAttachments(
     items,
@@ -726,9 +755,38 @@ function normalizeSessionIds(sessionIds: string[]): string[] {
   return normalized;
 }
 
+// sessions has a self-referential FK parent_session_id -> sessions.id (set by
+// the agent for subagent runs / branches). Each profile can have a different schema.
+function hasParentSessionColumn(db: Database.Database): boolean {
+  try {
+    return (
+      db
+        .prepare(
+          "SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'parent_session_id'",
+        )
+        .get() != null
+    );
+  } catch {
+    return false;
+  }
+}
+
 function deleteSessionRows(db: Database.Database, sessionId: string): number {
   deletePromptImageAttachmentsForSession(db, sessionId);
   deleteSessionContinuationForSession(db, sessionId);
+  // Unlink any child sessions first. better-sqlite3 enables
+  // PRAGMA foreign_keys=ON by default, so deleting a parent while a child
+  // still references it via parent_session_id throws "FOREIGN KEY constraint
+  // failed", which rolls back the whole delete transaction -> 0 rows deleted
+  // with no surfaced error (and a select-all batch deletes nothing, since one
+  // violation aborts the entire transaction). Detach children rather than
+  // cascade-delete so a session the user didn't select is never removed.
+  if (hasParentSessionColumn(db)) {
+    preserveHiddenSessionChildren(db, sessionId);
+    db.prepare(
+      "UPDATE sessions SET parent_session_id = NULL WHERE parent_session_id = ?",
+    ).run(sessionId);
+  }
   deleteSessionContextFolderForSession(db, sessionId);
   deleteSessionModelOverrideForSession(db, sessionId);
   db.prepare("DELETE FROM messages WHERE session_id = ?").run(sessionId);
@@ -736,16 +794,16 @@ function deleteSessionRows(db: Database.Database, sessionId: string): number {
   return result.changes;
 }
 
-function cleanupDeletedSession(sessionId: string): void {
+function cleanupDeletedSession(sessionId: string, profile?: unknown): void {
   clearStagedAttachments(sessionId);
-  removeSessionFromCache(sessionId);
+  removeSessionFromCache(sessionId, profile);
 }
 
-export function deleteSession(sessionId: string): void {
+export function deleteSession(sessionId: string, profile?: unknown): void {
   const id = normalizeSessionIds([sessionId])[0];
   if (!id) return;
 
-  const db = getDb(false);
+  const db = getDb(false, profile);
 
   if (db) {
     const tx = db.transaction((sessionIdToDelete: string) => {
@@ -754,14 +812,17 @@ export function deleteSession(sessionId: string): void {
     tx(id);
   }
 
-  cleanupDeletedSession(id);
+  cleanupDeletedSession(id, profile);
 }
 
-export function deleteSessions(sessionIds: string[]): DeleteSessionsResult {
+export function deleteSessions(
+  sessionIds: string[],
+  profile?: unknown,
+): DeleteSessionsResult {
   const ids = normalizeSessionIds(sessionIds);
   let deleted = 0;
 
-  const db = getDb(false);
+  const db = getDb(false, profile);
 
   if (db) {
     const tx = db.transaction((idsToDelete: string[]) => {
@@ -773,7 +834,7 @@ export function deleteSessions(sessionIds: string[]): DeleteSessionsResult {
   }
 
   for (const id of ids) {
-    cleanupDeletedSession(id);
+    cleanupDeletedSession(id, profile);
   }
 
   return { requested: ids.length, deleted };

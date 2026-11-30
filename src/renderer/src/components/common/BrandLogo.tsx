@@ -2,8 +2,10 @@ import { Bot } from "../../assets/icons";
 import claudeLogo from "../../assets/logos/claude-color.svg";
 import geminiLogo from "../../assets/logos/gemini-color.svg";
 import nousLogo from "../../assets/logos/nousresearch.svg";
+import hermesoneLogo from "../../assets/hermes-icon.svg";
 import openaiLogo from "../../assets/logos/openai.svg";
 import openrouterLogo from "../../assets/logos/openrouter.svg";
+import requestyLogo from "../../assets/logos/requesty.svg";
 import moonshotLogo from "../../assets/logos/moonshot.svg";
 import metaLogo from "../../assets/logos/meta-color.svg";
 import nvidiaLogo from "../../assets/logos/nvidia-color.svg";
@@ -47,11 +49,13 @@ import atomicchatLogo from "../../assets/logos/atomicchat.svg";
 import qwenLogo from "../../assets/logos/qwen.svg";
 
 type BrandKey =
+  | "hermesone"
   | "claude"
   | "gemini"
   | "nous"
   | "openai"
   | "openrouter"
+  | "requesty"
   | "moonshot"
   | "meta"
   | "nvidia"
@@ -96,11 +100,13 @@ type BrandKey =
   | "unknown";
 
 const LOGOS: Record<Exclude<BrandKey, "unknown">, string> = {
+  hermesone: hermesoneLogo,
   claude: claudeLogo,
   gemini: geminiLogo,
   nous: nousLogo,
   openai: openaiLogo,
   openrouter: openrouterLogo,
+  requesty: requestyLogo,
   moonshot: moonshotLogo,
   meta: metaLogo,
   nvidia: nvidiaLogo,
@@ -146,6 +152,9 @@ const LOGOS: Record<Exclude<BrandKey, "unknown">, string> = {
 
 function detectBrand(provider?: string, modelId?: string): BrandKey {
   const haystack = `${provider || ""} ${modelId || ""}`.toLowerCase();
+  // Match "hermesone" specifically — NOT bare "hermes", which would mis-tag
+  // Nous's Hermes-* models (served under the `nous` provider).
+  if (/hermes[-\s]?one/.test(haystack)) return "hermesone";
   if (/(claude|anthropic)/.test(haystack)) return "claude";
   if (/(gemini|google)/.test(haystack)) return "gemini";
   if (/(gpt|openai)/.test(haystack)) return "openai";
@@ -199,6 +208,7 @@ function detectBrand(provider?: string, modelId?: string): BrandKey {
   if (/email/.test(haystack)) return "email";
   if (/sms/.test(haystack)) return "sms";
   if (/openrouter/.test(haystack)) return "openrouter";
+  if (/requesty/.test(haystack)) return "requesty";
   // Lowest priority: a bare "local" provider (custom local server) gets the
   // generic API mark rather than the unknown-robot fallback.
   if (/\blocal\b/.test(haystack)) return "api_server";
