@@ -14,4 +14,4 @@ Pointer drag: pressing anywhere on the track and moving maps the pointer x to th
 
 Choosing a level no longer closes the popover, so the user can nudge the level several times in a row without it vanishing.
 
-`select` only awaits `onChange` and clears or sets the save-error flag; it never toggles `isOpen`. Dismissal is explicit: a `mousedown` outside `pickerRef`, or Escape (which the slider's key handler ignores so it bubbles to the dropdown's `onKeyDown`). A failed save keeps the panel open with an inline error and restores the prior selection.
+`select` only awaits `onChange` and clears or sets the save-error flag; it never toggles `isOpen`. Dismissal is explicit: a `mousedown` outside `pickerRef`, or Escape (which the slider's key handler ignores so it bubbles to the dropdown's `onKeyDown`). A failed save keeps the panel open with an inline error. See [[model-selection#Reasoning selection rollback ownership]] for how the picker restores the saved selection.

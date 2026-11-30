@@ -27,7 +27,7 @@ export function getYamlPath(content: string, dottedKey: string): string | null {
   const parts = dottedKey.split(".").filter(Boolean);
   if (parts.length === 0) return null;
 
-  const lines = content.split(/\r?\n/);
+  const lines = content.replace(/^\uFEFF/, "").split(/\r?\n/);
 
   // Walk the path one segment at a time. `searchStart` is the first line to
   // scan for the current segment; `parentIndent` bounds the parent's block —

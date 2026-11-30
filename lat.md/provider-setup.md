@@ -245,6 +245,12 @@ Each card's logo is resolved by [[src/renderer/src/components/common/BrandLogo.t
 
 The Local/Remote preset chips are also branded: each renders the same `BrandLogo` (by preset id) to the left of its name in a row. `llama.cpp` is mapped off the Meta logo to the generic API mark (the `/llama/` substring would otherwise tag it, and Ollama, as Meta); any preset without a bundled logo falls back to the generic mark.
 
+## OAuth discovery profile scope
+
+OAuth catalogue subprocesses use the requested profile home. Their model lists and free-model annotations are cached per provider and normalized profile home, so another profile cannot reuse them.
+
+[[src/main/model-discovery.ts#discoverProviderModels]] uses [[src/main/utils.ts#profileHome]] for both subprocess configuration and cache identity. Default and omitted profiles share the root home. [[tests/oauth-model-discovery.test.ts]] verifies the subprocess boundary with platform-native path separators and checks switching back to a previously cached profile.
+
 ## MiniMax text model choices
 
 New MiniMax text choices prefer Flash on direct APIs, retain runtime-supported OAuth models, and preserve saved selections and media models.
@@ -392,6 +398,24 @@ An isolated fixture selects the preset and enters a model ID and fake key. Actua
 Configuration reads decode YAML quoted scalars, preserving escaped quotes, backslashes, newlines and intentional quoted whitespace. Invalid quoted values remain unavailable instead of returning truncated text.
 
 [[src/main/yaml-path.ts#getYamlPath]] uses the existing YAML parser for quoted leaf values while retaining indentation-aware traversal. [[tests/config-value-paths.test.ts]] verifies real writer-to-reader round trips, and [[tests/yaml-path.test.ts]] covers single quotes, comments and malformed input.
+
+## Direct nested setting insertion
+
+Adding a direct nested setting expands an existing empty mapping, follows its sibling indentation and inserts a missing line break. Unsupported scalar or flow-map parents are rejected without changing the file.
+
+[[src/main/config.ts#appendDirectNestedYamlValue]] preserves parent comments and sibling values instead of appending duplicate parent keys. [[tests/config-value-paths.test.ts]] parses real saved files and verifies empty maps with adjacent comments, CRLF, missing final newlines, nondefault indentation after unindented comments and refusal paths.
+
+### Nested insertion ownership validation
+
+Before inserting a missing direct setting, YAML parsing verifies the parent is a mapping and the child does not already belong to it. Lists fail without writes; quoted grandchildren and scalar text do not block unrelated direct settings.
+
+The existing text splice preserves comments and layout. Regression tests parse the saved document and cover unindented sequences, quoted direct children, grandchildren, block scalars and multiline quoted strings.
+
+### Nested settings preserve document boundaries
+
+The config reader and writer recognize a leading UTF-8 byte order mark. Adding a missing parent keeps the start marker outside the inserted mapping and the closing marker and its trailing comments after it.
+
+The regression opens the saved file with both the YAML parser and the desktop configuration reader and verifies that UTF-8 markers, comments and CRLF remain intact. An existing parent found by the parser is never appended again when its key spelling cannot be edited in place.
 
 ## MartLLM provider preset
 

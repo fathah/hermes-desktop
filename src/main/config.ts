@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
 import { randomBytes } from "crypto";
 import { dirname, join } from "path";
+import { load as loadYaml } from "js-yaml";
 import type { SpeechConfigSetting } from "../shared/minimax-speech";
 import { HERMES_HOME, expectedEnvKeyForModel } from "./installer";
 import {
@@ -623,8 +624,47 @@ function appendDirectNestedYamlValue(
   const [parent, child] = segments;
   if (!parent || !child) return null;
 
+  // The source layout decides where to splice, but only YAML semantics can
+  // distinguish direct keys from grandchildren or text in multiline scalars.
+  const document: unknown = loadYaml(content);
+  if (
+    document != null &&
+    (typeof document !== "object" || Array.isArray(document))
+  )
+    throw new Error("Cannot edit config.yaml: use a block mapping.");
+  const hasParent =
+    document != null && Object.prototype.hasOwnProperty.call(document, parent);
+  const parentValue = hasParent
+    ? (document as Record<string, unknown>)[parent]
+    : undefined;
+  if (
+    parentValue != null &&
+    (typeof parentValue !== "object" || Array.isArray(parentValue))
+  )
+    throw new Error(
+      `Cannot edit ${parent}: use a block mapping in config.yaml.`,
+    );
+  if (
+    parentValue != null &&
+    Object.prototype.hasOwnProperty.call(parentValue, child)
+  )
+    throw new Error(
+      `Cannot edit quoted ${child}: use a plain key in config.yaml.`,
+    );
+
   const newline = content.includes("\r\n") ? "\r\n" : "\n";
   const quotedValue = quoteYamlScalar(value);
+  // Expand an empty flow map before locating the insertion point.
+  const emptyParent = new RegExp(
+    `^${escapeRegex(parent)}:[ \\t]*\\{[ \\t]*\\}([ \\t]*(?:#[^\\r\\n]*)?)(\\r?\\n|$)`,
+    "m",
+  );
+  content = content.replace(
+    emptyParent,
+    (_match, suffix: string, ending: string) =>
+      `${parent}:${suffix.startsWith("#") ? " " : ""}${suffix}${ending}`,
+  );
+
   const parentRe = new RegExp(
     `^${escapeRegex(parent)}:[ \\t]*(#.*)?(?:\\r?\\n|$)`,
     "m",
@@ -632,31 +672,56 @@ function appendDirectNestedYamlValue(
   const parentMatch = parentRe.exec(content);
 
   if (!parentMatch || parentMatch.index === undefined) {
-    const sep = content === "" || content.endsWith("\n") ? "" : newline;
-    return `${content}${sep}${parent}:${newline}  ${child}: ${quotedValue}${newline}`;
+    if (hasParent)
+      throw new Error(
+        `Cannot edit ${parent}: use a block mapping in config.yaml.`,
+      );
+    const bounds = splitSingleYamlDocument(content);
+    if (!bounds)
+      throw new Error("Cannot edit config.yaml: use one block document.");
+    const before = bounds.prefix + bounds.body;
+    const sep = before === "" || before.endsWith("\n") ? "" : newline;
+    return `${before}${sep}${parent}:${newline}  ${child}: ${quotedValue}${newline}${bounds.suffix}`;
   }
 
   const blockStart = parentMatch.index + parentMatch[0].length;
   let blockEnd = blockStart;
   let cursor = blockStart;
+  let childIndent: number | null = null;
 
   while (cursor < content.length) {
     const lineEnd = content.indexOf("\n", cursor);
     const lineEndExclusive = lineEnd === -1 ? content.length : lineEnd;
+    const next = lineEnd === -1 ? content.length : lineEnd + 1;
     const line = content.slice(cursor, lineEndExclusive);
+    const trimmed = line.trimStart();
+    const indented = /^[ \t]/.test(line);
 
-    if (line.trim() !== "" && !/^[ \t]/.test(line)) {
-      break;
+    if (trimmed && !trimmed.startsWith("#")) {
+      if (!indented) break;
+      if (childIndent === null) {
+        if (
+          !/^(?:[a-zA-Z_][a-zA-Z0-9_-]*|"(?:\\.|[^"\\])*"|'(?:''|[^'])*')[ \t]*:/.test(
+            trimmed,
+          )
+        )
+          throw new Error(
+            `Cannot edit ${parent}: use a block mapping in config.yaml.`,
+          );
+        childIndent = line.length - trimmed.length;
+      }
+      blockEnd = next;
+    } else if (cursor === blockEnd && (indented || !trimmed)) {
+      // Keep unattached top-level comments with the next key unless an
+      // indented sibling shows that the mapping continues past them.
+      blockEnd = next;
     }
-
-    blockEnd =
-      lineEndExclusive === content.length
-        ? content.length
-        : lineEndExclusive + 1;
-    cursor = blockEnd;
+    cursor = next;
   }
 
-  const insertion = `  ${child}: ${quotedValue}${newline}`;
+  const separator =
+    blockEnd > 0 && !content.slice(0, blockEnd).endsWith("\n") ? newline : "";
+  const insertion = `${separator}${" ".repeat(childIndent ?? 2)}${child}: ${quotedValue}${newline}`;
   return `${content.slice(0, blockEnd)}${insertion}${content.slice(blockEnd)}`;
 }
 
@@ -870,7 +935,9 @@ export function setConfigValue(
   const { configFile } = profilePaths(profile);
   if (!existsSync(configFile)) return;
 
-  let content = readFileSync(configFile, "utf-8");
+  const original = readFileSync(configFile, "utf-8");
+  const bom = original.startsWith("\uFEFF") ? "\uFEFF" : "";
+  let content = original.slice(bom.length);
   const segments = key.split(".").filter(Boolean);
   if (segments.length === 0) return;
 
@@ -886,7 +953,7 @@ export function setConfigValue(
       content.slice(0, hit.valueStart) +
       quoteYamlScalar(value) +
       content.slice(hit.valueEnd);
-    safeWriteFile(configFile, content);
+    safeWriteFile(configFile, bom + content);
     return;
   }
 
@@ -897,13 +964,13 @@ export function setConfigValue(
   if (segments.length === 1) {
     const sep = content.endsWith("\n") || content === "" ? "" : "\n";
     content = `${content}${sep}${key}: ${quoteYamlScalar(value)}\n`;
-    safeWriteFile(configFile, content);
+    safeWriteFile(configFile, bom + content);
     return;
   }
 
   const nextContent = appendDirectNestedYamlValue(content, segments, value);
   if (nextContent !== null) {
-    safeWriteFile(configFile, nextContent);
+    safeWriteFile(configFile, bom + nextContent);
   }
 }
 
