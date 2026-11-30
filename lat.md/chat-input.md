@@ -46,7 +46,7 @@ The composer clears the target outline when the pointer leaves a chip, avoids ou
 
 ### Keyboard reordering preserves accepted snapshots
 
-Arrow keys change the staged order with focus on the moved grip. A pending send keeps its original order and clears only the attachment IDs it submitted when accepted.
+Arrow keys change the staged order with focus on the moved grip. A pending send keeps its original order and clears only the attachment IDs it submitted when accepted. Reordering the same staged files cannot admit a duplicate send.
 
 ### External file drops retain their route
 

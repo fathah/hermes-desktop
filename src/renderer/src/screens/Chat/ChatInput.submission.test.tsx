@@ -90,7 +90,8 @@ function stagedOrder(): (string | null)[] {
 
 // @lat: [[chat-input#Attachment order#Drag feedback follows the active target]]
 it("moves the dragged attachment by ID after another chip leaves the list", async () => {
-  const { ref } = fixture(vi.fn());
+  const submit = vi.fn();
+  const { ref } = fixture(submit);
   await attach(ref, "first.txt");
   await attach(ref, "middle.txt");
   await attach(ref, "last.txt");
@@ -124,10 +125,17 @@ it("moves the dragged attachment by ID after another chip leaves the list", asyn
   expect(stagedOrder()).toEqual(["Remove last.txt", "Remove first.txt"]);
   expect(source).not.toHaveClass("attachment-dragging");
   expect(target).not.toHaveClass("attachment-drag-over");
+  await act(async () => {
+    fireEvent.click(screen.getByTitle("chat.send"));
+  });
+  expect(submit).toHaveBeenCalledExactlyOnceWith("", [
+    expect.objectContaining({ name: "last.txt" }),
+    expect.objectContaining({ name: "first.txt" }),
+  ]);
 });
 
 // @lat: [[chat-input#Attachment order#Keyboard reordering preserves accepted snapshots]]
-it("keeps a pending send's original attachment order when the draft is reordered", async () => {
+it("reorders a draft without resubmitting a pending message or changing its attachment order", async () => {
   const pending = deferred();
   const submit = vi.fn<(_text: string, _files: Attachment[]) => Promise<void>>(
     () => pending.promise,
@@ -140,21 +148,20 @@ it("keeps a pending send's original attachment order when the draft is reordered
   fireEvent.click(send);
   expect(send).toBeDisabled();
 
-  await attach(ref, "newer.txt");
   const handle = reorderHandle("second.txt");
   handle.focus();
   fireEvent.keyDown(handle, { key: "ArrowLeft" });
   expect(handle).toHaveFocus();
-  expect(stagedOrder()).toEqual([
-    "Remove second.txt",
-    "Remove first.txt",
-    "Remove newer.txt",
-  ]);
+  expect(stagedOrder()).toEqual(["Remove second.txt", "Remove first.txt"]);
+  expect(send).toBeDisabled();
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(submit).toHaveBeenCalledTimes(1);
   expect(submit.mock.calls[0][1].map((attachment) => attachment.name)).toEqual([
     "first.txt",
     "second.txt",
   ]);
 
+  await attach(ref, "newer.txt");
   await act(async () => pending.resolve());
   expect(submit).toHaveBeenCalledTimes(1);
   expect(stagedOrder()).toEqual(["Remove newer.txt"]);

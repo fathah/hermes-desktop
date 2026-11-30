@@ -53,6 +53,17 @@ interface AttachmentDrag {
   scope: string | undefined;
 }
 
+function pendingSubmissionKey(
+  scope: string | undefined,
+  generation: number,
+  draft: string,
+  attachments: readonly Attachment[],
+): string {
+  // Reordering a staged set must not admit a duplicate pending send.
+  const ids = attachments.map((attachment) => attachment.id).sort();
+  return JSON.stringify([scope, generation, draft, ids]);
+}
+
 export interface ChatInputHandle {
   setText(text: string): void;
   appendText(text: string): void;
@@ -462,12 +473,12 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       const scope = submissionScopeRef.current;
       const generation = submissionGenerationRef.current;
       const draftRevision = inputRevisionRef.current;
-      const key = JSON.stringify([
+      const key = pendingSubmissionKey(
         scope,
         generation,
         draft,
-        sendAttachments.map((attachment) => attachment.id),
-      ]);
+        sendAttachments,
+      );
       if (pendingSubmissionsRef.current.has(key)) return;
       pendingSubmissionsRef.current.add(key);
       setPendingSubmissions(new Set(pendingSubmissionsRef.current));
@@ -714,12 +725,12 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     // can queue messages while the agent is mid-response.
     const readinessOk = readiness?.ok !== false;
     const submissionPending = pendingSubmissions.has(
-      JSON.stringify([
+      pendingSubmissionKey(
         submissionScope,
         submissionGenerationRef.current,
         input,
-        attachments.map((attachment) => attachment.id),
-      ]),
+        attachments,
+      ),
     );
     const canSend =
       (input.trim().length > 0 || attachments.length > 0) &&
