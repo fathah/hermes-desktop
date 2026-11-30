@@ -163,7 +163,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       const el = inputRef.current;
       if (!el) return;
       el.style.height = "auto";
-      el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+      el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
     }, []);
 
     // Resize the textarea once per committed value, in a layout effect, rather

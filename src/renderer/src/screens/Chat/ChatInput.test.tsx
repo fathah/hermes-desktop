@@ -112,6 +112,26 @@ describe("ChatInput — border beam", () => {
   });
 });
 
+// @lat: [[chat-performance#Textarea auto-resize avoids per-keystroke reflow#Composer growth cap]]
+it("grows the composer past its former limit and caps tall drafts at 200px", () => {
+  const { textarea } = renderInput();
+  let contentHeight = 160;
+  Object.defineProperty(textarea, "scrollHeight", {
+    get: () => contentHeight,
+  });
+
+  fireEvent.change(textarea, { target: { value: "A multiline draft" } });
+  expect(textarea.style.height).toBe("160px");
+
+  contentHeight = 280;
+  fireEvent.change(textarea, { target: { value: "A taller multiline draft" } });
+  expect(textarea.style.height).toBe("200px");
+
+  contentHeight = 48;
+  fireEvent.change(textarea, { target: { value: "A shorter draft" } });
+  expect(textarea.style.height).toBe("48px");
+});
+
 describe("ChatInput — CJK IME Enter handling", () => {
   // Repro: typing Korean (or any CJK IME), the final syllable stays in
   // composition. macOS Chromium can deliver the finalizing Enter as a plain
