@@ -90,3 +90,43 @@ it("rolls back the current failed save and exposes its error", async () => {
   });
   expect(result.current.reasoningEffort).toBe("low");
 });
+
+// @lat: [[model-selection#Reasoning selection rollback ownership#Initial read after a failed optimistic save]]
+it.each(["before", "after"])(
+  "restores the saved effort when the initial read returns %s an early save fails",
+  async (timing) => {
+    let resolveRead!: (value: string) => void;
+    const read = new Promise<string>((resolve) => {
+      resolveRead = resolve;
+    });
+    const save = deferred();
+    const getConfig = vi.fn(() => read);
+    Object.defineProperty(window, "hermesAPI", {
+      configurable: true,
+      value: { getConfig, setConfig: vi.fn(() => save.promise) },
+    });
+    const { result } = renderHook(() => useReasoningEffort("work"));
+    let failure!: Promise<unknown>;
+    act(() => {
+      failure = result.current
+        .setReasoningEffort("high")
+        .catch((error: unknown) => error);
+    });
+
+    if (timing === "before") {
+      await act(async () => resolveRead("low"));
+      expect(result.current.reasoningEffort).toBe("high");
+    }
+    const error = new Error("save failed");
+    await act(async () => {
+      save.reject(error);
+      expect(await failure).toBe(error);
+    });
+    if (timing === "after") {
+      await act(async () => resolveRead("low"));
+    }
+
+    expect(result.current.reasoningEffort).toBe("low");
+    expect(getConfig).toHaveBeenCalledTimes(1);
+  },
+);

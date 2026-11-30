@@ -121,3 +121,7 @@ Delayed fast-tier reads may update only their original profile and may not repla
 A failed reasoning-effort save rolls back only its own current choice. Superseded saves and requests from a previous profile or an unmounted picker cannot alter the visible selection.
 
 [[src/renderer/src/screens/Chat/hooks/useReasoningEffort.ts#useReasoningEffort]] fences reads and rollbacks by request revision and profile lifetime. [[src/renderer/src/screens/Chat/hooks/useReasoningEffort.test.ts]] controls delayed failures across newer choices and profile switches.
+
+### Initial read after a failed optimistic save
+
+When the first choice fails before the profile has loaded, the initial read restores the saved effort. A read that settles during the save leaves the optimistic choice visible until the failure.

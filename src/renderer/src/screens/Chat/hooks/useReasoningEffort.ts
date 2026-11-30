@@ -30,44 +30,44 @@ export function useReasoningEffort(profile?: string): UseReasoningEffortResult {
   const [reasoningEffort, setReasoningEffortState] = useState<ReasoningEffort>(
     DEFAULT_REASONING_EFFORT,
   );
-  const reasoningEffortRef = useRef<ReasoningEffort>(DEFAULT_REASONING_EFFORT);
+  const reasoningEffortRef = useRef<ReasoningEffort | null>(null);
 
   const revisionRef = useRef(0);
-  const lifetimeRef = useRef({ active: false });
+  const lifetimeRef = useRef<{
+    active: boolean;
+    initialRead: Promise<ReasoningEffort> | null;
+  }>({ active: false, initialRead: null });
+  const updateEffort = useCallback((next: ReasoningEffort | null): void => {
+    reasoningEffortRef.current = next;
+    setReasoningEffortState(next ?? DEFAULT_REASONING_EFFORT);
+  }, []);
+
   useEffect(() => {
-    const lifetime = { active: true };
+    const initialRead = window.hermesAPI
+      .getConfig("agent.reasoning_effort", profile)
+      .then(normalizeReasoningEffort, () => DEFAULT_REASONING_EFFORT);
+    const lifetime: typeof lifetimeRef.current = { active: true, initialRead };
     lifetimeRef.current = lifetime;
     const revision = ++revisionRef.current;
-    reasoningEffortRef.current = DEFAULT_REASONING_EFFORT;
-    setReasoningEffortState(DEFAULT_REASONING_EFFORT);
-    window.hermesAPI
-      .getConfig("agent.reasoning_effort", profile)
-      .then((value) => {
-        if (lifetime.active && revision === revisionRef.current) {
-          const next = normalizeReasoningEffort(value);
-          reasoningEffortRef.current = next;
-          setReasoningEffortState(next);
-        }
-      })
-      .catch(() => {
-        if (lifetime.active && revision === revisionRef.current) {
-          reasoningEffortRef.current = DEFAULT_REASONING_EFFORT;
-          setReasoningEffortState(DEFAULT_REASONING_EFFORT);
-        }
-      });
+    updateEffort(null);
+    void initialRead.then((next) => {
+      if (lifetime.active && revision === revisionRef.current) {
+        lifetime.initialRead = null;
+        updateEffort(next);
+      }
+    });
 
     return (): void => {
       lifetime.active = false;
     };
-  }, [profile]);
+  }, [profile, updateEffort]);
 
   const setReasoningEffort = useCallback(
     async (next: ReasoningEffort): Promise<void> => {
       const previous = reasoningEffortRef.current;
       const lifetime = lifetimeRef.current;
       const revision = ++revisionRef.current;
-      reasoningEffortRef.current = next;
-      setReasoningEffortState(next);
+      updateEffort(next);
 
       try {
         await window.hermesAPI.setConfig(
@@ -75,15 +75,25 @@ export function useReasoningEffort(profile?: string): UseReasoningEffortResult {
           next,
           profile,
         );
+        lifetime.initialRead = null;
       } catch (error) {
         if (lifetime.active && revision === revisionRef.current) {
-          reasoningEffortRef.current = previous;
-          setReasoningEffortState(previous);
+          updateEffort(previous);
+          // A null previous value is the placeholder shown before loading.
+          // Restore it from the initial read once the saved effort is known.
+          if (previous === null) {
+            void lifetime.initialRead?.then((saved) => {
+              if (lifetime.active && revision === revisionRef.current) {
+                lifetime.initialRead = null;
+                updateEffort(saved);
+              }
+            });
+          }
         }
         throw error;
       }
     },
-    [profile],
+    [profile, updateEffort],
   );
 
   return { reasoningEffort, setReasoningEffort };
