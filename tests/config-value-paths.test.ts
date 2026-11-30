@@ -78,6 +78,7 @@ describe("safe nested scalar insertion", () => {
     "network: {timeout: 20}\n",
     "network: disabled\n",
     '"network": {}\n',
+    String.raw`"netw\u006Frk": {}` + "\n",
     "network:\n  - one\n",
     "network:\n- one\n",
     "network:\r\n# keep comment\r\n- one\r\n",
@@ -93,6 +94,37 @@ describe("safe nested scalar insertion", () => {
       expect(readFileSync(join(TEST_DIR, "config.yaml"), "utf8")).toBe(before);
     },
   );
+});
+
+describe("nested settings preserve YAML document boundaries", () => {
+  // @lat: [[provider-setup#Direct nested setting insertion#Nested settings preserve document boundaries]]
+  it.each([
+    [
+      "\uFEFFnetwork:\n  timeout: 20\n",
+      '\uFEFFnetwork:\n  timeout: 20\n  proxy: "new"\n',
+    ],
+    [
+      "\uFEFFnetwork: {} # parent\r\n",
+      '\uFEFFnetwork: # parent\r\n  proxy: "new"\r\n',
+    ],
+    ['\uFEFFnetwork:\n  proxy: "old"\n', '\uFEFFnetwork:\n  proxy: "new"\n'],
+    [
+      "\uFEFF--- # start\r\nother: true\r\n... # end\r\n# trailer",
+      '\uFEFF--- # start\r\nother: true\r\nnetwork:\r\n  proxy: "new"\r\n... # end\r\n# trailer',
+    ],
+    ["---", '---\nnetwork:\n  proxy: "new"\n'],
+  ])("preserves the document layout in %j", async (before, expected) => {
+    const file = join(TEST_DIR, "config.yaml");
+    writeFileSync(file, before);
+    const { getConfigValue, setConfigValue } =
+      await importConfigWithHome(TEST_DIR);
+    setConfigValue("network.proxy", "new");
+    const after = readFileSync(file, "utf8");
+
+    expect(after).toBe(expected);
+    expect(load(after)).toMatchObject({ network: { proxy: "new" } });
+    expect(getConfigValue("network.proxy")).toBe("new");
+  });
 });
 
 describe("nested insertion respects YAML ownership", () => {

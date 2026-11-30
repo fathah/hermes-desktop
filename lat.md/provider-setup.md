@@ -556,3 +556,9 @@ Adding a direct nested setting expands an existing empty mapping, follows its si
 Before inserting a missing direct setting, YAML parsing verifies the parent is a mapping and the child does not already belong to it. Lists fail without writes; quoted grandchildren and scalar text do not block unrelated direct settings.
 
 The existing text splice preserves comments and layout. Regression tests parse the saved document and cover unindented sequences, quoted direct children, grandchildren, block scalars and multiline quoted strings.
+
+### Nested settings preserve document boundaries
+
+The config reader and writer recognize a leading UTF-8 byte order mark. Adding a missing parent keeps the start marker outside the inserted mapping and the closing marker and its trailing comments after it.
+
+The regression opens the saved file with both the YAML parser and the desktop configuration reader and verifies that UTF-8 markers, comments and CRLF remain intact. An existing parent found by the parser is never appended again when its key spelling cannot be edited in place.

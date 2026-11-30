@@ -632,7 +632,11 @@ function appendDirectNestedYamlValue(
     (typeof document !== "object" || Array.isArray(document))
   )
     throw new Error("Cannot edit config.yaml: use a block mapping.");
-  const parentValue = (document as Record<string, unknown> | null)?.[parent];
+  const hasParent =
+    document != null && Object.prototype.hasOwnProperty.call(document, parent);
+  const parentValue = hasParent
+    ? (document as Record<string, unknown>)[parent]
+    : undefined;
   if (
     parentValue != null &&
     (typeof parentValue !== "object" || Array.isArray(parentValue))
@@ -668,16 +672,16 @@ function appendDirectNestedYamlValue(
   const parentMatch = parentRe.exec(content);
 
   if (!parentMatch || parentMatch.index === undefined) {
-    const existingParent = new RegExp(
-      `^(?:${escapeRegex(parent)}|"${escapeRegex(parent)}"|'${escapeRegex(parent)}')[ \\t]*:`,
-      "m",
-    );
-    if (existingParent.test(content))
+    if (hasParent)
       throw new Error(
         `Cannot edit ${parent}: use a block mapping in config.yaml.`,
       );
-    const sep = content === "" || content.endsWith("\n") ? "" : newline;
-    return `${content}${sep}${parent}:${newline}  ${child}: ${quotedValue}${newline}`;
+    const bounds = splitSingleYamlDocument(content);
+    if (!bounds)
+      throw new Error("Cannot edit config.yaml: use one block document.");
+    const before = bounds.prefix + bounds.body;
+    const sep = before === "" || before.endsWith("\n") ? "" : newline;
+    return `${before}${sep}${parent}:${newline}  ${child}: ${quotedValue}${newline}${bounds.suffix}`;
   }
 
   const blockStart = parentMatch.index + parentMatch[0].length;
@@ -931,7 +935,9 @@ export function setConfigValue(
   const { configFile } = profilePaths(profile);
   if (!existsSync(configFile)) return;
 
-  let content = readFileSync(configFile, "utf-8");
+  const original = readFileSync(configFile, "utf-8");
+  const bom = original.startsWith("\uFEFF") ? "\uFEFF" : "";
+  let content = original.slice(bom.length);
   const segments = key.split(".").filter(Boolean);
   if (segments.length === 0) return;
 
@@ -947,7 +953,7 @@ export function setConfigValue(
       content.slice(0, hit.valueStart) +
       quoteYamlScalar(value) +
       content.slice(hit.valueEnd);
-    safeWriteFile(configFile, content);
+    safeWriteFile(configFile, bom + content);
     return;
   }
 
@@ -958,13 +964,13 @@ export function setConfigValue(
   if (segments.length === 1) {
     const sep = content.endsWith("\n") || content === "" ? "" : "\n";
     content = `${content}${sep}${key}: ${quoteYamlScalar(value)}\n`;
-    safeWriteFile(configFile, content);
+    safeWriteFile(configFile, bom + content);
     return;
   }
 
   const nextContent = appendDirectNestedYamlValue(content, segments, value);
   if (nextContent !== null) {
-    safeWriteFile(configFile, nextContent);
+    safeWriteFile(configFile, bom + nextContent);
   }
 }
 
