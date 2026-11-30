@@ -6799,11 +6799,6 @@ body:has(.shell-vibrant),
   color: var(--text-primary);
 }
 
-.attachment-reorder-handle:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: 1px;
-}
-
 .attachment-reorder-handle:active {
   cursor: grabbing;
 }
