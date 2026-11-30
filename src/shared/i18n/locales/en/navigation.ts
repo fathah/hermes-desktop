@@ -5,6 +5,12 @@ export default {
   discover: "Discover",
   agents: "Profiles",
   office: "Office",
+  world: "World",
+  worldMap: {
+    newYork: "Fly to New York",
+    resetView: "Globe view",
+    unavailable: "The 3D globe is unavailable.",
+  },
   models: "Models",
   providers: "Providers",
   projects: "Projects",

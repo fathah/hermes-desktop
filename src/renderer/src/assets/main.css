@@ -11613,92 +11613,216 @@ body:has(.shell-vibrant),
 /* ── Settings modal ─────────────────────────────────────────────────────
    Global settings modal: grouped left nav + a single active pane on the
    right. Built on the same AppModal shell as the profile modal. */
-.pet-settings {
-  min-width: 0;
-}
 .pet-settings-error {
-  color: var(--error, #ef4444);
+  color: var(--error);
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
-.pet-settings-controls {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+.pet-settings-size {
+  gap: 10px;
 }
-.pet-settings-controls input[type="range"] {
-  width: 150px;
-  accent-color: var(--accent-text);
+.pet-settings-range {
+  appearance: none;
+  flex: 1 1 130px;
+  inline-size: 130px;
+  min-inline-size: 0;
+  max-inline-size: 130px;
+  block-size: 22px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
 }
-.pet-settings-controls input[type="checkbox"] {
-  accent-color: var(--accent-text);
+.pet-settings-range::-webkit-slider-runnable-track {
+  block-size: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 20%, transparent);
+}
+.pet-settings-range::-webkit-slider-thumb {
+  appearance: none;
+  inline-size: 14px;
+  block-size: 14px;
+  margin-block-start: -5px;
+  border-radius: 50%;
+  background: var(--text-primary);
+}
+.pet-settings-range[aria-disabled="true"] {
+  cursor: default;
+}
+.pet-settings-size-value {
+  flex: none;
+  min-inline-size: 4ch;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.pet-settings-catalog {
+  display: grid;
+  gap: 12px;
+}
+.pet-settings-search {
+  position: relative;
+}
+.pet-settings-search svg {
+  position: absolute;
+  inset-inline-start: 12px;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.pet-settings-search .input {
+  padding-block: 8px;
+  padding-inline: 36px 12px;
+  font-size: 13px;
+}
+.pet-settings-empty {
+  padding-block: 24px;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
 }
 .pet-settings-gallery {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-  gap: 12px;
-  margin-top: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 124px), 1fr));
+  gap: 10px;
 }
 .pet-settings-card {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  min-width: 0;
-  overflow: hidden;
-}
-.pet-settings-adopt {
-  width: 100%;
-  min-height: 116px;
-  display: flex;
-  align-items: center;
-  flex-direction: column;
-  justify-content: center;
-  gap: 4px;
-  border: 0;
-  background: var(--bg-tertiary);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+  padding: 12px 8px 10px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
   color: var(--text-primary);
+  text-align: center;
   cursor: pointer;
 }
-.pet-settings-adopt.active {
-  outline: 2px solid var(--accent-text);
-  outline-offset: -2px;
+.pet-settings-card:hover {
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
 }
-.pet-settings-adopt img {
-  width: 64px;
-  height: 68px;
-  object-fit: contain;
+.pet-settings-card.active {
+  background: var(--accent-subtle);
+  box-shadow: inset 0 0 0 1px var(--accent-text);
 }
-.pet-settings-adopt small {
+.pet-settings-card:focus-visible {
+  outline: 2px solid var(--text-secondary);
+  outline-offset: 2px;
+}
+.pet-settings-preview {
+  display: grid;
+  place-items: center;
+  inline-size: 100%;
+  block-size: 64px;
   color: var(--text-muted);
 }
-.pet-settings-actions {
-  display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 3px;
-  padding: 4px;
+.pet-settings-preview img {
+  inline-size: 64px;
+  block-size: 64px;
+  max-inline-size: 100%;
+  object-fit: contain;
 }
-.pet-settings-actions button {
-  border: 0;
-  background: transparent;
-  color: var(--text-secondary);
+.pet-settings-name {
+  max-inline-size: 100%;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pet-settings-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-muted);
   font-size: 11px;
-  cursor: pointer;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
-.pet-settings-actions button:hover {
+.pet-settings-card.active .pet-settings-status {
   color: var(--text-primary);
 }
-.pet-settings-rename {
-  padding: 4px;
+.pet-details-overlay {
+  z-index: 300;
 }
-.pet-settings-rename .settings-input {
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  padding: 6px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--bg-tertiary);
+.pet-details-modal {
+  z-index: 301;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  inline-size: min(420px, calc(100vw - 32px));
+  block-size: fit-content;
+  max-block-size: calc(100vh - 32px);
+  padding: 20px;
+  overflow-y: auto;
+  border-radius: var(--radius-lg);
+}
+.pet-details-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pet-details-title {
   color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.pet-details-status {
+  margin-block-start: 2px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.pet-details-header .settings-modal-close {
+  flex: none;
+  margin-block-start: -4px;
+  margin-inline-end: -4px;
+}
+.pet-details-preview {
+  display: grid;
+  place-items: center;
+  flex: none;
+  block-size: 140px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+  color: var(--text-muted);
+}
+.pet-details-preview img {
+  max-block-size: 126px;
+  object-fit: contain;
+}
+.pet-details-modal .settings-group {
+  flex: none;
+}
+@container (min-width: 270px) {
+  .pet-details-modal .settings-row {
+    grid-template-columns: subgrid;
+  }
+  .pet-details-modal .settings-row-control {
+    justify-content: flex-end;
+  }
+}
+.pet-details-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pet-details-actions .btn-ghost:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.pet-details-remove,
+.pet-details-remove:hover {
+  color: var(--error);
+}
+.pet-details-rename {
+  display: grid;
+  gap: 8px;
 }
 .settings-modal-overlay {
   padding: 24px;
@@ -18197,6 +18321,7 @@ body:has(.shell-vibrant),
 .hermes-signin-modal,
 .profile-wallet-modal,
 .profile-wallet-delete-modal,
+.pet-details-modal,
 .agents-create-modal,
 .follow-us-modal,
 .discover-modal,

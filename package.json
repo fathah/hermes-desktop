@@ -60,6 +60,7 @@
     "ws": "^8.20.0"
   },
   "devDependencies": {
+    "@cesium/engine": "^26.5.0",
     "@electron-toolkit/eslint-config-prettier": "^3.0.0",
     "@electron-toolkit/eslint-config-ts": "^3.1.0",
     "@electron-toolkit/tsconfig": "^2.0.0",
@@ -90,6 +91,7 @@
     "tailwindcss": "^4.2.2",
     "typescript": "^5.9.3",
     "vite": "^7.2.6",
+    "vite-plugin-static-copy": "^4.1.1",
     "vitest": "^4.1.4"
   },
   "overrides": {

@@ -12,6 +12,20 @@ Settings → Pets lists installed pets immediately, merges the online gallery wh
 
 Selecting, disabling, scaling, renaming, exporting and removing call the upstream `pet.*` RPCs; changes are visible to CLI/TUI/official desktop in the same profile. [[src/renderer/src/components/pet/PetSettings.tsx#PetSettings]] owns this UI, refreshes while open, retries failed thumbnails on later refreshes, and reconnects after a dropped gateway. Generated pets use their existing manifests rather than a new Hermes One format.
 
+The gallery puts the active pet first among search results before limiting the list. Cards show a preview, a single-line name with an ellipsis, and the pet’s status.
+
+The pane reads installed state first and stores the online catalog separately. Installed metadata overlays the last available catalog so local refreshes and offline responses can update status without unmounting online cards. Resizing leaves the loaded catalog in place.
+
+### Pet details dialog
+
+A gallery card opens the full name and preview in a nested [[sidebar-navigation#Settings modal|Settings]] dialog. Show pet installs or activates the selected pet. The size slider appears only while that pet is shown.
+
+Dragging the slider updates the preview locally and saves the profile size when the interaction finishes. Installed pets can be removed from details, and generated pets also support rename and export. The dialog uses the shared preference rows and switch. Closing it focuses the originating card or the search field if the card has disappeared, while leaving Settings open.
+
+## Gallery interactions stay in place
+
+Opening a pet preview never writes to the gateway, and only the displayed pet has a size slider. Activating and resizing keep the catalog cards mounted through delayed reads and offline fallback. Covered by [[src/renderer/src/components/pet/PetSettings.test.tsx]].
+
 ## Live mascot
 
 [[src/renderer/src/components/pet/FloatingPet.tsx#FloatingPet]] polls pet metadata and refreshes the revisioned sprite when another Hermes surface changes selection.
@@ -47,8 +61,6 @@ Pet controls use desktop-compatible forms, preserve slow authoritative gallery r
 ### Generated pet rename
 
 Generated pets are renamed with an in-app form; failed RPCs preserve the entered name for retry. Covered by [[src/renderer/src/components/pet/PetSettings.test.tsx]].
-
-Pet control rows use their own flex layout outside the settings subgrid, keeping labels, switches and sliders readable in a short window. Actual Chromium settings-dialog acceptance covers rename errors, retries, and composer-independent scrolling.
 
 ### Slow online gallery
 

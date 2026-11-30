@@ -1,0 +1,64 @@
+.world-screen {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: #070b13;
+}
+
+.world-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.world-toolbar {
+  position: absolute;
+  inset-block-start: 16px;
+  inset-inline-start: 16px;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-primary);
+}
+
+.world-toolbar button {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 10px;
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.world-toolbar button:enabled:hover {
+  background: var(--bg-secondary);
+  cursor: pointer;
+}
+
+.world-toolbar button:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: -2px;
+}
+
+.world-toolbar button:disabled {
+  opacity: 0.5;
+}
+
+.world-toolbar .world-reset {
+  width: 34px;
+  padding-inline: 0;
+}
+
+.world-error {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: #f6f7f9;
+}
