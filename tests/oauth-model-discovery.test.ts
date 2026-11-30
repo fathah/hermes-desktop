@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -81,6 +82,42 @@ describe("OAuth provider model discovery", () => {
     expect((call[1] as string[])[(call[1] as string[]).length - 1]).toBe(
       "openai-codex",
     );
+  });
+
+  it("runs OAuth discovery in the requested profile home", async () => {
+    behavior.stdout = '["profile-model"]';
+    await discoverProviderModels("openai-codex", undefined, undefined, "work");
+    expect(execFileSpy.mock.calls[0][2]).toMatchObject({
+      env: { HERMES_HOME: join("/tmp/hermes-home", "profiles", "work") },
+    });
+  });
+
+  it("does not reuse another profile's OAuth catalogue", async () => {
+    behavior.stdout = '["personal-model"]';
+    await discoverProviderModels(
+      "openai-codex",
+      undefined,
+      undefined,
+      undefined,
+    );
+    behavior.stdout = '["work-model"]';
+    expect(
+      await discoverProviderModels(
+        "openai-codex",
+        undefined,
+        undefined,
+        "work",
+      ),
+    ).toMatchObject({ models: ["work-model"], cached: false });
+    expect(
+      await discoverProviderModels(
+        "openai-codex",
+        undefined,
+        undefined,
+        "default",
+      ),
+    ).toMatchObject({ models: ["personal-model"], cached: true });
+    expect(execFileSpy).toHaveBeenCalledTimes(2);
   });
 
   it("falls back to the curated list when the Python call fails", async () => {

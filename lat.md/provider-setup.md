@@ -245,6 +245,12 @@ Each card's logo is resolved by [[src/renderer/src/components/common/BrandLogo.t
 
 The Local/Remote preset chips are also branded: each renders the same `BrandLogo` (by preset id) to the left of its name in a row. `llama.cpp` is mapped off the Meta logo to the generic API mark (the `/llama/` substring would otherwise tag it, and Ollama, as Meta); any preset without a bundled logo falls back to the generic mark.
 
+## OAuth discovery profile scope
+
+OAuth catalogue subprocesses use the requested profile home. Their model lists and free-model annotations are cached per provider and normalized profile home, so another profile cannot reuse them.
+
+[[src/main/model-discovery.ts#discoverProviderModels]] uses [[src/main/utils.ts#profileHome]] for both subprocess configuration and cache identity. Default and omitted profiles share the root home. [[tests/oauth-model-discovery.test.ts]] verifies the subprocess boundary with platform-native path separators and checks switching back to a previously cached profile.
+
 ## MiniMax text model choices
 
 New MiniMax text choices prefer Flash on direct APIs, retain runtime-supported OAuth models, and preserve saved selections and media models.
