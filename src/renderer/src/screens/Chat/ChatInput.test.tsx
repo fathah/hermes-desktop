@@ -1,7 +1,17 @@
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import {
+  act,
+  render,
+  screen,
+  fireEvent,
+  cleanup,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HTMLAttributes, PropsWithChildren } from "react";
+import type { AppLocale } from "../../../../shared/i18n";
 
+const { locale } = vi.hoisted(() => ({
+  locale: { current: "en" as AppLocale },
+}));
 vi.mock("border-beam", () => ({
   BorderBeam: ({
     children,
@@ -39,23 +49,27 @@ vi.mock("border-beam", () => ({
 vi.mock("../../components/useI18n", () => ({
   useI18n: () => ({
     t: (key: string) => key,
-    locale: "en",
+    locale: locale.current,
     setLocale: vi.fn(),
   }),
 }));
 
 import { ChatInput } from "./ChatInput";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  locale.current = "en";
+});
 
 function renderInput(
   slashCommands?: React.ComponentProps<typeof ChatInput>["slashCommands"],
 ): {
   onSubmit: ReturnType<typeof vi.fn>;
   textarea: HTMLTextAreaElement;
+  rerender: () => void;
 } {
   const onSubmit = vi.fn();
-  render(
+  const input = (): React.JSX.Element => (
     <ChatInput
       isLoading={false}
       hasSession={true}
@@ -63,13 +77,30 @@ function renderInput(
       onQuickAsk={vi.fn()}
       onAbort={vi.fn()}
       slashCommands={slashCommands}
-    />,
+    />
   );
+  const { rerender } = render(input());
   const textarea = screen.getByPlaceholderText(
     "chat.typeMessage",
   ) as HTMLTextAreaElement;
-  return { onSubmit, textarea };
+  return { onSubmit, textarea, rerender: () => rerender(input()) };
 }
+
+// @lat: [[chat-input#Prompt direction]]
+it("uses automatic direction and submits the original mixed-direction prompt", async () => {
+  const { onSubmit, textarea } = renderInput();
+  const prompt = "مرحبا Hermes (123)\nEnglish starts here — שלום";
+
+  fireEvent.change(textarea, { target: { value: prompt } });
+
+  expect(textarea).toHaveAttribute("dir", "auto");
+  expect(textarea).toHaveValue(prompt);
+
+  await act(async () => {
+    fireEvent.keyDown(textarea, { key: "Enter" });
+  });
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(prompt, []);
+});
 
 describe("ChatInput — border beam", () => {
   // @lat: [[chat-input#Animated composer border#Uses the requested beam preset]]
@@ -88,6 +119,26 @@ describe("ChatInput — border beam", () => {
     expect(shell).toContainElement(textarea);
     expect(shell?.querySelector(".chat-input-toolbar")).not.toBeNull();
   });
+});
+
+// @lat: [[chat-performance#Textarea auto-resize avoids per-keystroke reflow#Composer growth cap]]
+it("grows the composer past its former limit and caps tall drafts at 200px", () => {
+  const { textarea } = renderInput();
+  let contentHeight = 160;
+  Object.defineProperty(textarea, "scrollHeight", {
+    get: () => contentHeight,
+  });
+
+  fireEvent.change(textarea, { target: { value: "A multiline draft" } });
+  expect(textarea.style.height).toBe("160px");
+
+  contentHeight = 280;
+  fireEvent.change(textarea, { target: { value: "A taller multiline draft" } });
+  expect(textarea.style.height).toBe("200px");
+
+  contentHeight = 48;
+  fireEvent.change(textarea, { target: { value: "A shorter draft" } });
+  expect(textarea.style.height).toBe("48px");
 });
 
 describe("ChatInput — CJK IME Enter handling", () => {
@@ -125,6 +176,29 @@ describe("ChatInput — CJK IME Enter handling", () => {
 });
 
 describe("ChatInput — slash command palette", () => {
+  // @lat: [[chat-performance#Slash command palette uses fixed-row virtualization#Localized command search]]
+  it("finds settings by localized description, English description, and command name", () => {
+    const { textarea, rerender } = renderInput([
+      {
+        name: "/settings",
+        description: "Open Desktop settings",
+        category: "info",
+      },
+    ]);
+
+    fireEvent.change(textarea, { target: { value: "/налады" } });
+    expect(screen.queryByRole("option")).toBeNull();
+
+    locale.current = "be";
+    rerender();
+    expect(screen.getByText("Адкрыць налады праграмы")).toBeInTheDocument();
+
+    for (const query of ["/desktop", "/sett"]) {
+      fireEvent.change(textarea, { target: { value: query } });
+      expect(screen.getByRole("option")).toHaveTextContent("settings");
+    }
+  });
+
   it("opens on slash and filters commands while typing", () => {
     const { textarea } = renderInput();
 

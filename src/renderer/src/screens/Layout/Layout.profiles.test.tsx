@@ -7,11 +7,13 @@ import {
 } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { profileEditorFixture } from "../../test/profileEditorFixture";
+import type { ProfileEditorTarget } from "../../../../shared/profile-editor-target";
 import { useState } from "react";
 import { ChatEmptyState } from "../Chat/ChatEmptyState";
-vi.mock("../../components/useI18n", () => ({
-  useI18n: () => ({ t: (key: string) => key }),
-}));
+vi.mock("../../components/useI18n", () => {
+  const t = (key: string): string => key;
+  return { useI18n: () => ({ t }) };
+});
 vi.mock("../../components/settings/SettingsModalContext", () => ({
   useSettingsModal: () => ({ openSettings: vi.fn() }),
 }));
@@ -72,9 +74,7 @@ vi.mock("./SidebarRecentSessions", () => ({
 }));
 vi.mock("../Sessions/Sessions", () => ({ default: () => null }));
 vi.mock("../Discover/Discover", () => ({ default: () => null }));
-vi.mock("../Skills/Skills", () => ({ default: () => null }));
 vi.mock("../Memory/Memory", () => ({ default: () => null }));
-vi.mock("../Tools/Tools", () => ({ default: () => null }));
 vi.mock("../Gateway/Gateway", () => ({ default: () => null }));
 vi.mock("../Office/Office", () => ({ default: () => null }));
 vi.mock("../Providers/Providers", () => ({ default: () => null }));
@@ -144,6 +144,9 @@ function fixture(): {
     createProfile: vi.fn(),
     getSessionMessages: vi.fn().mockResolvedValue([]),
     isRemoteOnlyMode: vi.fn().mockResolvedValue(true),
+    fetchRegistry: vi.fn().mockResolvedValue({ mcps: [] }),
+    listMcpServers: vi.fn().mockResolvedValue([]),
+    getToolsets: vi.fn().mockResolvedValue([]),
     onUpdateAvailable: vi.fn().mockReturnValue(() => {}),
     onUpdateDownloadProgress: vi.fn().mockReturnValue(() => {}),
     onUpdateDownloaded: vi.fn().mockReturnValue(() => {}),
@@ -440,6 +443,138 @@ it.each([
     expect(screen.getByTestId("active-chat")).toHaveTextContent("a:work");
   },
 );
+
+// @lat: [[sidebar-navigation#Profile switch and active chat#Remote-mode skills routing#Embedded Skills connection edits]]
+it("discards embedded Skills state after editing the same Remote connection", async () => {
+  const { scope, api } = fixture();
+  const previousContent = deferred<string>();
+  const revalidation = deferred<ProfileEditorTarget>();
+  const readTarget = api.getProfileEditorTarget.getMockImplementation()!;
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  api.uninstallSkill = vi.fn().mockResolvedValue({ success: true });
+  api.listInstalledSkills = vi
+    .fn()
+    .mockResolvedValueOnce([
+      {
+        name: "previous-skill",
+        category: "utilities",
+        description: "",
+        path: "remote-skill:default:previous-skill",
+      },
+    ])
+    .mockResolvedValue([
+      {
+        name: "current-skill",
+        category: "utilities",
+        description: "",
+        path: "remote-skill:default:current-skill",
+      },
+    ]);
+  api.getSkillContent = vi.fn().mockReturnValue(previousContent.promise);
+
+  render(<Layout connectionId="a" />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "navigation.tools" }),
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "navigation.skills" }),
+  );
+  fireEvent.click(await screen.findByText("previous-skill"));
+  const uninstall = screen.getByRole("button", { name: "skills.uninstall" });
+  expect(uninstall).toBeVisible();
+
+  api.getProfileEditorTarget.mockReturnValue(revalidation.promise);
+  await act(async () => {
+    scope.change("a", "remote");
+    // Exercise a queued click before React commits the disabled pane.
+    fireEvent.click(uninstall);
+  });
+  expect(uninstall.closest("[inert]")).not.toBeNull();
+  fireEvent.click(uninstall);
+  expect(confirm).not.toHaveBeenCalled();
+  expect(api.uninstallSkill).not.toHaveBeenCalled();
+  confirm.mockRestore();
+
+  await act(async () => {
+    api.getProfileEditorTarget.mockImplementation(readTarget);
+    revalidation.resolve(
+      await window.hermesAPI.getProfileEditorTarget("default", "a"),
+    );
+  });
+  expect(screen.queryByRole("button", { name: "skills.uninstall" })).toBeNull();
+  expect(screen.queryByText("previous-skill")).toBeNull();
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: "navigation.skills" }),
+  );
+  expect(await screen.findByText("current-skill")).toBeVisible();
+  await act(async () => previousContent.resolve("Previous host content"));
+  expect(screen.queryByText("Previous host content")).toBeNull();
+  expect(api.listInstalledSkills).toHaveBeenNthCalledWith(2, "default");
+});
+
+// @lat: [[sidebar-navigation#Profile switch and active chat#Remote-mode skills routing#MCP drafts survive connection renames]]
+it("preserves an open MCP edit and its draft when only the connection label changes", async () => {
+  const { scope, api } = fixture();
+  scope.change("a", "local");
+  api.isRemoteOnlyMode.mockResolvedValue(false);
+  api.listMcpServers.mockResolvedValue([
+    {
+      name: "fixture-mcp",
+      type: "http",
+      transport: "http",
+      url: "https://old.example.invalid/mcp",
+      enabled: true,
+      detail: "",
+      args: [],
+      env: {},
+    },
+  ]);
+
+  render(<Layout connectionId="a" />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "navigation.tools" }),
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: /tools.mcpServers/ }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "tools.mcpEdit" }));
+  const url = screen.getByPlaceholderText("https://example.com/mcp");
+  const draft = "https://unsaved.example.invalid/mcp";
+  fireEvent.change(url, { target: { value: draft } });
+
+  const readTarget = api.getProfileEditorTarget.getMockImplementation()!;
+  const revalidation = deferred<ProfileEditorTarget>();
+  const pendingMode = deferred<boolean>();
+  api.getProfileEditorTarget.mockReturnValue(revalidation.promise);
+  api.isRemoteOnlyMode.mockReturnValue(pendingMode.promise);
+  await act(async () => {
+    for (const notify of scope.listeners) {
+      (notify as (config: { connectionId: string; name: string }) => void)({
+        connectionId: "a",
+        name: "Renamed connection",
+      });
+    }
+  });
+  expect(url.closest("[inert]")).not.toBeNull();
+  expect(url).toBeInTheDocument();
+  expect(url).toHaveValue(draft);
+
+  await act(async () => {
+    api.getProfileEditorTarget.mockImplementation(readTarget);
+    revalidation.resolve(
+      await window.hermesAPI.getProfileEditorTarget("default", "a"),
+    );
+    pendingMode.resolve(false);
+  });
+  expect(screen.getByPlaceholderText("https://example.com/mcp")).toBe(url);
+  expect(url.closest("[inert]")).toBeNull();
+  expect(url).toHaveValue(draft);
+  expect(
+    screen.getByRole("button", { name: "tools.mcpSaveChanges" }),
+  ).toBeEnabled();
+  expect(api.listMcpServers).toHaveBeenCalledTimes(1);
+});
 
 // @lat: [[scheduled-jobs#Test specifications#Schedules parent target changes]]
 it("keeps a Schedules pane for label updates and replaces it for private target changes", async () => {

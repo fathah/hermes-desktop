@@ -39,12 +39,16 @@ export function startMainProcess(): void {
     console.error("[MAIN UNHANDLED REJECTION]", reason);
   });
 
+  const refreshMenu = (): void =>
+    buildMenu({ getMainWindow: () => mainWindow, openExternalUrl });
+
   registerIpcHandlers({
     activeRuns,
     getMainWindow: () => mainWindow,
     notifyConnectionConfigChanged,
     notifyModelLibraryChanged,
     notifyCustomProvidersChanged,
+    notifyLocaleChanged: refreshMenu,
     openExternalUrl,
   });
 
@@ -106,7 +110,7 @@ export function startMainProcess(): void {
     });
 
     createWindow();
-    buildMenu({ getMainWindow: () => mainWindow, openExternalUrl });
+    refreshMenu();
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();

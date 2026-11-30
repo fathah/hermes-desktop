@@ -2,6 +2,12 @@
 
 The chat composer keeps message entry and its supporting controls inside one accessible, visually unified surface.
 
+## Prompt direction
+
+The textarea uses native automatic direction and plain-text bidi handling so mixed Arabic, Hebrew, Persian and English prompts display in their reading order while preserving the submitted text.
+
+[[src/renderer/src/screens/Chat/ChatInput.test.tsx]] checks that the actual textarea declares automatic direction and submits a mixed-language, multiline prompt verbatim. The shared renderer's message-direction behavior is described in [[rtl-chat#Bidirectional message rendering]].
+
 ## Animated composer border
 
 The composer uses a theme-aware decorative beam without changing its keyboard, attachment, voice, or submission behavior.
@@ -41,3 +47,9 @@ Actual composer Send and Quick Ask keep the exact draft and prepared attachment 
 ### Accepted snapshots preserve newer drafts
 
 An accepted earlier submission removes only its staged files and leaves a newer draft or file intact. An imperative composer reset also excludes delayed acknowledgements.
+
+## Attachment compression dimensions
+
+Each downsampling step applies its cumulative scale to the original image once. The 64-pixel minimum checks the next actual dimensions, allowing useful smaller attachments instead of rejecting them early.
+
+[[src/renderer/src/screens/Chat/attachmentUtils.ts#compressImageToFit]] preserves the size target and alpha format policy. [[src/renderer/src/screens/Chat/imageCompression.test.ts]] verifies continued reduction to 104 pixels and refusal when a sub-64-pixel image would be required.

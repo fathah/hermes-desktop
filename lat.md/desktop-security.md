@@ -18,11 +18,25 @@ The active memory provider is escaped once before interpolation into translated 
 
 [[src/renderer/src/screens/Memory/MemoryProviders.test.tsx]] renders actual translations in every supported locale and verifies normal names, markup, and literal HTML entities inside the provider label.
 
+## Localized credential dialogs
+
+Translation labels are plain text. Password dialogs escape values before interpolation into HTML, and definition lookups fall back to the original label unless the locale dictionary owns the entry.
+
+### Sudo translation escaping
+
+[[src/main/sudoCreds.ts#buildSudoDialogHtml]] uses the shared askpass escaping for visible prompts, buttons and the password placeholder. A rendered HTML test checks that reserved characters appear literally.
+
+### Definition dictionary fallback
+
+[[src/shared/i18n/definitions.ts#localizeDefinition]] translates the explicit Belarusian entries and preserves missing labels, including names inherited from JavaScript's object prototype.
+
 ## Verified Windows bootstrap
 
 Windows downloads immutable bootstrap bytes and checks SHA-256 before converting UTF-8 for PowerShell 5.1 or executing the script. Verification failure cannot become install success.
 
 [[src/main/installer-windows-download.ts#verifiedWindowsInstallerScript]] downloads to a unique temporary file, checks the build-pinned digest, converts verified text to a BOM-bearing script, and passes the matching Agent commit. Its finally block removes the staged file on download, verification and installer failures. Explicit Agent updates remain an upstream-managed operation.
+
+[[src/main/installer.ts#runInstallWindows]] writes the generated wrapper with exactly one UTF-8 BOM, because PowerShell 5.1 would otherwise read a non-ASCII profile path in it with the ANSI code page.
 
 [[tests/installer-windows-download.test.ts]] verifies the wrapper's order, digest and argument boundary. [[tests/installer-windows-verification-result.test.ts]] invokes the real Windows install result handler with a refused download and existing binaries. Native Windows installation remains a platform integration check; fixture tests never run an actual Agent installer.
 

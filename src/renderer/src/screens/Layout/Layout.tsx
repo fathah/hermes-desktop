@@ -1,4 +1,5 @@
 import type { DownloadProgress } from "../../../../shared/update-progress";
+import type { ProfileEditorTarget } from "../../../../shared/profile-editor-target";
 import { useUpdateDownloadText } from "../../components/common/useUpdateDownloadText";
 import {
   lazy,
@@ -146,11 +147,23 @@ function Layout({
   const [activeProfile, setActiveProfile] = useState("default");
   const { target: profileTarget, isCurrent: isProfileCurrent } =
     useProfileEditorTarget("default", connectionId);
+  function blockUnconfirmedToolsAction(event: React.SyntheticEvent): void {
+    // A settings event invalidates the old target before React applies inert.
+    if (profileTarget && isProfileCurrent(profileTarget)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
   const profileChoiceRevision = useRef(0);
   const profileSettings = useRef({
     connectionId,
-    scopeToken: null as string | null,
+    target: null as ProfileEditorTarget | null,
   });
+  const retainedProfileTarget =
+    profileTarget ??
+    (profileSettings.current.connectionId === connectionId
+      ? profileSettings.current.target
+      : null);
   const restoredProfileScope = useRef<string | null>(null);
   const [runs, setRuns] = useState<ChatRun[]>(() => [
     mintRun(connectionId, "default"),
@@ -396,17 +409,17 @@ function Layout({
     if (previous.connectionId === connectionId) {
       // Notifications revoke request authority immediately, but display labels
       // and unrelated connections do not change this main-issued settings token.
-      if (!profileTarget || previous.scopeToken === profileTarget.scopeToken)
+      if (
+        !profileTarget ||
+        previous.target?.scopeToken === profileTarget.scopeToken
+      )
         return;
-      if (previous.scopeToken === null) {
-        previous.scopeToken = profileTarget.scopeToken;
+      if (previous.target === null) {
+        previous.target = profileTarget;
         return;
       }
     }
-    profileSettings.current = {
-      connectionId,
-      scopeToken: profileTarget?.scopeToken ?? null,
-    };
+    profileSettings.current = { connectionId, target: profileTarget };
     restoredProfileScope.current = null;
     profileChoiceRevision.current += 1;
     setActiveProfile("default");
@@ -964,7 +977,7 @@ function Layout({
             )}
             <div
               className="sidebar-footer-actions"
-              aria-label="Workspace tools"
+              aria-label={t("common.workspaceTools")}
             >
               {FOOTER_NAV_ITEMS.map(({ view: v, icon: Icon, labelKey }) => (
                 <button
@@ -1165,12 +1178,24 @@ function Layout({
           )}
 
           {visitedViews.has("tools") && (
-            <div style={paneStyle("tools")}>
+            <div
+              style={paneStyle("tools")}
+              inert={!profileTarget}
+              onClickCapture={blockUnconfirmedToolsAction}
+              onChangeCapture={blockUnconfirmedToolsAction}
+            >
               <Tools
+                key={JSON.stringify([
+                  connectionId,
+                  activeProfile,
+                  retainedProfileTarget?.scopeToken,
+                ])}
                 profile={activeProfile}
-                showPlatformToolsets={!remoteMode}
-                remoteMode={remoteMode}
-                visible={view === "tools"}
+                showPlatformToolsets={
+                  retainedProfileTarget !== null &&
+                  retainedProfileTarget.mode !== "remote"
+                }
+                visible={view === "tools" && retainedProfileTarget !== null}
                 onBrowseSkills={() => focusDiscover("skills")}
                 onBrowseMcps={() => focusDiscover("mcps")}
               />
@@ -1184,7 +1209,7 @@ function Layout({
                   connectionId,
                   activeProfile,
                   profileTarget?.scopeToken ??
-                    profileSettings.current.scopeToken,
+                    profileSettings.current.target?.scopeToken,
                 ])}
                 connectionId={connectionId}
                 profile={activeProfile}

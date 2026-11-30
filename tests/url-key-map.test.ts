@@ -45,6 +45,101 @@ describe("URL_KEY_MAP", () => {
       );
     },
   );
+  // @lat: [[provider-setup#MartLLM provider preset#Credential host boundary]]
+  it.each([
+    ["https://api.martllm.com/v1", true],
+    ["https://API.MARTLLM.COM:443/v1", true],
+    ["api.martllm.com/v1", true],
+    ["https://api.martllm.com.:443/v1", true],
+    ["https://openai.com:password@api.martllm.com/v1", true],
+    ["https://api.martllm.com/v1/api.openai.com", true],
+    ["https://api.martllm.com:443@evil.example/v1", false],
+    ["https://api.martllm.com.attacker.example/v1", false],
+    ["https://evil.example/api.martllm.com/v1", false],
+    ["https://martllm.com/v1", false],
+    ["ftp://api.martllm.com/v1", false],
+  ])("resolves MartLLM credentials only for its HTTP host %s", (url, known) => {
+    expect(expectedEnvKeyForUrl(url)).toBe(
+      known ? "MARTLLM_API_KEY" : CUSTOM_API_KEY_ENV,
+    );
+    expect(isKnownProviderUrl(url)).toBe(known);
+    expect(hostDerivedEnvKeyForUrl(url)).toBe(known ? "MARTLLM_API_KEY" : null);
+  });
+  // @lat: [[provider-setup#Standard Compute provider preset#Credential host boundary]]
+  it.each([
+    ["https://api.stdcmpt.com/v1", true],
+    ["https://API.STDCMPT.COM:443/v1", true],
+    ["api.stdcmpt.com/v1", true],
+    ["https://api.stdcmpt.com.:443/v1", true],
+    ["https://openai.com:password@api.stdcmpt.com/v1", true],
+    ["https://api.stdcmpt.com/v1/api.openai.com", true],
+    ["https://api.stdcmpt.com:443@evil.example/v1", false],
+    ["https://api.stdcmpt.com.attacker.example/v1", false],
+    ["https://evil.example/api.stdcmpt.com/v1", false],
+    ["https://www.stdcmpt.com/v1", false],
+    ["ftp://api.stdcmpt.com/v1", false],
+  ])(
+    "resolves Standard Compute credentials only for its HTTP host %s",
+    (url, known) => {
+      expect(expectedEnvKeyForUrl(url)).toBe(
+        known ? "STDCMPT_API_KEY" : CUSTOM_API_KEY_ENV,
+      );
+      expect(isKnownProviderUrl(url)).toBe(known);
+      expect(hostDerivedEnvKeyForUrl(url)).toBe(
+        known ? "STDCMPT_API_KEY" : null,
+      );
+    },
+  );
+  // @lat: [[provider-setup#Runcrate provider preset#Credential host boundary]]
+  it.each([
+    ["https://api.runcrate.ai/v1", true],
+    ["https://API.RUNCRATE.AI:443/v1", true],
+    ["api.runcrate.ai/v1", true],
+    ["https://api.runcrate.ai.:443/v1", true],
+    ["https://openai.com:password@api.runcrate.ai/v1", true],
+    ["https://api.runcrate.ai/v1/api.openai.com", true],
+    ["https://api.runcrate.ai:443@evil.example/v1", false],
+    ["https://api.runcrate.ai.attacker.example/v1", false],
+    ["https://evil.example/api.runcrate.ai/v1", false],
+    ["https://www.runcrate.ai/v1", false],
+    ["ftp://api.runcrate.ai/v1", false],
+  ])(
+    "resolves Runcrate credentials only for its HTTP host %s",
+    (url, known) => {
+      expect(expectedEnvKeyForUrl(url)).toBe(
+        known ? "RUNCRATE_API_KEY" : CUSTOM_API_KEY_ENV,
+      );
+      expect(isKnownProviderUrl(url)).toBe(known);
+      expect(hostDerivedEnvKeyForUrl(url)).toBe(
+        known ? "RUNCRATE_API_KEY" : null,
+      );
+    },
+  );
+  // @lat: [[provider-setup#AI Stupid Level provider preset#Credential host boundary]]
+  it.each([
+    ["https://aistupidlevel.info/v1", true],
+    ["https://AISTUPIDLEVEL.INFO:443/v1", true],
+    ["aistupidlevel.info/v1", true],
+    ["https://aistupidlevel.info.:443/v1", true],
+    ["https://openai.com:password@aistupidlevel.info/v1", true],
+    ["https://aistupidlevel.info/v1/api.openai.com", true],
+    ["https://aistupidlevel.info:443@evil.example/v1", false],
+    ["https://aistupidlevel.info.attacker.example/v1", false],
+    ["https://evil.example/aistupidlevel.info/v1", false],
+    ["https://www.aistupidlevel.info/v1", false],
+    ["ftp://aistupidlevel.info/v1", false],
+  ])(
+    "resolves AI Stupid Level credentials only for its HTTP host %s",
+    (url, known) => {
+      expect(expectedEnvKeyForUrl(url)).toBe(
+        known ? "AISTUPIDLEVEL_API_KEY" : CUSTOM_API_KEY_ENV,
+      );
+      expect(isKnownProviderUrl(url)).toBe(known);
+      expect(hostDerivedEnvKeyForUrl(url)).toBe(
+        known ? "AISTUPIDLEVEL_API_KEY" : null,
+      );
+    },
+  );
   // @lat: [[provider-setup#Cheaper Inference provider preset#Credential host boundary]]
   it.each([
     ["https://user:pass@api.cheaperinference.com:443/v1", true],
@@ -68,6 +163,31 @@ describe("URL_KEY_MAP", () => {
       expect(hostDerivedEnvKeyForUrl(url)).toBe(
         known ? "CHEAPERINFERENCE_API_KEY" : null,
       );
+    },
+  );
+
+  // @lat: [[provider-setup#Opper provider preset#Credential host boundary]]
+  it.each([
+    ["https://user:pass@api.opper.ai:443/v3/compat", true],
+    ["https://API.OPPER.AI:443/v3/compat", true],
+    ["api.opper.ai/v3/compat", true],
+    ["https://api.opper.ai.:443/v3/compat", true],
+    ["https://openai.com:password@api.opper.ai/v3/compat", true],
+    ["https://api.opper.ai/v3/compat/api.openai.com", true],
+    ["https://api.opper.ai/api.deepseek.com/v3/compat", true],
+    ["https://api.opper.ai:443@evil.example/v3/compat", false],
+    ["https://user:pass@api.opper.ai.attacker.example/v3/compat", false],
+    ["https://evil.example/api.opper.ai/v3/compat", false],
+    ["https://copper.ai/v3/compat", false],
+    ["ftp://api.opper.ai/v3/compat", false],
+  ])(
+    "resolves Opper credentials only for the parsed HTTP host %s",
+    (url, known) => {
+      expect(expectedEnvKeyForUrl(url)).toBe(
+        known ? "OPPER_API_KEY" : CUSTOM_API_KEY_ENV,
+      );
+      expect(isKnownProviderUrl(url)).toBe(known);
+      expect(hostDerivedEnvKeyForUrl(url)).toBe(known ? "OPPER_API_KEY" : null);
     },
   );
 
@@ -114,8 +234,13 @@ describe("URL_KEY_MAP", () => {
       "https://api.novita.ai/openai/v1": "NOVITA_API_KEY",
       "https://router.requesty.ai/v1": "REQUESTY_API_KEY",
       "https://global.api-route.com/v1": "API_ROUTE_API_KEY",
+      "https://api.martllm.com/v1": "MARTLLM_API_KEY",
+      "https://api.stdcmpt.com/v1": "STDCMPT_API_KEY",
+      "https://api.runcrate.ai/v1": "RUNCRATE_API_KEY",
       "https://router.eu.requesty.ai/v1": "REQUESTY_API_KEY",
       "https://api.cheaperinference.com/v1": "CHEAPERINFERENCE_API_KEY",
+      "https://api.opper.ai/v3/compat": "OPPER_API_KEY",
+      "https://aistupidlevel.info/v1": "AISTUPIDLEVEL_API_KEY",
     };
     for (const [url, envKey] of Object.entries(expected)) {
       expect(expectedEnvKeyForUrl(url)).toBe(envKey);

@@ -32,6 +32,11 @@ import {
 // circular import via `model-discovery → config → ...`).
 import { PROVIDER_BASE_URLS } from "./provider-registry";
 import { normalizeModelEndpointUrl } from "../shared/model-endpoint";
+import {
+  currentMiniMaxChoices,
+  MINIMAX_OAUTH_MODELS,
+  MINIMAX_TEXT_MODELS,
+} from "./minimax-models";
 
 /** Providers whose `/models` we never call — either they don't expose it,
  *  use a different protocol, or rely on OAuth credentials we can't
@@ -88,7 +93,7 @@ const OAUTH_PROVIDER_CURATED: Record<string, string[]> = {
     "gemini-3-pro-preview",
     "gemini-3-flash-preview",
   ],
-  "minimax-oauth": ["MiniMax-M3", "MiniMax-M2.7", "MiniMax-M2.7-highspeed"],
+  "minimax-oauth": MINIMAX_OAUTH_MODELS,
   "qwen-oauth": [],
 };
 
@@ -137,7 +142,12 @@ function runProviderModelIdsPython(provider: string): Promise<string[] | null> {
  *  curated fallback when that's unavailable. */
 async function discoverOAuthModels(provider: string): Promise<string[]> {
   const live = await runProviderModelIdsPython(provider);
-  if (live && live.length > 0) return uniqueSorted(live);
+  if (live && live.length > 0) {
+    const models = uniqueSorted(live);
+    return provider === "minimax-oauth"
+      ? currentMiniMaxChoices(models)
+      : models;
+  }
   return OAUTH_PROVIDER_CURATED[provider] ?? [];
 }
 
@@ -555,6 +565,16 @@ export async function discoverProviderModels(
     return { models, status: "ok", cached: false, freeModels };
   }
 
+  // @lat: [[provider-setup#Provider setup#MiniMax text model choices]]
+  // Curated suggestions do not verify credentials or account entitlement.
+  if (lowerProvider === "minimax" || lowerProvider === "minimax-cn") {
+    return {
+      models: [...MINIMAX_TEXT_MODELS],
+      status: "unsupported",
+      cached: false,
+    };
+  }
+
   if (!lowerProvider || NON_DISCOVERABLE_PROVIDERS.has(lowerProvider)) {
     // For "custom", caller must pass baseUrl explicitly — fall through
     // and the canonicalBaseUrl() check below will redirect to that path.
@@ -665,12 +685,12 @@ export async function getModelContextWindow(
 
   const readCtx = (): number | null => _ctxCache.get(key)?.[modelId] ?? null;
 
-  const cached = readCtx();
-  if (cached) return cached;
-  // A present (even empty) ctx map means we've already fetched this
-  // catalogue, so a missing entry is authoritative — don't re-fetch. This
-  // also avoids hammering the endpoint for providers that omit the field.
-  if (_ctxCache.has(key)) return null;
+  // Context metadata and negative lookups belong to the same catalogue
+  // generation as the model IDs. Neither can outlive its five-minute TTL.
+  if (fromCache(lowerProvider, baseUrl) !== null && _ctxCache.has(key)) {
+    return readCtx();
+  }
+  _ctxCache.delete(key);
 
   // Not fetched yet (e.g. the model picker primed `_cache` but never the ctx
   // map). Fetch directly here rather than via `discoverProviderModels`, whose

@@ -218,6 +218,18 @@ In remote (HTTP) mode the Skills surface must read and mutate the REMOTE machine
 
 Two deliberate asymmetries: bundled skills stay local in remote mode (that list is the shipped catalog, not per-machine state), and the hub install/uninstall endpoints SPAWN the CLI on the remote and return `{ok, pid}` immediately — success means "started", not "completed", unlike the local/SSH paths which await and classify the CLI output.
 
+#### Embedded Skills connection edits
+
+Tools scopes installed Skills to the selected connection, profile and main-issued settings token. It blocks interaction while the target is being revalidated, then clears the previous skill list and detail when the scope changes.
+
+[[src/renderer/src/screens/Layout/Layout.tsx#Layout]] holds the confirmed pane while the settings read is pending. The Layout regression verifies that neither a queued click nor a click during revalidation can uninstall the old skill. The old detail and its pending reply cannot appear after the same-ID edit is confirmed.
+
+#### MCP drafts survive connection renames
+
+A connection label change preserves the confirmed settings token and mode. The same Tools pane retains its open MCP editor and unsaved URL while the target is revalidated.
+
+The Layout regression defers the target and mode reads after a rename, then verifies that the same editor resumes with its unsaved value and existing server list.
+
 ## Profiles page
 
 The Profiles page lists every workspace as table-style rows and creates new ones from a modal that can clone a chosen source profile.

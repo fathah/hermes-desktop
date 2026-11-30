@@ -505,6 +505,7 @@ export interface IpcContext {
   notifyConnectionConfigChanged: () => void;
   notifyModelLibraryChanged: () => void;
   notifyCustomProvidersChanged: () => void;
+  notifyLocaleChanged: () => void;
   openExternalUrl: (rawUrl: unknown) => void;
 }
 
@@ -816,6 +817,7 @@ export function registerIpcHandlers(context: IpcContext): void {
     notifyConnectionConfigChanged,
     notifyModelLibraryChanged,
     notifyCustomProvidersChanged,
+    notifyLocaleChanged,
     openExternalUrl,
   } = context;
   const mainWindow = getMainWindow();
@@ -1171,7 +1173,7 @@ export function registerIpcHandlers(context: IpcContext): void {
   // Configuration (profile-aware)
   ipcMain.handle("get-locale", () => getAppLocale());
   ipcMain.handle("set-locale", (_event, locale: AppLocale) =>
-    setAppLocale(locale),
+    setAppLocale(locale, notifyLocaleChanged),
   );
 
   ipcMain.handle(

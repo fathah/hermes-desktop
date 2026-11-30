@@ -139,6 +139,10 @@ In [[src/renderer/src/screens/Chat/ChatInput.tsx]] every path that changes the v
 
 The textarea opts out of the app-wide inset focus shadow and brightness filter because `.chat-input-wrapper:focus-within` already provides the composer's visible focus treatment. This avoids a redundant rectangular outline while preserving keyboard focus visibility.
 
+### Composer growth cap
+
+The textarea grows to 200 pixels before scrolling. The layout effect and CSS share this limit. The composer test verifies growth above the previous cap, the maximum height, and shrinking when the draft gets shorter.
+
 ## Slash command palette uses fixed-row virtualization
 
 Large Agent command catalogs must not make opening, filtering, scrolling, or keyboard navigation proportional to the number of mounted command elements.
@@ -149,7 +153,11 @@ The fixed heights are an invariant shared with the `.slash-menu-item` and `.slas
 
 Arrow-key selection does not query or measure command DOM nodes. [[src/renderer/src/screens/Chat/ChatInput.tsx]] computes the selected row's offset and adjusts the list scroll position only when that row leaves the viewport, including wraparound from the first command to the last.
 
-The searchable name and description are normalized once when the command catalog changes rather than once per command on every keystroke. The virtual canvas uses layout and paint containment, and the modal overlay avoids backdrop blur so opening the palette does not trigger a full-window blur pass.
+Search text is normalized when the command catalog or locale changes. The virtual canvas uses layout and paint containment, and the modal overlay avoids backdrop blur so opening the palette does not trigger a full-window blur pass.
+
+### Localized command search
+
+Slash search matches the displayed description, English description and command name. Changing the locale updates matches for the active query while preserving native command names and their ranking.
 
 ## Table-heavy transcript heap profile
 

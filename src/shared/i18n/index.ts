@@ -36,6 +36,30 @@ import installEn from "./locales/en/install";
 import constantsEn from "./locales/en/constants";
 import kanbanEn from "./locales/en/kanban";
 import diagnoseEn from "./locales/en/diagnose";
+import botGroupsBe from "./locales/be/botGroups";
+import commonBe from "./locales/be/common";
+import navigationBe from "./locales/be/navigation";
+import discoverBe from "./locales/be/discover";
+import welcomeBe from "./locales/be/welcome";
+import setupBe from "./locales/be/setup";
+import chatBe from "./locales/be/chat";
+import settingsBe from "./locales/be/settings";
+import toolsBe from "./locales/be/tools";
+import sessionsBe from "./locales/be/sessions";
+import modelsBe from "./locales/be/models";
+import providersBe from "./locales/be/providers";
+import officeBe from "./locales/be/office";
+import errorsBe from "./locales/be/errors";
+import schedulesBe from "./locales/be/schedules";
+import skillsBe from "./locales/be/skills";
+import gatewayBe from "./locales/be/gateway";
+import agentsBe from "./locales/be/agents";
+import soulBe from "./locales/be/soul";
+import memoryBe from "./locales/be/memory";
+import installBe from "./locales/be/install";
+import constantsBe from "./locales/be/constants";
+import kanbanBe from "./locales/be/kanban";
+import diagnoseBe from "./locales/be/diagnose";
 import commonHe from "./locales/he/common";
 import navigationHe from "./locales/he/navigation";
 import discoverHe from "./locales/he/discover";
@@ -143,6 +167,7 @@ import memoryZh from "./locales/zh-CN/memory";
 import installZh from "./locales/zh-CN/install";
 import constantsZh from "./locales/zh-CN/constants";
 import kanbanZh from "./locales/zh-CN/kanban";
+import discoverZh from "./locales/zh-CN/discover";
 import commonZhTw from "./locales/zh-TW/common";
 import navigationZhTw from "./locales/zh-TW/navigation";
 import welcomeZhTw from "./locales/zh-TW/welcome";
@@ -164,6 +189,7 @@ import memoryZhTw from "./locales/zh-TW/memory";
 import installZhTw from "./locales/zh-TW/install";
 import constantsZhTw from "./locales/zh-TW/constants";
 import kanbanZhTw from "./locales/zh-TW/kanban";
+import discoverZhTw from "./locales/zh-TW/discover";
 import commonJa from "./locales/ja/common";
 import navigationJa from "./locales/ja/navigation";
 import welcomeJa from "./locales/ja/welcome";
@@ -184,6 +210,30 @@ import soulJa from "./locales/ja/soul";
 import memoryJa from "./locales/ja/memory";
 import installJa from "./locales/ja/install";
 import constantsJa from "./locales/ja/constants";
+import botGroupsKo from "./locales/ko/botGroups";
+import commonKo from "./locales/ko/common";
+import navigationKo from "./locales/ko/navigation";
+import discoverKo from "./locales/ko/discover";
+import welcomeKo from "./locales/ko/welcome";
+import setupKo from "./locales/ko/setup";
+import chatKo from "./locales/ko/chat";
+import settingsKo from "./locales/ko/settings";
+import toolsKo from "./locales/ko/tools";
+import sessionsKo from "./locales/ko/sessions";
+import modelsKo from "./locales/ko/models";
+import providersKo from "./locales/ko/providers";
+import officeKo from "./locales/ko/office";
+import errorsKo from "./locales/ko/errors";
+import schedulesKo from "./locales/ko/schedules";
+import skillsKo from "./locales/ko/skills";
+import gatewayKo from "./locales/ko/gateway";
+import agentsKo from "./locales/ko/agents";
+import soulKo from "./locales/ko/soul";
+import memoryKo from "./locales/ko/memory";
+import installKo from "./locales/ko/install";
+import constantsKo from "./locales/ko/constants";
+import kanbanKo from "./locales/ko/kanban";
+import diagnoseKo from "./locales/ko/diagnose";
 import commonPt from "./locales/pt-BR/common";
 import navigationPt from "./locales/pt-BR/navigation";
 import welcomePt from "./locales/pt-BR/welcome";
@@ -306,6 +356,34 @@ export const resources = {
       constants: constantsEn,
       kanban: kanbanEn,
       diagnose: diagnoseEn,
+    },
+  },
+  be: {
+    translation: {
+      botGroups: botGroupsBe,
+      common: commonBe,
+      navigation: navigationBe,
+      discover: discoverBe,
+      welcome: welcomeBe,
+      setup: setupBe,
+      chat: chatBe,
+      settings: settingsBe,
+      tools: toolsBe,
+      sessions: sessionsBe,
+      models: modelsBe,
+      providers: providersBe,
+      office: officeBe,
+      errors: errorsBe,
+      schedules: schedulesBe,
+      skills: skillsBe,
+      gateway: gatewayBe,
+      agents: agentsBe,
+      soul: soulBe,
+      memory: memoryBe,
+      install: installBe,
+      constants: constantsBe,
+      kanban: kanbanBe,
+      diagnose: diagnoseBe,
     },
   },
   he: {
@@ -434,6 +512,7 @@ export const resources = {
       install: installZh,
       constants: constantsZh,
       kanban: kanbanZh,
+      discover: discoverZh,
     },
   },
   "zh-TW": {
@@ -459,6 +538,7 @@ export const resources = {
       install: installZhTw,
       constants: constantsZhTw,
       kanban: kanbanZhTw,
+      discover: discoverZhTw,
     },
   },
   "pt-BR": {
@@ -533,6 +613,34 @@ export const resources = {
       memory: memoryJa,
       install: installJa,
       constants: constantsJa,
+    },
+  },
+  ko: {
+    translation: {
+      botGroups: botGroupsKo,
+      common: commonKo,
+      navigation: navigationKo,
+      discover: discoverKo,
+      welcome: welcomeKo,
+      setup: setupKo,
+      chat: chatKo,
+      settings: settingsKo,
+      tools: toolsKo,
+      sessions: sessionsKo,
+      models: modelsKo,
+      providers: providersKo,
+      office: officeKo,
+      errors: errorsKo,
+      schedules: schedulesKo,
+      skills: skillsKo,
+      gateway: gatewayKo,
+      agents: agentsKo,
+      soul: soulKo,
+      memory: memoryKo,
+      install: installKo,
+      constants: constantsKo,
+      kanban: kanbanKo,
+      diagnose: diagnoseKo,
     },
   },
   tr: {
@@ -629,16 +737,18 @@ export function setLocale(nextLocale: AppLocale): AppLocale {
 
 export function t(
   key: string,
-  lang: AppLocale = locale,
+  langOrOptions: AppLocale | Record<string, unknown> = locale,
   options?: Record<string, unknown>,
 ): string {
+  const lang = typeof langOrOptions === "string" ? langOrOptions : locale;
+  const opts = typeof langOrOptions === "string" ? options : langOrOptions;
   const translated = readKey(resources[lang]?.translation, key);
   const fallback = readKey(resources[FALLBACK_LOCALE].translation, key);
   const base = translated ?? fallback ?? key;
 
-  if (!options) return base;
+  if (!opts) return base;
 
-  return Object.entries(options).reduce((message, [name, value]) => {
+  return Object.entries(opts).reduce((message, [name, value]) => {
     return message.replaceAll(`{{${name}}}`, String(value));
   }, base);
 }
