@@ -363,7 +363,7 @@ An isolated fixture selects the preset and enters a model ID and fake key. Actua
 
 Runcrate is an optional OpenAI-compatible preset for a GPU cloud that serves open models, with a dedicated API-key field and authenticated model discovery.
 
-Select **Local / OpenAI-Compatible** during setup, then **Runcrate** under remote APIs. Get a key from https://www.runcrate.ai/dashboard/api-keys?utm_source=hermes-desktop&utm_medium=directory&utm_campaign=gpu_pricing, paste it, fetch models and select a chat model such as `deepseek-ai/DeepSeek-V4.1-Flash`. The preset uses https://api.runcrate.ai/v1 and stores models as `custom` with that base URL. Model IDs are preserved. Open models are free with your GitHub account; see https://www.runcrate.ai/inference/free?utm_source=hermes-desktop&utm_medium=directory&utm_campaign=gpu_pricing.
+Select **Local / OpenAI-Compatible** during setup, then **Runcrate** under remote APIs. Get a key from https://www.runcrate.ai/dashboard/api-keys, paste it and enter a chat model ID such as `deepseek-ai/DeepSeek-V4.1-Flash`. To fetch the catalog, finish setup and open the model picker under Providers. The preset uses https://api.runcrate.ai/v1 and stores models as `custom` with that base URL. Model IDs are preserved. Runcrate lists eligible models and usage limits at https://www.runcrate.ai/inference/free.
 
 The key is stored as `RUNCRATE_API_KEY`, matching Hermes Agent's hostname-derived variable (the host label `runcrate` upper-cased). The existing CLI path forwards the selected endpoint's resolved key to this variable and the legacy `OPENAI_API_KEY` slot; no native agent provider id is required.
 
