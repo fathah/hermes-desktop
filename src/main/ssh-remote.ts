@@ -1,3 +1,4 @@
+import { memoryProviderDiscoveryScript } from "./memory-provider-discovery";
 /**
  * SSH-proxied implementations of all hermes operations.
  * Used when connection mode is "ssh" — every feature that normally reads/writes
@@ -5,10 +6,17 @@
  */
 
 import { spawn } from "child_process";
+import { SSH_SESSION_DELETE_SCRIPT } from "./ssh-session-delete";
+import { SSH_SESSION_LIST_SCRIPT } from "./session-conversation";
+import { buildSshRemoteCommand } from "./ssh-command";
 import { homedir } from "os";
 import { join } from "path";
 import { existsSync } from "fs";
-import { randomBytes } from "crypto";
+import {
+  REMOTE_ENV_UPDATE_SCRIPT,
+  type RemoteEnvUpdate,
+  type RemoteEnvUpdateResult,
+} from "./ssh-env-update";
 import type { SshConfig } from "./ssh-tunnel";
 import type { KanbanTask } from "./kanban";
 import { buildSshControlOptions } from "./ssh-options";
@@ -18,10 +26,16 @@ import {
   type SkillSearchResult,
 } from "./skills";
 import type { MemoryInfo } from "./memory";
-import type { HistoryItem, SessionSummary, SearchResult } from "./sessions";
+import type {
+  HistoryItem,
+  SessionSummary,
+  SearchResult,
+  DeleteSessionsResult,
+} from "./sessions";
 import type { CachedSession } from "./session-cache";
 import type { Attachment } from "../shared/attachments";
 import { isImageMime, MAX_IMAGE_BYTES } from "../shared/attachments";
+import { normalizeModelEndpointUrl } from "../shared/model-endpoint";
 import type { ToolsetInfo } from "./tools";
 import {
   extractLeadingVisionImageFallback,
@@ -67,10 +81,14 @@ export function sshExec(
       return reject(new Error(`SSH private key file not found at: ${keyPath}`));
     }
 
-    const child = spawn("ssh", [...buildExecArgs(config), command], {
-      stdio: ["pipe", "pipe", "pipe"],
-      ...HIDDEN_SUBPROCESS_OPTIONS,
-    });
+    const child = spawn(
+      "ssh",
+      [...buildExecArgs(config), buildSshRemoteCommand(command)],
+      {
+        stdio: ["pipe", "pipe", "pipe"],
+        ...HIDDEN_SUBPROCESS_OPTIONS,
+      },
+    );
     let stdout = "";
     let stderr = "";
     const timeout = setTimeout(() => {
@@ -144,7 +162,7 @@ function sanitizeSshError(stderr: string): string {
   return cleaned;
 }
 
-function shellQuote(value: string): string {
+export function shellQuote(value: string): string {
   return `'${value.replace(/'/g, "'\"'\"'")}'`;
 }
 
@@ -974,34 +992,93 @@ export async function sshReadEnv(
   return result;
 }
 
-// Pure line-rewrite for sshSetEnvValue, exported for tests. Rewrites the
-// FIRST matching line (commented-out counts — it becomes live) and DROPS any
-// later duplicates. Both sshReadEnv and the remote gateway's dotenv are
-// last-wins, and pre-dedup desktops left .env files with several
-// API_SERVER_KEY / HERMES_DASHBOARD_SESSION_TOKEN lines — replacing only the
-// first while a stale later line survives means the gateway keeps using the
-// OLD value while this desktop caches the new one (a permanent 401). One
-// canonical line, matching the grep-v writers for the dashboard token/port.
-export function upsertEnvLine(
-  content: string,
-  key: string,
-  value: string,
-): string {
-  if (!content.trim()) return `${key}=${value}\n`;
-  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const matcher = new RegExp(`^#?\\s*${escaped}\\s*=`);
-  let found = false;
-  const lines: string[] = [];
-  for (const line of content.split("\n")) {
-    if (!line.trim().match(matcher)) {
-      lines.push(line);
-      continue;
-    }
-    if (!found) lines.push(`${key}=${value}`);
-    found = true;
+/**
+ * Boolean-only OAuth credential probe for SSH hosts that cannot serve the
+ * dashboard API. The Python process reads remote auth.json stores and emits no
+ * credential material. Named profiles inherit the default store just like the
+ * local hasOAuthCredentials helper.
+ */
+export async function sshGetOAuthProviderStatuses(
+  config: SshConfig,
+  providers: readonly string[],
+  profile?: string,
+): Promise<Record<string, boolean>> {
+  const requested = (profile || "default").trim() || "default";
+  if (
+    requested !== "default" &&
+    !/^[a-z0-9_][a-z0-9_-]{0,63}$/.test(requested)
+  ) {
+    throw new Error("Invalid SSH profile name.");
   }
-  if (!found) lines.push(`${key}=${value}`);
-  return lines.join("\n");
+
+  const script = String.raw`
+import json
+import pathlib
+import sys
+
+payload = json.loads(sys.stdin.read() or "{}")
+providers = [item for item in payload.get("providers", []) if isinstance(item, str)]
+profile = str(payload.get("profile") or "default")
+root = pathlib.Path.home() / ".hermes"
+paths = [root / "auth.json"]
+if profile != "default":
+    paths.insert(0, root / "profiles" / profile / "auth.json")
+
+stores = []
+for path in paths:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+        stores.append(value if isinstance(value, dict) else {})
+    except Exception:
+        stores.append({})
+
+def usable(entry):
+    if not isinstance(entry, dict):
+        return False
+    return any(str(entry.get(key) or "").strip() for key in (
+        "access_token", "refresh_token", "api_key"
+    ))
+
+result = {}
+for provider in providers:
+    found = False
+    for store in stores:
+        direct = store.get("providers", {})
+        if isinstance(direct, dict) and usable(direct.get(provider)):
+            found = True
+            break
+        pool = store.get("credential_pool", {})
+        entries = pool.get(provider, []) if isinstance(pool, dict) else []
+        if isinstance(entries, list) and any(usable(entry) for entry in entries):
+            found = True
+            break
+    result[provider] = found
+
+print(json.dumps(result))
+`;
+
+  const out = await sshPython(
+    config,
+    script,
+    JSON.stringify({ providers, profile: requested }),
+  );
+  const parsed = JSON.parse(out.trim() || "{}") as Record<string, unknown>;
+  return Object.fromEntries(
+    providers.map((provider) => [provider, parsed[provider] === true]),
+  );
+}
+
+async function sshUpdateEnv(
+  config: SshConfig,
+  update: RemoteEnvUpdate,
+  profile?: string,
+): Promise<RemoteEnvUpdateResult> {
+  const output = await sshPython(
+    config,
+    REMOTE_ENV_UPDATE_SCRIPT,
+    JSON.stringify({ path: remoteEnvPath(profile), ...update }),
+  );
+  return JSON.parse(output) as RemoteEnvUpdateResult;
 }
 
 export async function sshSetEnvValue(
@@ -1010,9 +1087,7 @@ export async function sshSetEnvValue(
   value: string,
   profile?: string,
 ): Promise<void> {
-  const envPath = remoteEnvPath(profile);
-  const content = await sshReadFile(config, envPath);
-  await sshWriteFile(config, envPath, upsertEnvLine(content, key, value));
+  await sshUpdateEnv(config, { operation: "set", key, value }, profile);
 }
 
 // ─── Dotted-path YAML helpers (mirror of the local-mode fix) ───────────────
@@ -1249,17 +1324,36 @@ export function sshGetHermesHome(_config: SshConfig, profile?: string): string {
 export async function sshGetModelConfig(
   config: SshConfig,
   profile?: string,
-): Promise<{ provider: string; model: string; baseUrl: string }> {
+): Promise<{
+  provider: string;
+  model: string;
+  baseUrl: string;
+  contextLength?: number;
+}> {
   // Use dotted paths so the lookup is scoped to the `model:` block. The
   // previous flat keys `provider` / `default` / `base_url` would each
   // match the first occurrence at any indent — typically picking up
   // `personalities.default` or `auxiliary.vision.provider` and reporting
   // them as the model fields (#240).
+  // Read once: each sshReadFile is a real SSH process, so fetching four
+  // sibling fields independently adds avoidable latency to every model read.
+  const content = await sshReadFile(config, remoteConfigPath(profile));
+  const read = (key: string): string =>
+    (content && locateInYaml(content, key)?.value) || "";
+  const rawContextLength = read("model.context_length").trim();
+  const parsedContextLength = rawContextLength
+    ? Number(rawContextLength)
+    : Number.NaN;
+  const contextLength =
+    Number.isFinite(parsedContextLength) && parsedContextLength > 0
+      ? Math.floor(parsedContextLength)
+      : undefined;
+
   return {
-    provider:
-      (await sshGetConfigValue(config, "model.provider", profile)) || "auto",
-    model: (await sshGetConfigValue(config, "model.default", profile)) || "",
-    baseUrl: (await sshGetConfigValue(config, "model.base_url", profile)) || "",
+    provider: read("model.provider") || "auto",
+    model: read("model.default"),
+    baseUrl: read("model.base_url"),
+    ...(contextLength !== undefined ? { contextLength } : {}),
   };
 }
 
@@ -1295,43 +1389,46 @@ export async function sshSetModelConfig(
 
 // ── Sessions ─────────────────────────────────────────────────────────────────
 
+export async function sshDeleteSessions(
+  config: SshConfig,
+  sessionIds: string[],
+  profile?: string,
+): Promise<DeleteSessionsResult> {
+  const output = await sshPython(
+    config,
+    SSH_SESSION_DELETE_SCRIPT,
+    pythonJsonInput({ sessionIds, profile }),
+  );
+  const result = JSON.parse(output.trim()) as DeleteSessionsResult;
+  if (
+    !Number.isInteger(result.requested) ||
+    !Number.isInteger(result.deleted) ||
+    result.deleted < 0 ||
+    result.deleted > result.requested
+  ) {
+    throw new Error("Invalid SSH session deletion response");
+  }
+  return result;
+}
+
+export async function sshDeleteSession(
+  config: SshConfig,
+  sessionId: string,
+  profile?: string,
+): Promise<void> {
+  await sshDeleteSessions(config, [sessionId], profile);
+}
+
 export async function sshListSessions(
   config: SshConfig,
   limit = 30,
   offset = 0,
   profile?: string,
 ): Promise<SessionSummary[]> {
-  const script = `
-import sqlite3, json, os, sys
-payload = json.load(sys.stdin)
-profile = payload.get("profile")
-limit = max(1, min(200, int(payload.get("limit") or 30)))
-offset = max(0, int(payload.get("offset") or 0))
-db = os.path.expanduser(f"~/.hermes/profiles/{profile}/state.db" if profile and profile != "default" else "~/.hermes/state.db")
-if not os.path.exists(db):
-    print("[]"); sys.exit(0)
-conn = sqlite3.connect(db)
-conn.row_factory = sqlite3.Row
-rows = conn.execute(
-    "SELECT id, source, started_at, ended_at, message_count, model, title "
-    "FROM sessions ORDER BY started_at DESC LIMIT ? OFFSET ?",
-    (limit, offset)
-).fetchall()
-result = []
-for r in rows:
-    result.append({
-        "id": r["id"], "source": r["source"] or "cli",
-        "startedAt": r["started_at"], "endedAt": r["ended_at"],
-        "messageCount": r["message_count"] or 0, "model": r["model"] or "",
-        "title": r["title"], "preview": ""
-    })
-print(json.dumps(result))
-conn.close()
-`;
   try {
     const out = await sshPython(
       config,
-      script,
+      SSH_SESSION_LIST_SCRIPT,
       pythonJsonInput({ profile, limit, offset }),
     );
     return JSON.parse(out.trim() || "[]");
@@ -1702,7 +1799,7 @@ export function parseHermesProfileListOutput(output: string): SshProfileInfo[] {
 // Per-user launcher hooks a managed deployment can drop in to wrap the real
 // Hermes CLI (custom HERMES_HOME, service user, unusual filesystem layout).
 // Kept in sync with the launcher probe order in buildRemoteHermesCmd.
-const REMOTE_HERMES_LAUNCHER_CANDIDATES = [
+export const REMOTE_HERMES_LAUNCHER_CANDIDATES = [
   "$HOME/.config/hermes-desktop/remote-hermes",
   "$HOME/.hermes/desktop-remote-hermes",
 ];
@@ -2062,8 +2159,21 @@ export function buildGatewayStopCommand(profile?: string): string {
  * gateway this is the unit's `is-active` state (`active` when up); otherwise
  * it is a liveness check on the recorded pid. Prints `active` or `running`
  * when up, anything else when not.
+ *
+ * `healthPort` (issue #432): Docker-backed installs record the pid in the
+ * CONTAINER's pid namespace, so a host-side `kill -0` reports a healthy
+ * gateway as stopped — and the desktop then nohups a second `gateway run`
+ * into the container. When the recorded pid is not visible on the host, fall
+ * back to probing the gateway's loopback health endpoint, which is
+ * namespace-agnostic.
  */
-export function buildGatewayStatusCommand(profile?: string): string {
+export function buildGatewayStatusCommand(
+  profile?: string,
+  healthPort?: number,
+): string {
+  const healthProbe = Number.isInteger(healthPort)
+    ? `python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${healthPort}/health', timeout=3)" >/dev/null 2>&1 && echo "running" || echo "stopped"`
+    : `echo "stopped"`;
   if (profile && profile !== "default") {
     const pidPath = remoteGatewayPidPath(profile);
     return (
@@ -2079,8 +2189,8 @@ export function buildGatewayStatusCommand(profile?: string): string {
     `else ` +
     `if [ -f $HOME/.hermes/gateway.pid ]; then ` +
     `pid=$(python3 -c "import json,sys; d=json.load(open('$HOME/.hermes/gateway.pid')); print(d.get('pid',d) if isinstance(d,dict) else d)" 2>/dev/null || cat $HOME/.hermes/gateway.pid); ` +
-    `kill -0 $pid 2>/dev/null && echo "running" || echo "stopped"; ` +
-    `else echo "stopped"; fi; ` +
+    `kill -0 $pid 2>/dev/null && echo "running" || { ${healthProbe}; }; ` +
+    `else ${healthProbe}; fi; ` +
     `fi`
   );
 }
@@ -2090,7 +2200,15 @@ export async function sshGatewayStatus(
   profile?: string,
 ): Promise<boolean> {
   try {
-    const out = await sshExec(config, buildGatewayStatusCommand(profile));
+    // The health fallback targets the connection's configured gateway API
+    // port. Named profiles run their own gateways on ports this function
+    // cannot infer, so only the default-profile status uses it.
+    const healthPort =
+      !profile || profile === "default" ? config.remotePort : undefined;
+    const out = await sshExec(
+      config,
+      buildGatewayStatusCommand(profile, healthPort),
+    );
     const state = out.trim();
     return state === "running" || state === "active";
   } catch {
@@ -2295,20 +2413,6 @@ export async function sshReadRemoteApiKey(config: SshConfig): Promise<string> {
   }
 }
 
-// The gateway api_server refuses to bind with a key shorter than 16 chars or an
-// obvious placeholder, so chat over /v1 can never connect with one. Mirrors the
-// remote-side guard.
-const MIN_API_SERVER_KEY_LENGTH = 16;
-const PLACEHOLDER_API_SERVER_KEY =
-  /^(?:changeme|placeholder|your[-_]?(?:api[-_]?)?key|api[-_]?server[-_]?key|secret|password|token)$/i;
-
-export function isUsableApiServerKey(key: string): boolean {
-  const k = (key || "").trim();
-  return (
-    k.length >= MIN_API_SERVER_KEY_LENGTH && !PLACEHOLDER_API_SERVER_KEY.test(k)
-  );
-}
-
 export interface SshApiServerKeyResult {
   key: string;
   /** True when the key and/or enable flag were just written — the caller must
@@ -2338,30 +2442,12 @@ export async function sshEnsureApiServerKey(
   if (inflight) return inflight;
 
   const run = (async (): Promise<SshApiServerKeyResult> => {
-    let existing = "";
-    let enabled = false;
-    try {
-      const env = await sshReadEnv(config, profile);
-      existing = (env["API_SERVER_KEY"] || "").trim();
-      enabled = ["true", "1", "yes"].includes(
-        (env["API_SERVER_ENABLED"] || "").trim().toLowerCase(),
-      );
-    } catch {
-      // remote .env missing/unreadable — provision from scratch below.
-    }
-
-    let key = existing;
-    let created = false;
-    if (!isUsableApiServerKey(existing)) {
-      key = randomBytes(24).toString("hex"); // 48 hex chars, well over the minimum
-      await sshSetEnvValue(config, "API_SERVER_KEY", key, profile);
-      created = true;
-    }
-    if (!enabled) {
-      await sshSetEnvValue(config, "API_SERVER_ENABLED", "true", profile);
-      created = true; // gateway must (re)start to load the api_server platform
-    }
-    return { key, created };
+    const result = await sshUpdateEnv(
+      config,
+      { operation: "ensure-api" },
+      profile,
+    );
+    return { key: result.values.API_SERVER_KEY, created: result.changed };
   })();
 
   apiServerKeyPromises.set(cacheKey, run);
@@ -2450,27 +2536,12 @@ export async function sshEnsureDashboardToken(
   if (inflight) return inflight;
 
   const run = (async (): Promise<string> => {
-    let token = "";
-    try {
-      const env = await sshReadEnv(config, profile);
-      token = (env["HERMES_DASHBOARD_SESSION_TOKEN"] || "").trim();
-    } catch {
-      // .env missing/unreadable — generate below.
-    }
-    if (!token) token = randomBytes(24).toString("hex");
-    // Write exactly ONE canonical line: strip any existing (possibly duplicated)
-    // entries, append one, then truncate-in-place via `cat > file` so the file's
-    // permissions/owner are preserved. Idempotent and self-heals prior dupes.
-    await sshExec(
+    const result = await sshUpdateEnv(
       config,
-      `mkdir -p "$(dirname ${envPath})" 2>/dev/null; ` +
-        `touch ${envPath}; ` +
-        `tmp=${envPath}.tmp.$$; ` +
-        `grep -v '^HERMES_DASHBOARD_SESSION_TOKEN=' ${envPath} > $tmp 2>/dev/null || true; ` +
-        `printf 'HERMES_DASHBOARD_SESSION_TOKEN=%s\\n' ${shellQuote(token)} >> $tmp; ` +
-        `cat $tmp > ${envPath}; rm -f $tmp`,
+      { operation: "ensure-dashboard" },
+      profile,
     );
-    return token;
+    return result.values.HERMES_DASHBOARD_SESSION_TOKEN;
   })();
 
   dashboardTokenPromises.set(cacheKey, run);
@@ -2522,19 +2593,11 @@ async function sshPersistDashboardPort(
   profile: string | undefined,
   port: number,
 ): Promise<void> {
-  const envPath = remoteEnvPath(profile);
-  // Write exactly ONE canonical line (strip any prior entries, then append) so
-  // repeated port reallocations don't accumulate duplicate
-  // HERMES_DESKTOP_DASHBOARD_PORT lines — sshReadEnv is last-wins, so dupes
-  // "worked" by luck but drifted and grew. cat-in-place preserves perms.
-  await sshExec(
+  await sshSetEnvValue(
     config,
-    `mkdir -p "$(dirname ${envPath})" 2>/dev/null; ` +
-      `touch ${envPath}; ` +
-      `tmp=${envPath}.tmp.$$; ` +
-      `grep -v '^${REMOTE_DASHBOARD_PORT_ENV}=' ${envPath} > $tmp 2>/dev/null || true; ` +
-      `printf '${REMOTE_DASHBOARD_PORT_ENV}=%s\\n' ${shellQuote(String(port))} >> $tmp; ` +
-      `cat $tmp > ${envPath}; rm -f $tmp`,
+    REMOTE_DASHBOARD_PORT_ENV,
+    String(port),
+    profile,
   );
 }
 
@@ -2569,6 +2632,7 @@ export async function sshDashboardRunning(
 // handing the target to callers; otherwise a stale dashboard (different token)
 // or another service on 9119 is mistaken for a usable dashboard, leading to
 // /api/* 401s and legacy /v1 chat being POSTed to the wrong server (405).
+// @lat: [[scheduled-jobs#Fresh dashboard transport readiness]]
 export async function sshDashboardAuthenticated(
   config: SshConfig,
   port: number,
@@ -2577,20 +2641,43 @@ export async function sshDashboardAuthenticated(
   const script = `
 import json
 import sys
+import urllib.error
 import urllib.request
 
 payload = json.loads(sys.stdin.read() or "{}")
 port = int(payload.get("port") or 0)
 token = str(payload.get("token") or "")
-request = urllib.request.Request(
-    f"http://127.0.0.1:{port}/api/sessions?limit=1",
-    headers={"X-Hermes-Session-Token": token},
-)
-try:
-    with urllib.request.urlopen(request, timeout=3) as response:
-        print(response.status)
-except Exception:
-    print(0)
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, fp, code, message, headers, new_url):
+        return None
+
+opener = urllib.request.build_opener(NoRedirect)
+
+def probe(path):
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port}{path}",
+        headers={"X-Hermes-Session-Token": token},
+    )
+    try:
+        try:
+            response = opener.open(request, timeout=3)
+        except urllib.error.HTTPError as error:
+            response = error
+        with response:
+            status = response.code
+            content_type = response.headers.get("Content-Type", "").lower()
+            body = response.read().decode("utf-8")
+        if "text/html" in content_type or body.lstrip().startswith("<"):
+            return status, False
+        json.loads(body)
+        return status, True
+    except Exception:
+        return None, False
+
+status, valid = probe("/api/sessions?limit=1")
+if status == 503 and valid:
+    status, valid = probe("/api/profiles")
+print(200 if status == 200 and valid else 0)
 `;
   try {
     const out = await sshPython(
@@ -3223,9 +3310,9 @@ export async function sshListCachedSessions(
   config: SshConfig,
   limit = 50,
   offset = 0,
+  profile?: string,
 ): Promise<CachedSession[]> {
-  void offset;
-  const sessions = await sshListSessions(config, limit, 0);
+  const sessions = await sshListSessions(config, limit, offset, profile);
   return sessions.map((s) => ({
     id: s.id,
     title: s.title || s.id,
@@ -3248,7 +3335,7 @@ export async function sshListCachedSessions(
 // `hermes update`, `hermes dump`, and `hermes --version` when called over
 // SSH as the hermes user.
 //
-// Probe the well-known venv install paths first; fall back to bare `hermes`
+// Probe canonical PM launchers before legacy venv install paths; fall back to bare `hermes`
 // on PATH only if none of those exist, preserving the old behavior for
 // non-installer deployments.
 //
@@ -3266,25 +3353,38 @@ export async function sshListCachedSessions(
 // are not visible.
 //
 // Exported for unit testing the probe list without a live remote host.
+// Shared with the SSH target inspection in ssh-docker.ts so "is Hermes
+// installed on the host?" uses the exact same probe list as command execution.
+export const REMOTE_HERMES_CLI_CANDIDATES = [
+  "$HERMES_HOME/hermes-agent/.hermes/bin/hermes",
+  "$HOME/hermes-agent/.hermes/bin/hermes",
+  "$HOME/.hermes/hermes-agent/.hermes/bin/hermes",
+  "/opt/hermes/hermes-agent/.hermes/bin/hermes",
+  "$HOME/hermes-agent/.venv/bin/hermes",
+  "$HOME/hermes-agent/venv/bin/hermes",
+  "$HOME/.hermes/hermes-agent/.venv/bin/hermes",
+  "$HOME/.hermes/hermes-agent/venv/bin/hermes",
+  "/opt/hermes/hermes-agent/.venv/bin/hermes",
+  "/opt/hermes/hermes-agent/venv/bin/hermes",
+  "$HOME/.local/bin/hermes",
+];
+
+// @lat: [[installer-runtime#SSH managed launcher discovery]]
 export function buildRemoteHermesCmd(args: string[], extraShell = ""): string {
   const launcherCandidates = REMOTE_HERMES_LAUNCHER_CANDIDATES;
-  const candidates = [
-    "$HOME/hermes-agent/.venv/bin/hermes",
-    "$HOME/hermes-agent/venv/bin/hermes",
-    "$HOME/.hermes/hermes-agent/.venv/bin/hermes",
-    "$HOME/.hermes/hermes-agent/venv/bin/hermes",
-    "/opt/hermes/hermes-agent/.venv/bin/hermes",
-    "/opt/hermes/hermes-agent/venv/bin/hermes",
-    "$HOME/.local/bin/hermes",
-  ];
+  const candidates = REMOTE_HERMES_CLI_CANDIDATES;
   const quotedArgs = args.map((a) => shellQuote(a)).join(" ");
-  const launcherProbe = launcherCandidates
-    .map((p) => `[ -x ${p} ] && exec ${p} ${quotedArgs}${extraShell}`)
-    .join("; ");
-  const probe = candidates
-    .map((p) => `[ -x ${p} ] && exec ${p} ${quotedArgs}${extraShell}`)
-    .join("; ");
-  const script = `${launcherProbe}; ${probe}; command -v hermes >/dev/null && exec hermes ${quotedArgs}${extraShell}; echo "ERR: hermes CLI not found on remote PATH, configured launcher, or in any known venv location" >&2; exit 1`;
+  const probeCandidate = (path: string): string => {
+    // These are fixed templates: expand only the intended remote home variable,
+    // keeping spaces, quotes and shell metacharacters inside one executable path.
+    const guard = path.startsWith("$HERMES_HOME/")
+      ? '[ -n "${HERMES_HOME:-}" ] && '
+      : "";
+    return `${guard}[ -x "${path}" ] && exec "${path}" ${quotedArgs}${extraShell}`;
+  };
+  const launcherProbe = launcherCandidates.map(probeCandidate).join("; ");
+  const probe = candidates.map(probeCandidate).join("; ");
+  const script = `${launcherProbe}; ${probe}; command -v hermes >/dev/null && exec hermes ${quotedArgs}${extraShell}; echo "ERR: hermes CLI not found on remote PATH, configured launcher, or in any known managed or legacy installation" >&2; exit 1`;
   return `sh -c ${shellQuote(script)}`;
 }
 
@@ -3332,47 +3432,13 @@ export async function sshDiscoverMemoryProviders(
 ): Promise<MemoryProviderInfo[]> {
   const activeProvider =
     (await sshGetConfigValue(config, "memory.provider", profile)) || "";
-  const script = `
-import json, os
-known = {
-    "honcho": {"description": "memory.providers.honcho", "envVars": ["HONCHO_API_KEY"]},
-    "hindsight": {"description": "memory.providers.hindsight", "envVars": ["HINDSIGHT_API_KEY", "HINDSIGHT_API_URL", "HINDSIGHT_BANK_ID"]},
-    "mem0": {"description": "memory.providers.mem0", "envVars": ["MEM0_API_KEY"]},
-    "retaindb": {"description": "memory.providers.retaindb", "envVars": ["RETAINDB_API_KEY"]},
-    "supermemory": {"description": "memory.providers.supermemory", "envVars": ["SUPERMEMORY_API_KEY"]},
-    "holographic": {"description": "memory.providers.holographic", "envVars": []},
-    "openviking": {"description": "memory.providers.openviking", "envVars": ["OPENVIKING_ENDPOINT", "OPENVIKING_API_KEY"]},
-    "byterover": {"description": "memory.providers.byterover", "envVars": ["BRV_API_KEY"]},
-}
-roots = [
-    os.path.expanduser("~/.hermes/plugins/memory"),
-    os.path.expanduser("~/hermes/plugins/memory"),
-    os.path.expanduser("~/hermes-agent/plugins/memory"),
-]
-names = set(known)
-for root in roots:
-    if os.path.isdir(root):
-        for name in os.listdir(root):
-            if not name.startswith("_") and os.path.isdir(os.path.join(root, name)):
-                names.add(name)
-result = []
-for name in sorted(names):
-    meta = known.get(name, {"description": f"memory.providers.{name}", "envVars": []})
-    result.append({
-        "name": name,
-        "description": meta["description"],
-        "envVars": meta["envVars"],
-        "installed": True,
-        "active": name == ${JSON.stringify(activeProvider)},
-    })
-print(json.dumps(result))
-`;
-  try {
-    const out = await sshPython(config, script);
-    return JSON.parse(out.trim() || "[]");
-  } catch {
-    return [];
-  }
+  const script = memoryProviderDiscoveryScript();
+  const out = await sshPython(
+    config,
+    script,
+    pythonJsonInput({ profile, active: activeProvider }),
+  );
+  return JSON.parse(out.trim() || "[]");
 }
 
 // ── Models library ─────────────────────────────────────────────────────────────
@@ -3422,7 +3488,11 @@ export async function sshAddModel(
 ): Promise<SavedModel> {
   const models = await sshListModels(config);
   const existing = models.find(
-    (m) => m.model === model && m.provider === provider,
+    (m) =>
+      m.model === model &&
+      m.provider === provider &&
+      normalizeModelEndpointUrl(m.baseUrl) ===
+        normalizeModelEndpointUrl(baseUrl),
   );
   if (existing) return existing;
   const entry: SavedModel = {

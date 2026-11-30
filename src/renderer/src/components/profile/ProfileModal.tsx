@@ -5,9 +5,10 @@ import {
   Plug,
   Pencil,
   Puzzle,
+  Refresh,
   Settings,
   Signal,
-  Sparkles,
+  Drama,
   Trash,
   User,
   Wallet,
@@ -22,8 +23,19 @@ import { MemoryEntries } from "../../screens/Memory/MemoryEntries";
 import type { MemoryData } from "../../screens/Memory/types";
 import { AppModal, AppModalTitle } from "../modal/AppModal";
 import ProfileWalletPane from "./ProfileWalletPane";
+import ProfileSyncPane from "./ProfileSyncPane";
+import { OrbLoader } from "../OrbLoader";
+import { useProfileEditorTarget } from "../../hooks/useProfileEditorTarget";
+import {
+  beginProfileMemoryMutation,
+  profileMemoryRevision,
+  useProfileEditorLifetime,
+  waitForProfileMemoryMutations,
+} from "../../hooks/useProfileEditorLifetime";
+import type { ProfileEditorTarget } from "../../../../shared/profile-editor-target";
+import type { ProfileSection } from "./ProfileModalContext";
 
-/** Mirrors the entry shape returned by `window.hermesAPI.listProfiles()`. */
+/** Mirrors the entry shape returned by `window.hermesAPI.listProfiles(target)`. */
 interface ProfileInfo {
   id: string;
   name: string;
@@ -50,14 +62,10 @@ export interface ProfileModalProps {
   onChanged?: () => void;
   /** Fired after the profile is deleted, before the modal closes. */
   onDeleted?: (name: string) => void;
+  /** Section to show when the modal opens; defaults to "profile". */
+  initialSection?: ProfileSection;
 }
 
-type ProfileSection =
-  | "profile"
-  | "persona"
-  | "agentMemory"
-  | "wallet"
-  | "advanced";
 type ProfileChipIcon = React.ComponentType<{
   size?: number;
   className?: string;
@@ -71,9 +79,10 @@ const PROFILE_SECTIONS: ReadonlyArray<{
   Icon: React.ComponentType<{ size?: number }>;
 }> = [
   { id: "profile", labelKey: "agents.sectionProfile", Icon: User },
-  { id: "persona", labelKey: "agents.sectionPersona", Icon: Sparkles },
+  { id: "persona", labelKey: "agents.sectionPersona", Icon: Drama },
   { id: "agentMemory", labelKey: "agents.sectionAgentMemory", Icon: Database },
   { id: "wallet", labelKey: "agents.sectionWallet", Icon: Wallet },
+  { id: "sync", labelKey: "agents.sectionSync", Icon: Refresh },
   { id: "advanced", labelKey: "agents.sectionAdvanced", Icon: Settings },
 ];
 
@@ -84,23 +93,66 @@ const PROFILE_SECTIONS: ReadonlyArray<{
  * mutation so it always reflects the live profile. Notifies the opener via
  * `onChanged` / `onDeleted` so sibling lists (sidebar, Agents) stay in sync.
  */
-export default function ProfileModal({
+export default function ProfileModal(
+  props: ProfileModalProps,
+): React.JSX.Element {
+  const scope = useProfileEditorTarget(props.name);
+  if (!scope.target)
+    return scope.error ? (
+      <div role="alert">{scope.error}</div>
+    ) : (
+      <OrbLoader state="searching" size={64} />
+    );
+  return (
+    <ProfileModalEditor
+      {...props}
+      key={`${scope.target.scopeToken}:${scope.revision}`}
+      target={scope.target}
+      isCurrent={scope.isCurrent}
+    />
+  );
+}
+
+function ProfileModalEditor({
   name,
   open,
   onClose,
   onExited,
   onChanged,
   onDeleted,
-}: ProfileModalProps): React.JSX.Element {
+  initialSection,
+  target,
+  isCurrent,
+}: ProfileModalProps & {
+  target: ProfileEditorTarget;
+  isCurrent: (target: ProfileEditorTarget) => boolean;
+}): React.JSX.Element {
   const id = name;
+  const live = useProfileEditorLifetime({ target, isCurrent });
+  const memoryGeneration = useRef(0);
+  const memorySnapshotRevision = useRef(-1);
+  const writable = (): boolean => live() && target.mode !== "remote";
   const { t } = useI18n();
   const [profile, setProfile] = useState<ProfileInfo | null>(null);
-  const [section, setSection] = useState<ProfileSection>("profile");
+  const [section, setSection] = useState<ProfileSection>(
+    initialSection ?? "profile",
+  );
+  // Re-apply on every open so a reused modal instance honours the opener's
+  // requested section (e.g. the bank ATM deep-links to "wallet").
+  useEffect(() => {
+    if (open) setSection(initialSection ?? "profile");
+  }, [open, initialSection]);
   const [error, setError] = useState("");
   const [memoryData, setMemoryData] = useState<MemoryData | null>(null);
   const [memoryLoading, setMemoryLoading] = useState(false);
   const [memoryError, setMemoryError] = useState("");
+  const [memoryWriting, setMemoryWriting] = useState(false);
+  const memoryPendingWrite = useRef(false);
+  const memoryRefreshAfterWrite = useRef(false);
+  const memoryLoadingRef = useRef(memoryLoading);
+  memoryLoadingRef.current = memoryLoading;
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [nameEditing, setNameEditing] = useState(false);
   const [nameSaving, setNameSaving] = useState(false);
@@ -110,13 +162,31 @@ export default function ProfileModal({
   const profileName = profile?.name;
 
   const load = useCallback(async (): Promise<void> => {
+    if (!live()) return;
+    if (target.mode === "remote") {
+      // These supported panes need the captured identity, never desktop metadata.
+      setProfile({
+        id,
+        name: id,
+        path: "",
+        isDefault: id === "default",
+        isActive: false,
+        model: "",
+        provider: "",
+        hasEnv: false,
+        hasSoul: false,
+        skillCount: 0,
+        gatewayRunning: false,
+      });
+      return;
+    }
     try {
-      const list = await window.hermesAPI.listProfiles();
-      setProfile(list.find((p) => p.id === id) ?? null);
+      const list = await window.hermesAPI.listProfiles(target);
+      if (live()) setProfile(list.find((p) => p.id === id) ?? null);
     } catch {
       /* keep last-known profile */
     }
-  }, [id]);
+  }, [id, target, live]);
 
   useEffect(() => {
     load();
@@ -134,67 +204,159 @@ export default function ProfileModal({
   }, [nameEditing]);
 
   const loadMemoryData = useCallback(async (): Promise<void> => {
-    if (!profile) return;
+    if (!profile || !live()) return;
+    if (memoryPendingWrite.current) {
+      memoryRefreshAfterWrite.current = true;
+      return;
+    }
+    const request = ++memoryGeneration.current;
+    memoryLoadingRef.current = true;
+    setMemoryData(null);
     setMemoryLoading(true);
     setMemoryError("");
     try {
-      const data = await window.hermesAPI.readMemory(profile.id);
+      const revision = await waitForProfileMemoryMutations(target);
+      if (!live() || request !== memoryGeneration.current) return;
+      if (profileMemoryRevision(target) !== revision) {
+        void loadMemoryData();
+        return;
+      }
+      const data = await window.hermesAPI.readMemory(profile.id, target);
+      if (!live() || request !== memoryGeneration.current) return;
+      if (profileMemoryRevision(target) !== revision) {
+        void loadMemoryData();
+        return;
+      }
+      memorySnapshotRevision.current = revision;
       setMemoryData(data as MemoryData);
     } catch {
-      setMemoryError(t("memory.loadFailed"));
+      if (live() && request === memoryGeneration.current)
+        setMemoryError(t("memory.loadFailed"));
     } finally {
-      setMemoryLoading(false);
+      if (live() && request === memoryGeneration.current) {
+        memoryLoadingRef.current = false;
+        setMemoryLoading(false);
+      }
     }
-  }, [profile, t]);
+  }, [profile, target, live, t]);
+
+  const beginMemoryMutation = (): (() => void) | null => {
+    if (
+      !writable() ||
+      !memoryData ||
+      memoryLoadingRef.current ||
+      memoryPendingWrite.current
+    )
+      return null;
+    const finishScope = beginProfileMemoryMutation(
+      target,
+      memorySnapshotRevision.current,
+    );
+    if (!finishScope) {
+      void loadMemoryData();
+      return null;
+    }
+    memoryPendingWrite.current = true;
+    setMemoryWriting(true);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      finishScope();
+      memoryPendingWrite.current = false;
+      if (!live()) return;
+      setMemoryWriting(false);
+      if (memoryRefreshAfterWrite.current) {
+        memoryRefreshAfterWrite.current = false;
+        void loadMemoryData();
+      } else memorySnapshotRevision.current = profileMemoryRevision(target);
+    };
+  };
 
   useEffect(() => {
     setMemoryData(null);
     setMemoryError("");
-  }, [id]);
+  }, [id, target, live]);
 
   useEffect(() => {
-    if (section === "agentMemory" && profile && !memoryData && !memoryLoading) {
+    if (
+      section === "agentMemory" &&
+      profile &&
+      !memoryData &&
+      !memoryLoading &&
+      !memoryError
+    ) {
       void loadMemoryData();
     }
-  }, [loadMemoryData, memoryData, memoryLoading, profile, section]);
+  }, [
+    loadMemoryData,
+    memoryData,
+    memoryLoading,
+    memoryError,
+    profile,
+    section,
+  ]);
 
   const afterMutation = useCallback(async (): Promise<void> => {
     await load();
-    onChanged?.();
-  }, [load, onChanged]);
+    if (live()) onChanged?.();
+  }, [load, onChanged, live]);
 
   async function handlePickColor(color: string): Promise<void> {
+    if (!writable()) return;
     setProfile((cur) => (cur ? { ...cur, color } : cur));
-    const result = await window.hermesAPI.setProfileColor(id, color);
-    if (!result.success) setError(result.error || t("agents.appearanceFailed"));
+    try {
+      const result = await window.hermesAPI.setProfileColor(id, color, target);
+      if (!live()) return;
+      if (!result.success)
+        setError(result.error || t("agents.appearanceFailed"));
+    } catch (reason) {
+      if (!live()) return;
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
     await afterMutation();
   }
 
   async function handleAvatarFile(
     e: React.ChangeEvent<HTMLInputElement>,
   ): Promise<void> {
+    if (!writable()) return;
     const file = e.target.files?.[0];
     e.target.value = ""; // allow re-selecting the same file
     if (!file) return;
     try {
       const dataUrl = await fileToAvatarDataUrl(file);
-      const result = await window.hermesAPI.setProfileAvatar(id, dataUrl);
+      if (!writable()) return;
+      const result = await window.hermesAPI.setProfileAvatar(
+        id,
+        dataUrl,
+        target,
+      );
+      if (!live()) return;
       if (!result.success)
         setError(result.error || t("agents.uploadImageFailed"));
     } catch {
-      setError(t("agents.uploadImageFailed"));
+      if (live()) setError(t("agents.uploadImageFailed"));
     }
     await afterMutation();
   }
 
   async function handleRemoveAvatar(): Promise<void> {
-    const result = await window.hermesAPI.removeProfileAvatar(id);
-    if (!result.success) setError(result.error || t("agents.appearanceFailed"));
+    if (!writable()) return;
+    try {
+      const result = await window.hermesAPI.removeProfileAvatar(id, target);
+      if (!live()) return;
+      if (!result.success)
+        setError(result.error || t("agents.appearanceFailed"));
+    } catch (reason) {
+      if (!live()) return;
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
     await afterMutation();
   }
 
   async function handleSaveName(): Promise<void> {
-    if (!profile || nameSaving) return;
+    if (!profile || nameSaving || !writable()) return;
     const currentName = profile.name;
     if (skipNextNameBlurSaveRef.current) {
       skipNextNameBlurSaveRef.current = false;
@@ -212,7 +374,9 @@ export default function ProfileModal({
       const result = await window.hermesAPI.setProfileName(
         profile.id,
         nameDraft,
+        target,
       );
+      if (!live()) return;
       if (!result.success) {
         setError(result.error || t("common.updateFailed"));
         setNameEditing(true);
@@ -221,10 +385,11 @@ export default function ProfileModal({
       setNameEditing(false);
       await afterMutation();
     } catch {
+      if (!live()) return;
       setError(t("common.updateFailed"));
       setNameEditing(true);
     } finally {
-      setNameSaving(false);
+      if (live()) setNameSaving(false);
     }
   }
 
@@ -241,15 +406,24 @@ export default function ProfileModal({
   }
 
   async function handleDelete(): Promise<void> {
+    if (deleting || !writable()) return;
+    setDeleting(true);
     setConfirmDelete(false);
     setError("");
-    const result = await window.hermesAPI.deleteProfile(id);
-    if (result.success) {
-      onDeleted?.(id);
-      onChanged?.();
-      onClose();
-    } else {
-      setError(result.error || t("agents.deleteFailed"));
+    try {
+      const result = await window.hermesAPI.deleteProfile(id, target);
+      if (!live()) return;
+      if (result.success) {
+        onDeleted?.(id);
+        onChanged?.();
+        onClose();
+      } else {
+        setError(result.error || t("agents.deleteFailed"));
+      }
+    } catch {
+      if (live()) setError(t("agents.deleteFailed"));
+    } finally {
+      if (live()) setDeleting(false);
     }
   }
 
@@ -294,6 +468,14 @@ export default function ProfileModal({
       ]
     : [];
   const agentName = profile?.name || id;
+  const visibleSection =
+    target.mode === "remote" &&
+    section !== "persona" &&
+    section !== "agentMemory"
+      ? "persona"
+      : target.mode === "ssh" && section === "sync"
+        ? "profile"
+        : section;
 
   return (
     <AppModal
@@ -306,8 +488,8 @@ export default function ProfileModal({
       overlayClassName="profile-modal-overlay"
       labelledBy="profile-modal-title"
     >
-      <div className="profile-modal-header">
-        <div className="profile-modal-header-main">
+      <aside className="profile-modal-sidebar">
+        <div className="profile-modal-sidebar-head">
           {profile && (
             <ProfileAvatar
               name={profile.id}
@@ -323,25 +505,20 @@ export default function ProfileModal({
             {agentName}
           </AppModalTitle>
         </div>
-        <button
-          type="button"
-          className="profile-modal-close"
-          onClick={onClose}
-          aria-label={t("common.cancel")}
-        >
-          <X size={18} />
-        </button>
-      </div>
-
-      {profile ? (
-        <div className="profile-modal-layout">
+        {profile && (
           <nav className="profile-modal-nav" aria-label={t("agents.title")}>
-            {PROFILE_SECTIONS.map((s) => (
+            {PROFILE_SECTIONS.filter(
+              (s) =>
+                (target.mode !== "ssh" || s.id !== "sync") &&
+                (target.mode !== "remote" ||
+                  s.id === "persona" ||
+                  s.id === "agentMemory"),
+            ).map((s) => (
               <button
                 key={s.id}
                 type="button"
                 className={`profile-modal-nav-item ${
-                  section === s.id ? "active" : ""
+                  visibleSection === s.id ? "active" : ""
                 }`}
                 onClick={() => setSection(s.id)}
               >
@@ -350,9 +527,24 @@ export default function ProfileModal({
               </button>
             ))}
           </nav>
+        )}
+      </aside>
 
+      <div className="profile-modal-main">
+        <div className="profile-modal-topbar">
+          <button
+            type="button"
+            className="profile-modal-close"
+            onClick={onClose}
+            aria-label={t("common.cancel")}
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        {profile ? (
           <div className="profile-modal-content">
-            {section === "profile" && (
+            {visibleSection === "profile" && (
               <div className="profile-modal-pane">
                 <div className="profile-modal-identity">
                   <div className="profile-modal-avatar-wrap">
@@ -479,35 +671,59 @@ export default function ProfileModal({
               </div>
             )}
 
-            {section === "persona" && (
+            {visibleSection === "persona" && (
               <div className="profile-modal-pane profile-modal-memory-pane">
                 <div className="memory-soul-tab">
-                  <Soul profile={profile.id} />
+                  <Soul
+                    profile={profile.id}
+                    allowReset={target.mode !== "remote"}
+                  />
                 </div>
               </div>
             )}
 
-            {section === "agentMemory" && (
+            {visibleSection === "agentMemory" && (
               <div className="profile-modal-pane profile-modal-memory-pane">
                 {memoryLoading && !memoryData ? (
                   <div className="profile-modal-loading">
-                    <div className="loading-spinner" />
+                    <OrbLoader state="searching" size={64} />
+                  </div>
+                ) : memoryData?.contentUnavailable ? (
+                  <div role="note" className="memory-error">
+                    Memory contents are unavailable from this server. View
+                    memories on the server.
                   </div>
                 ) : memoryData ? (
-                  <MemoryEntries
-                    entries={memoryData.memory.entries}
-                    profile={profile.id}
-                    onRefresh={loadMemoryData}
-                  />
+                  <fieldset
+                    disabled={
+                      target.mode === "remote" || memoryWriting || memoryLoading
+                    }
+                    style={{ border: 0, padding: 0 }}
+                  >
+                    <MemoryEntries
+                      entries={memoryData.memory.entries}
+                      profile={profile.id}
+                      target={target}
+                      isCurrent={isCurrent}
+                      onRefresh={loadMemoryData}
+                      onMutationStart={beginMemoryMutation}
+                    />
+                  </fieldset>
                 ) : memoryError ? (
                   <div className="memory-error">{memoryError}</div>
                 ) : null}
               </div>
             )}
 
-            {section === "wallet" && <ProfileWalletPane profile={profile.id} />}
+            {visibleSection === "wallet" && (
+              <ProfileWalletPane profile={profile.id} />
+            )}
 
-            {section === "advanced" && (
+            {visibleSection === "sync" && (
+              <ProfileSyncPane profile={profile.id} />
+            )}
+
+            {visibleSection === "advanced" && (
               <div className="profile-modal-pane">
                 {profile.isDefault ? (
                   <p className="profile-modal-danger-info">
@@ -528,6 +744,7 @@ export default function ProfileModal({
                           <button
                             className="btn btn-danger btn-sm"
                             onClick={handleDelete}
+                            disabled={deleting}
                           >
                             {t("agents.deleteProfile")}
                           </button>
@@ -543,6 +760,7 @@ export default function ProfileModal({
                       <button
                         className="btn btn-danger-ghost btn-sm"
                         onClick={() => setConfirmDelete(true)}
+                        disabled={deleting}
                       >
                         <Trash size={13} />
                         {t("agents.deleteProfile")}
@@ -555,17 +773,17 @@ export default function ProfileModal({
               </div>
             )}
           </div>
-        </div>
-      ) : (
-        <div className="profile-modal-loading">
-          <div className="loading-spinner" />
-        </div>
-      )}
+        ) : (
+          <div className="profile-modal-loading">
+            <OrbLoader state="searching" size={64} />
+          </div>
+        )}
 
-      <div className="profile-modal-footer">
-        <button className="btn btn-primary btn-sm" onClick={onClose}>
-          {t("common.done")}
-        </button>
+        <div className="profile-modal-footer">
+          <button className="btn btn-primary btn-sm" onClick={onClose}>
+            {t("common.done")}
+          </button>
+        </div>
       </div>
 
       <input

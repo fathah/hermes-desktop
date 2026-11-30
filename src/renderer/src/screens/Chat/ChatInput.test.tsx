@@ -1,5 +1,43 @@
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import {
+  act,
+  render,
+  screen,
+  fireEvent,
+  cleanup,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { HTMLAttributes, PropsWithChildren } from "react";
+
+vi.mock("border-beam", () => ({
+  BorderBeam: ({
+    children,
+    className,
+    size,
+    colorVariant,
+    strength,
+    theme,
+    ...htmlProps
+  }: PropsWithChildren<{
+    className?: string;
+    size?: string;
+    colorVariant?: string;
+    strength?: number;
+    theme?: string;
+  }> &
+    HTMLAttributes<HTMLDivElement>) => (
+    <div
+      {...htmlProps}
+      className={className}
+      data-testid="chat-input-beam"
+      data-size={size}
+      data-color-variant={colorVariant}
+      data-strength={strength}
+      data-theme={theme}
+    >
+      {children}
+    </div>
+  ),
+}));
 
 // ChatInput pulls translations through useI18n (which requires the i18next
 // provider). Stub it so the component can render in isolation; the keys are
@@ -13,7 +51,6 @@ vi.mock("../../components/useI18n", () => ({
 }));
 
 import { ChatInput } from "./ChatInput";
-import { MessageRow } from "./MessageRow";
 
 afterEach(cleanup);
 
@@ -39,6 +76,41 @@ function renderInput(
   ) as HTMLTextAreaElement;
   return { onSubmit, textarea };
 }
+
+// @lat: [[chat-input#Prompt direction]]
+it("uses automatic direction and submits the original mixed-direction prompt", async () => {
+  const { onSubmit, textarea } = renderInput();
+  const prompt = "مرحبا Hermes (123)\nEnglish starts here — שלום";
+
+  fireEvent.change(textarea, { target: { value: prompt } });
+
+  expect(textarea).toHaveAttribute("dir", "auto");
+  expect(textarea).toHaveValue(prompt);
+
+  await act(async () => {
+    fireEvent.keyDown(textarea, { key: "Enter" });
+  });
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(prompt, []);
+});
+
+describe("ChatInput — border beam", () => {
+  // @lat: [[chat-input#Animated composer border#Uses the requested beam preset]]
+  it("renders the requested border beam without clipping composer overlays", () => {
+    const { textarea } = renderInput();
+    const beam = screen.getByTestId("chat-input-beam");
+    const shell = beam.parentElement;
+
+    expect(beam.dataset.size).toBe("pulse-inner");
+    expect(beam.dataset.colorVariant).toBe("mono");
+    expect(beam.dataset.strength).toBe("0.7");
+    expect(beam.dataset.theme).toBe("dark");
+    expect(beam).toHaveAttribute("aria-hidden", "true");
+    expect(beam.contains(textarea)).toBe(false);
+    expect(shell).toHaveClass("chat-input-shell");
+    expect(shell).toContainElement(textarea);
+    expect(shell?.querySelector(".chat-input-toolbar")).not.toBeNull();
+  });
+});
 
 describe("ChatInput — CJK IME Enter handling", () => {
   // Repro: typing Korean (or any CJK IME), the final syllable stays in
@@ -120,34 +192,5 @@ describe("ChatInput — slash command palette", () => {
     fireEvent.keyDown(textarea, { key: "ArrowUp" });
     expect(screen.getByText("command-999")).toBeTruthy();
     expect(screen.queryByText("command-0")).toBeNull();
-  });
-});
-
-describe("chat bidirectional text rendering", () => {
-  it("lets the prompt textarea pick direction from user text", () => {
-    const { textarea } = renderInput();
-
-    expect(textarea).toHaveAttribute("dir", "auto");
-  });
-
-  it("lets chat bubbles pick direction from message text", () => {
-    render(
-      <MessageRow
-        msg={{
-          id: "rtl-message",
-          kind: "user",
-          role: "user",
-          content: "مرحبا Hermes (123)",
-        }}
-        isLast={false}
-        isLoading={false}
-        onApprove={() => {}}
-        onDeny={() => {}}
-      />,
-    );
-
-    expect(
-      screen.getByText("مرحبا Hermes (123)", { selector: ".chat-bubble" }),
-    ).toHaveAttribute("dir", "auto");
   });
 });

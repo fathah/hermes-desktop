@@ -9,8 +9,12 @@ import {
   useImperativeHandle,
 } from "react";
 import { Square as Stop, Search, Paperclip, Mic, ArrowUp } from "lucide-react";
+import { BorderBeam } from "border-beam";
 import { isImeComposing } from "./keyboard";
 import { useI18n } from "../../components/useI18n";
+import { useChatPreferences } from "../../components/ChatPreferencesProvider";
+import { useTheme } from "../../components/ThemeProvider";
+import { THEMES } from "../../constants";
 import { SLASH_COMMANDS, type SlashCommand } from "./slashCommands";
 import { SlashCommandIcon } from "./slash/SlashCommandIcon";
 import {
@@ -29,6 +33,10 @@ import {
 import { AttachmentChip } from "../../components/AttachmentChip";
 import { ContextGauge, type ContextUsage } from "./ContextGauge";
 import type { Attachment } from "../../../../shared/attachments";
+
+const THEME_APPEARANCE = new Map(
+  THEMES.map((theme) => [theme.id, theme.appearance]),
+);
 
 export interface ChatInputHandle {
   setText(text: string): void;
@@ -54,6 +62,8 @@ interface ChatInputProps {
   remoteMode?: boolean;
   /** Active profile — used to resolve the provider for voice transcription. */
   profile?: string;
+  /** Prevent an old acknowledgement from clearing another run's composer. */
+  submissionScope?: string;
   /** Context-window occupancy for the gauge; null until the first response. */
   contextUsage?: ContextUsage | null;
   /** Pre-send validation state. When `ok` is false, Send is disabled
@@ -63,8 +73,8 @@ interface ChatInputProps {
    * pickers) so they share the composer's single bordered container. */
   toolbarExtras?: React.ReactNode;
   slashCommands?: SlashCommand[];
-  onSubmit: (text: string, attachments: Attachment[]) => void;
-  onQuickAsk: (text: string, attachments: Attachment[]) => void;
+  onSubmit: (text: string, attachments: Attachment[]) => void | Promise<void>;
+  onQuickAsk: (text: string, attachments: Attachment[]) => void | Promise<void>;
   onAbort: () => void;
 }
 
@@ -76,6 +86,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       sessionId,
       remoteMode,
       profile,
+      submissionScope,
       contextUsage,
       readiness,
       toolbarExtras,
@@ -87,12 +98,37 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     ref,
   ): React.JSX.Element {
     const { t } = useI18n();
-    const [input, setInput] = useState("");
+    const { spellcheckEnabled } = useChatPreferences();
+    const { resolved: resolvedTheme } = useTheme();
+    const beamTheme = THEME_APPEARANCE.get(resolvedTheme) ?? "dark";
+    const [input, setInputState] = useState("");
+    const inputRevisionRef = useRef(0);
+    const setInput = useCallback(
+      (value: React.SetStateAction<string>): void => {
+        inputRevisionRef.current += 1;
+        setInputState(value);
+      },
+      [],
+    );
     const [slashMenuOpen, setSlashMenuOpen] = useState(false);
     const [slashFilter, setSlashFilter] = useState("");
     const [slashSelectedIndex, setSlashSelectedIndex] = useState(0);
     const [attachments, setAttachments] = useState<Attachment[]>([]);
     const [attachmentError, setAttachmentError] = useState<string | null>(null);
+    const [submissionError, setSubmissionError] = useState<string | null>(null);
+    const [pendingSubmissions, setPendingSubmissions] = useState<
+      ReadonlySet<string>
+    >(new Set());
+    const pendingSubmissionsRef = useRef(new Set<string>());
+    const submissionScopeRef = useRef(submissionScope);
+    submissionScopeRef.current = submissionScope;
+    const submissionGenerationRef = useRef(0);
+    useEffect(
+      () => () => {
+        submissionGenerationRef.current += 1;
+      },
+      [],
+    );
     const inputRef = useRef<HTMLTextAreaElement>(null);
     const slashMenuRef = useRef<HTMLDivElement>(null);
     const slashMenuListRef = useRef<HTMLDivElement>(null);
@@ -111,13 +147,16 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     // every result so the SpeechRecognition path streams in live. The recorder
     // fallback delivers one final result on stop.
     const voiceBaseRef = useRef("");
-    const handleVoiceResult = useCallback((text: string, isFinal: boolean) => {
-      const base = voiceBaseRef.current;
-      setInput(
-        base.trim() ? (text ? `${base.trimEnd()} ${text}` : base) : text,
-      );
-      if (isFinal) inputRef.current?.focus();
-    }, []);
+    const handleVoiceResult = useCallback(
+      (text: string, isFinal: boolean) => {
+        const base = voiceBaseRef.current;
+        setInput(
+          base.trim() ? (text ? `${base.trimEnd()} ${text}` : base) : text,
+        );
+        if (isFinal) inputRef.current?.focus();
+      },
+      [setInput],
+    );
     const voice = useVoiceInput(handleVoiceResult, profile);
 
     const autoResize = useCallback((): void => {
@@ -140,13 +179,16 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       autoResize();
     }, [input, autoResize]);
 
-    const applyHistoryText = useCallback((text: string): void => {
-      setInput(text);
-      // Resize runs via the layout effect; just place the caret at the end.
-      requestAnimationFrame(() => {
-        inputRef.current?.setSelectionRange(text.length, text.length);
-      });
-    }, []);
+    const applyHistoryText = useCallback(
+      (text: string): void => {
+        setInput(text);
+        // Resize runs via the layout effect; just place the caret at the end.
+        requestAnimationFrame(() => {
+          inputRef.current?.setSelectionRange(text.length, text.length);
+        });
+      },
+      [setInput],
+    );
 
     const history = useInputHistory({
       currentInput: input,
@@ -226,9 +268,11 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
           });
         },
         clear(): void {
+          submissionGenerationRef.current += 1;
           setInput("");
           setAttachments([]);
           setAttachmentError(null);
+          setSubmissionError(null);
           if (inputRef.current) inputRef.current.style.height = "auto";
         },
         focus(): void {
@@ -238,7 +282,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
           return ingestFiles(files);
         },
       }),
-      [ingestFiles],
+      [ingestFiles, setInput],
     );
 
     // Refocus the textarea when a streaming response ends
@@ -349,12 +393,63 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       }
     }
 
-    function clearAfterSend(text: string): void {
+    function clearAfterSend(
+      text: string,
+      draft: string,
+      sentAttachments: Attachment[],
+      draftRevision: number,
+    ): void {
       history.push(text);
-      setInput("");
-      setAttachments([]);
+      if (inputRevisionRef.current === draftRevision)
+        setInput((current) => (current === draft ? "" : current));
+      const sentIds = new Set(
+        sentAttachments.map((attachment) => attachment.id),
+      );
+      setAttachments((current) =>
+        current.filter((attachment) => !sentIds.has(attachment.id)),
+      );
       setAttachmentError(null);
-      if (inputRef.current) inputRef.current.style.height = "auto";
+    }
+
+    // @lat: [[chat-input#Submission acknowledgement]]
+    async function submit(
+      text: string,
+      sendAttachments: Attachment[],
+      callback: ChatInputProps["onSubmit"],
+      draft = input,
+    ): Promise<void> {
+      const scope = submissionScopeRef.current;
+      const generation = submissionGenerationRef.current;
+      const draftRevision = inputRevisionRef.current;
+      const key = JSON.stringify([
+        scope,
+        generation,
+        draft,
+        sendAttachments.map((attachment) => attachment.id),
+      ]);
+      if (pendingSubmissionsRef.current.has(key)) return;
+      pendingSubmissionsRef.current.add(key);
+      setPendingSubmissions(new Set(pendingSubmissionsRef.current));
+      setSubmissionError(null);
+      try {
+        await callback(text, sendAttachments);
+        if (
+          submissionScopeRef.current === scope &&
+          submissionGenerationRef.current === generation
+        )
+          clearAfterSend(text, draft, sendAttachments, draftRevision);
+      } catch (error) {
+        if (
+          submissionScopeRef.current === scope &&
+          submissionGenerationRef.current === generation
+        )
+          setSubmissionError(
+            error instanceof Error ? error.message : String(error),
+          );
+      } finally {
+        pendingSubmissionsRef.current.delete(key);
+        setPendingSubmissions(new Set(pendingSubmissionsRef.current));
+      }
     }
 
     function handleSend(): void {
@@ -362,25 +457,19 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       const hasPayload = text.length > 0 || attachments.length > 0;
       if (!hasPayload) return;
       setSlashMenuOpen(false);
-      const sendAttachments = attachments;
-      clearAfterSend(text);
-      onSubmit(text, sendAttachments);
+      void submit(text, attachments, onSubmit);
     }
 
     function handleQuickAsk(): void {
       const text = input.trim();
       if (!text) return;
-      const sendAttachments = attachments;
-      clearAfterSend(text);
-      onQuickAsk(text, sendAttachments);
+      void submit(text, attachments, onQuickAsk);
     }
 
     function handleSlashSelect(cmd: SlashCommand): void {
       setSlashMenuOpen(false);
       if (!cmd.takesArgs) {
-        setInput("");
-        if (inputRef.current) inputRef.current.style.height = "auto";
-        onSubmit(cmd.name, []);
+        void submit(cmd.name, [], onSubmit);
         return;
       }
       setInput(`${cmd.name} `);
@@ -489,8 +578,18 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     // is intentionally dropped here vs. the pre-merge version, so users
     // can queue messages while the agent is mid-response.
     const readinessOk = readiness?.ok !== false;
+    const submissionPending = pendingSubmissions.has(
+      JSON.stringify([
+        submissionScope,
+        submissionGenerationRef.current,
+        input,
+        attachments.map((attachment) => attachment.id),
+      ]),
+    );
     const canSend =
-      (input.trim().length > 0 || attachments.length > 0) && readinessOk;
+      (input.trim().length > 0 || attachments.length > 0) &&
+      readinessOk &&
+      !submissionPending;
 
     // Map fixLocation → user-facing call to action. The strings are
     // wrapped in i18n; the location ids come from main/validation.ts.
@@ -649,112 +748,131 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
             {voice.error}
           </div>
         )}
-        <div className="chat-input-wrapper">
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            style={{ display: "none" }}
-            onChange={handleFileInputChange}
-          />
-          <textarea
-            ref={inputRef}
-            className="chat-input"
-            dir="auto"
-            placeholder={t("chat.typeMessage")}
-            value={input}
-            onChange={handleInputChange}
-            onKeyDown={handleKeyDown}
-            onCompositionStart={() => {
-              composingRef.current = true;
-            }}
-            onCompositionEnd={() => {
-              composingRef.current = false;
-            }}
-            onPaste={handlePaste}
-            rows={1}
-            autoFocus
-          />
-          <div className="chat-input-toolbar">
-            <button
-              className="chat-attach-btn"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={isLoading}
-              title={t("chat.attach")}
-              aria-label={t("chat.attach")}
-              type="button"
-            >
-              <Paperclip size={16} />
-            </button>
-            {voice.supported && (
+        {submissionError && (
+          <div className="chat-attachment-error" role="alert">
+            {submissionError}
+          </div>
+        )}
+        <div className="chat-input-shell">
+          <div className="chat-input-wrapper">
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              style={{ display: "none" }}
+              onChange={handleFileInputChange}
+            />
+            <textarea
+              ref={inputRef}
+              className="chat-input"
+              dir="auto"
+              placeholder={t("chat.typeMessage")}
+              value={input}
+              onChange={handleInputChange}
+              onKeyDown={handleKeyDown}
+              onCompositionStart={() => {
+                composingRef.current = true;
+              }}
+              onCompositionEnd={() => {
+                composingRef.current = false;
+              }}
+              onPaste={handlePaste}
+              rows={1}
+              spellCheck={spellcheckEnabled}
+              autoFocus
+            />
+            <div className="chat-input-toolbar">
               <button
-                className={`chat-mic-btn${
-                  voice.recording ? " chat-mic-btn--recording" : ""
-                }`}
-                onClick={() => {
-                  // Snapshot the current text so live results append to it.
-                  if (!voice.recording && !voice.transcribing) {
-                    voiceBaseRef.current = input;
-                  }
-                  voice.toggle();
-                }}
-                disabled={voice.transcribing}
-                title={
-                  voice.transcribing
-                    ? t("chat.voiceTranscribing")
-                    : voice.recording
-                      ? t("chat.voiceStop")
-                      : t("chat.voiceInput")
-                }
-                aria-label={
-                  voice.recording ? t("chat.voiceStop") : t("chat.voiceInput")
-                }
-                aria-pressed={voice.recording}
+                className="chat-attach-btn"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isLoading}
+                title={t("chat.attach")}
+                aria-label={t("chat.attach")}
                 type="button"
               >
-                <Mic size={16} />
+                <Paperclip size={16} />
               </button>
-            )}
-            {toolbarExtras && (
-              <>
-                <span className="chat-input-toolbar-divider" aria-hidden />
-                {toolbarExtras}
-              </>
-            )}
-            <div className="chat-input-toolbar-spacer" />
-            {contextUsage && contextUsage.used > 0 && (
-              <ContextGauge {...contextUsage} />
-            )}
-            {isLoading ? (
-              <button
-                className="chat-send-btn chat-stop-btn"
-                onClick={onAbort}
-                title={t("common.stop")}
-              >
-                <Stop size={14} />
-              </button>
-            ) : (
-              <>
-                {input.trim() && hasSession && (
-                  <button
-                    className="chat-btw-btn"
-                    onClick={handleQuickAsk}
-                    title={t("chat.quickAskTitle")}
-                  >
-                    💭
-                  </button>
-                )}
+              {voice.supported && (
                 <button
-                  className="chat-send-btn"
-                  onClick={handleSend}
-                  disabled={!canSend}
-                  title={t("chat.send")}
+                  className={`chat-mic-btn${
+                    voice.recording ? " chat-mic-btn--recording" : ""
+                  }`}
+                  onClick={() => {
+                    // Snapshot the current text so live results append to it.
+                    if (!voice.recording && !voice.transcribing) {
+                      voiceBaseRef.current = input;
+                    }
+                    voice.toggle();
+                  }}
+                  disabled={voice.transcribing}
+                  title={
+                    voice.transcribing
+                      ? t("chat.voiceTranscribing")
+                      : voice.recording
+                        ? t("chat.voiceStop")
+                        : t("chat.voiceInput")
+                  }
+                  aria-label={
+                    voice.recording ? t("chat.voiceStop") : t("chat.voiceInput")
+                  }
+                  aria-pressed={voice.recording}
+                  type="button"
                 >
-                  <ArrowUp size={20} />
+                  <Mic size={16} />
                 </button>
-              </>
-            )}
+              )}
+              {toolbarExtras && (
+                <>
+                  <span className="chat-input-toolbar-divider" aria-hidden />
+                  {toolbarExtras}
+                </>
+              )}
+              <div className="chat-input-toolbar-spacer" />
+              {contextUsage && contextUsage.used > 0 && (
+                <ContextGauge {...contextUsage} />
+              )}
+              {isLoading ? (
+                <button
+                  className="chat-send-btn chat-stop-btn"
+                  onClick={onAbort}
+                  title={t("common.stop")}
+                >
+                  <Stop size={14} />
+                </button>
+              ) : (
+                <>
+                  {input.trim() && hasSession && (
+                    <button
+                      className="chat-btw-btn"
+                      onClick={handleQuickAsk}
+                      disabled={submissionPending}
+                      title={t("chat.quickAskTitle")}
+                    >
+                      💭
+                    </button>
+                  )}
+                  <button
+                    className="chat-send-btn"
+                    onClick={handleSend}
+                    disabled={!canSend}
+                    title={t("chat.send")}
+                  >
+                    <ArrowUp size={20} />
+                  </button>
+                </>
+              )}
+            </div>
           </div>
+          <BorderBeam
+            aria-hidden="true"
+            className="chat-input-beam"
+            size="pulse-inner"
+            colorVariant="mono"
+            strength={0.7}
+            theme={beamTheme}
+          >
+            <span className="chat-input-beam-surface" />
+          </BorderBeam>
         </div>
       </>
     );

@@ -30,7 +30,6 @@ Because no global loading state is set, the slash branch shows its own feedback:
 
 ## Transport connection lifecycle
 
-
 Every dashboard turn first connects a JSON-RPC WebSocket to the gateway; that handshake must be time-bounded or a stalled socket wedges the whole transport with no error and no fallback (issue #718).
 
 [[src/renderer/src/screens/Chat/dashboardGatewayClient.ts#DashboardGatewayClient#connect]] resolves on `open`, rejects on `error` or an early `close`, **and** rejects on a connect-timeout (default 10s). A WebSocket stuck in `CONNECTING` — TCP accepted but the upgrade never completing, e.g. when a busy renderer starves the handshake — fires none of those events on its own, so without the timer the connect promise never settles. When it never settles, `ensureClient` in [[src/renderer/src/screens/Chat/hooks/useDashboardChatTransport.ts#useDashboardChatTransport]] never resolves, its cached `connectingRef` promise poisons every later send, `setIsLoading(false)` never runs, and the user sees a permanent loading spinner. The timeout makes the promise reject so auto mode falls back to the legacy HTTP transport (and explicit-dashboard mode surfaces a real error) instead of hanging. Per-request calls are separately bounded by their own 30s timeout.
@@ -47,19 +46,121 @@ So `ensureClient` distinguishes two failures: a **genuinely absent** dashboard (
 
 On `message.complete` the desktop reconciles the text streamed via `message.delta` with the turn's `final_response`, because a last-turn-only final would otherwise clobber text streamed before a tool call (#746).
 
-[[src/renderer/src/screens/Chat/dashboardEventAdapter.ts#completeAssistantWithFinalText]] rewrites the last assistant bubble through [[src/renderer/src/screens/Chat/dashboardEventAdapter.ts#mergeStreamedWithFinal]], which compares whitespace-insensitively and: uses the final text when it already contains the streamed text; keeps the streamed text when it contains the final (preserving pre-tool-call content); stitches a re-streamed boundary by dropping the duplicated word-aligned seam (rejecting coincidental mid-word overlaps); replaces a garbled re-stream with the final text when the two converge on a substantial common suffix (a corrupted-prefix delta — e.g. a mangled CJK stream — that ends the same sentence as the clean final, rather than the disjoint pre-tool-call + answer pair); and otherwise concatenates the two with a blank-line separator so segments never run together. On the remote/SSH path deltas are not rendered (`renderAssistantDeltas: false`), so the bubble starts empty and the final text is used verbatim.
+[[src/renderer/src/screens/Chat/dashboardEventAdapter.ts#completeAssistantWithFinalText]] rewrites the last assistant bubble through [[src/renderer/src/screens/Chat/dashboardEventAdapter.ts#mergeStreamedWithFinal]], which compares whitespace-insensitively and: uses the final text when it already contains the streamed text; keeps the streamed text when it contains the final (preserving pre-tool-call content); replaces a **lossy chunk-dropped stream** with the final text when [[src/renderer/src/screens/Chat/lossyText.ts#isLossyChunkCopy]] recognises the streamed content as a chunk-dropped copy of the final (the upstream tagging alternate chunks as `reasoning` leaves the content stream a garbled subset like "! What are we working on?" for "Hey! What are we working on today?"; concatenating stacked the partial above the clean answer in one bubble: the matcher requires contiguous runs of ≥3 chars (≥6 for CJK/Japanese/Korean text, where a run this short is much weaker evidence of continuity) plus ≥12-char / ≥30%-coverage guards, so a pre-tool-call segment whose characters merely embed as scattered fragments still stacks); stitches a re-streamed boundary by dropping the duplicated word-aligned seam (rejecting coincidental mid-word overlaps); replaces a garbled re-stream with the final text when the two converge on a substantial common suffix (a corrupted-prefix delta, e.g. a mangled CJK stream, that ends the same sentence as the clean final, rather than the disjoint pre-tool-call + answer pair); and otherwise concatenates the two with a blank-line separator so segments never run together. On the remote/SSH path deltas are not rendered (`renderAssistantDeltas: false`), so the bubble starts empty and the final text is used verbatim.
+
+### Unicode length and coverage guards
+
+Lossy-copy admission and run matching count Unicode code points consistently. Supplementary-plane characters cannot bypass the minimum 12-character length or 30% coverage by occupying two UTF-16 code units.
+
+[[src/renderer/src/screens/Chat/lossyText.test.ts]] rejects an 11-character partial and a 12-character partial covering less than 30%, while retaining acceptance at the exact 12-character/30% boundary. This protects distinct streamed completion and reasoning text from false deduplication.
+
+## Legacy completion tail recovery
+
+Legacy gateway completion appends only a confirmed missing suffix, accepting whitespace drift without replacing text already emitted to the renderer.
+
+[[src/main/tui-gateway-stream.ts#gatewayCompletionSuffix]] compares the complete streamed prefix to the final text, allowing whitespace runs to differ while retaining original final offsets. Existing stream separators are reused. Unrelated, non-prefix or already complete responses append nothing, preventing duplicated replies.
+
+### Whitespace drift retains the tail
+
+Actual exported-helper fixtures recover missing tails across trailing spaces, newlines, tabs, interior whitespace changes and Unicode text while preserving the text already streamed.
+
+### Unrelated and completed text remain unchanged
+
+Completed whitespace variants, unrelated final responses and mid-word conflicts after a streamed separator do not append text or repeat the answer.
+
+## Canonical database tail recovery
+
+A matched assistant database row may replace an incomplete live row with its confirmed longer continuation while retaining the live identity and metadata.
+
+[[src/renderer/src/screens/Chat/sessionHistory.ts#reconcileStreamedWithDb]] keeps its existing row-matching rules. For a matched assistant bubble, normalized readable database content must strictly extend the complete live prefix before it replaces content. Database attachment wrappers alone, divergent replies, shorter snapshots and user submissions retain their live text. This recovery reads canonical database content rather than treating an unrelated final stream payload as authoritative.
+
+### Incomplete matched assistant row
+
+Actual reconciliation tests restore a substantive missing final sentence despite whitespace drift, preserving the live row ID and adopting its recorded database timestamp.
+
+### Structural wrappers alone do not replace text
+
+File wrappers and image markers can increase raw database length without adding readable reply content; these additions do not overwrite the live response.
+
+### Divergent and shorter canonical rows do not overwrite
+
+A shared match-key prefix alone does not authorize a content replacement. Divergent endings and older, shorter database snapshots leave streamed text intact.
+
+### User submissions retain their original content
+
+A longer database record cannot rewrite an optimistic user submission, preserving its original visible request and attachment presentation.
+
+## Busy refusal preserves conversation
+
+A Dashboard busy refusal ends only the attempted desktop turn. Its saved conversation and runtime remain available for retry after the upstream work finishes.
+
+[[src/renderer/src/screens/Chat/hooks/useDashboardChatTransport.ts#useDashboardChatTransport]] recognizes the gateway's `session busy` refusal, including command-specific messages. It settles the attempted turn with an error without closing or recreating its runtime or automatically interrupting the upstream active turn. A retry rechecks the selected model on the same runtime. Actual failed provider turns still use the existing clean-runtime recovery path.
+
+### Saved conversation retry
+
+Actual Local, SSH and Remote hook tests resume a saved conversation, receive a busy prompt refusal and retry on the same runtime and profile without creating, closing or interrupting a session.
+
+### Busy model setup
+
+A busy model command before prompt submission preserves the existing runtime; retrying applies the model again and submits into the saved conversation.
+
+### Busy refusal never interrupts shared work
+
+A busy submission can overlap a displayed approval from upstream work. Retiring that attempted UI turn expires its stale controls without sending `session.interrupt` to the still-running session.
+
+## SSE byte decoding
+
+Chat Completions and Runs SSE responses preserve UTF-8 characters when HTTP chunks split their bytes. Each response owns a decoder, so concurrent streams cannot share partial characters.
+
+Both transports decode incrementally before SSE framing and flush at EOF in [[src/main/hermes.ts#sendMessage]]. Regressions split CJK, accented text and emoji into bytes, including a terminal event without a trailing delimiter.
 
 ## Streaming source-of-truth ref
 
 `handleGatewayEvent` in [[src/renderer/src/screens/Chat/hooks/useDashboardChatTransport.ts#useDashboardChatTransport]] applies stream events against a synchronous `messagesRef`, not React state, because state lags a render behind and each successive delta must build on the previous one.
 
-The handler reads the ref, applies a delta, writes the ref back, then calls `setMessages`. An effect mirrors `messages` back into `messagesRef`, and its guard is a correctness invariant. Every `setMessages` in the hook stores the exact same array in the ref, so when React commits the hook's own push, `messages === messagesRef.current` and the effect must skip: re-adopting that snapshot let a second `message.delta` land on a pre-delta array and silently drop a chunk (#757). The effect therefore syncs only when the identity differs (`messages !== messagesRef.current`), which happens only when Chat state changes underneath the hook — a new user turn, `handleClear` emptying the list, or a clarify card resolving in place. A length comparison is wrong here: it misses the shrink and the same-length replacement.
+The ref is the write-through transcript ref owned by [[src/renderer/src/screens/Chat/hooks/useTranscriptState.ts#useTranscriptState]] and shared with every transcript writer through its wrapped `setMessages`: the wrapper resolves functional updaters against the ref _at dispatch time_ and writes the result back before dispatching the value to React. This is the correctness invariant that replaced the old adopt-back effect. Committed React state can be up to a frame behind the ref while deltas coalesce, so a writer resolved against committed state (a `/btw` user turn, `handleClear`, a clarify card resolving, failure marking) would fork from a pre-delta snapshot and silently drop the in-flight chunks — the coalesced twin of #757. With the write-through wrapper, every writer builds on the newest transcript and the ref always equals the newest dispatched-or-streamed array.
+
+Delta commits are coalesced: high-frequency events (`message.delta`, `thinking.delta`, `reasoning.delta`, `tool.progress`, `tool.generating`) update the ref and schedule one `setMessages(messagesRef.current)` per animation frame, while lifecycle events (start/complete/clarify/tool boundaries) cancel any pending frame and commit immediately, so `isLoading`/approval state never observes a stale transcript. Because the flush publishes the ref rather than a pinned snapshot, a frame that fires after another writer took over republishes (or advances to) that newer state — it can never resurrect an older transcript. Nothing may call the raw state setter or re-adopt committed state into the ref. Specified by the delta-coalescing tests in [[src/renderer/src/screens/Chat/hooks/useDashboardChatTransport.test.tsx]].
 
 ## Reasoning & tool activity rows
 
 Streamed reasoning and tool calls are folded into compact, collapsible transcript rows rather than stacked bubbles, so a turn with heavy thinking or many tool calls stays scannable.
 
-[[src/renderer/src/screens/Chat/HistoryRow.tsx#ReasoningRow]] renders the `Thought` / `Thinking…` row and [[src/renderer/src/screens/Chat/HistoryRow.tsx#ToolActivityGroup]] folds a contiguous run of tool calls/results into one row titled by [[src/renderer/src/screens/Chat/HistoryRow.tsx#toolActivityGroupTitle]]. Each row is collapsed by default and borderless (Codex-style): dim at rest, it brightens and reveals an expand chevron beside the title on hover/focus, and clicking toggles the body open. While the turn is still streaming the leading icon is a `Grid` loader (purple for reasoning, blue for tools); once finished it shows the brain/tool glyph.
+[[src/renderer/src/screens/Chat/HistoryRow.tsx#ReasoningRow]] renders the `Thought` / `Thinking…` row and [[src/renderer/src/screens/Chat/HistoryRow.tsx#ToolActivityGroup]] folds a contiguous run of tool calls/results into one row titled by [[src/renderer/src/screens/Chat/HistoryRow.tsx#toolActivityGroupTitle]]. Each row is collapsed by default and borderless (Codex-style): dim at rest, it brightens and reveals an expand chevron beside the title on hover/focus, and clicking toggles the body open. While the turn is still streaming the leading icon is a thinking-orbs [[loading-indicators|OrbLoader]] (`solving` for reasoning, `working` for tools); once finished it shows the brain/tool glyph.
+
+### Reasoning reconciliation
+
+The live reasoning stream is best-effort — dropped delta chunks leave the streamed row garbled — while state.db holds the canonical text. The DB refresh must collapse the two, or the user sees both stacked in one Thought block.
+
+The observed symptom: a Thought block showing "moon-k3 … ous" (lossy live preview) above "moonshotai/kimi-k3 … nous" (canonical DB row) for the same thought.
+
+Because the garbled text can't match the DB row's text-based reconciliation key, [[src/renderer/src/screens/Chat/sessionHistory.ts#reconcileStreamedWithDb]] ends with [[src/renderer/src/screens/Chat/sessionHistory.ts#dropLossyStreamedReasoning]]: a streamed reasoning row is dropped when [[src/renderer/src/screens/Chat/lossyText.ts#isLossyChunkCopy]] recognises it as a chunk-dropped copy of a DB reasoning row (`db-r-<id>`) in the **same turn**. A dropped-chunks preview is by construction a concatenation of contiguous runs of the canonical text; the matcher's run (≥3 chars, ≥6 for CJK/Japanese/Korean text) and length/coverage (≥12 chars, ≥30%) guards separate "same thought, chunks missing" from a genuinely distinct short segment whose characters merely embed as scattered fragments.
+
+#### Lossy live preview collapses into the DB row
+
+A streamed reasoning row recognised as a chunk-dropped copy of the same turn's DB reasoning row disappears from the merge; only the canonical DB text renders. A short thought whose characters embed only as scattered fragments is kept.
+
+#### Distinct live segments survive
+
+A second live reasoning segment that is not a lossy duplicate of any DB row in the turn (multi-segment thinking around tool calls) is kept alongside the reconciled first segment.
+
+#### Turn-scoped matching
+
+The chunk-copy check never crosses turns: a live preview in turn 2 is kept even when its text would match turn 1's canonical reasoning, so repeated questions can't cross-cancel live rows.
+
+## Restored REST tool activity
+
+Remote and SSH history preserve tool calls returned as decoded REST arrays or legacy JSON strings, so reopening a conversation retains its tool activity alongside the final assistant text.
+
+[[src/main/remote-sessions.ts#normalizeMessageRow]] serializes only array-shaped `tool_calls` into the existing database-row representation. [[src/main/sessions.ts#expandRowsToHistory]] then applies the shared parser and preserves call IDs, names, arguments and matching tool results. Unrelated top-level objects, numbers and booleans do not become tool calls.
+
+### Decoded arrays retain legacy history
+
+Real REST fixtures produce identical history from decoded arrays and legacy strings, including clarification arguments, matching tool results and the final assistant message.
+
+### Unrelated tool-call values remain ignored
+
+Malformed top-level tool-call values cannot create activity rows or remove the remaining user, result and assistant history.
 
 ## Bubble hover timestamp
 
@@ -71,7 +172,39 @@ The canonical time comes from state.db: [[src/renderer/src/screens/Chat/sessionH
 
 A few non-local commands have dedicated desktop handling and must NOT be diverted to the gateway slash pipeline, or they'd lose their behaviour.
 
-The approval responses `/approve` and `/deny` (the `RENDERER_NATIVE_SLASH` set) are excluded from the pipeline and sent as prompt-level input, matching their dedicated button handlers — `slash.exec` rejects pending-input commands anyway.
+The legacy approval responses `/approve` and `/deny` (the `RENDERER_NATIVE_SLASH` set) are excluded from the pipeline and sent as prompt-level input. They remain a compatibility path for text-only backends; structured gateway approvals use the flow below.
+
+## Structured command approvals
+
+Dangerous commands pause the current turn until the user explicitly allows or denies them; the desktop never auto-approves or replays a prompt after an approval request.
+
+Legacy response acknowledgements may follow turn completion; lifecycle regression coverage is documented in [[approval-completion]]. Current Agent requests use the matching-ID response path in [[server-requests#Matching request replies]].
+
+[[src/shared/chat-approval.ts#normalizeApprovalRequest]] limits choices to the gateway's offered permissions and preserves a deny path. Dashboard chat renders [[src/renderer/src/screens/Chat/ApprovalCard.tsx#ApprovalCard]] from a normalized `approval.request`; cards queue in arrival order with an in-flight guard.
+
+For legacy Agent events, [[src/renderer/src/screens/Chat/hooks/useDashboardChatTransport.ts#useDashboardChatTransport]] sends the gateway-issued `request_id` and runtime session ID through `approval.respond`. Only an acknowledgement resolving exactly one request succeeds; a missing ID or unresolved acknowledgement invalidates the cards and interrupts the turn. Current Agent requests instead receive a JSON-RPC result with their original `srq-*` ID on the originating socket. The adapter's success result confirms socket delivery, not a separate backend acknowledgement. Cancellation, settled-ID fencing and reconnect restoration follow [[server-requests]].
+
+Main-process WebSocket chat registers opaque renderer IDs through [[src/main/hermes.ts#registerPendingApproval]], bound to the originating renderer and run by [[src/main/ipc/register.ts#registerIpcHandlers]]. These IDs map to upstream legacy or current wire IDs; they never substitute for them. Completion, cancellation, renderer destruction, or connection loss clears pending interactions. Run cleanup retains the originating connection key; cancelled IPC calls settle, and runs that finish before their handle arrives are not registered as active. A transport failure after any interactive request cannot replay the prompt; see [[main-server-requests#Interactive turns never replay]]. Callers without an approval UI fail closed. `Always allow` requires a second confirmation because the gateway persists that permission.
+
+Desktop's Runs API adapter has no supported per-request approval contract. It therefore stops Runs turns that request approval, using the original connection's credentials, and directs users to Dashboard chat. Ordinary Runs streaming remains available; the adapter never grants a queue-head approval without request correlation.
+
+### Stale approval isolation
+
+Dashboard regression tests simulate expired requests and lost acknowledgments with a queued second command, ensuring retries cannot approve that next command and unresolved responses stop the turn.
+
+### Gateway approval correlation
+
+WebSocket transport tests verify opaque renderer IDs map to gateway IDs, and missing IDs, disconnects, or lost prompt acknowledgments stop the turn without replaying it.
+
+### Terminal approval replay
+
+Renderer tests keep answered and expired legacy approvals out of the FIFO and mark successful responses resolved immediately.
+
+Current replay tests additionally fence stale same-socket snapshots and restore unanswered requests only after a real reconnect adopts their owner.
+
+### Runs approval fail-closed
+
+Runs transport tests verify approval events stop the original run with its captured credentials, never POST an approval, and never replay through chat completions.
 
 ## Side questions (`/btw`)
 
@@ -86,6 +219,8 @@ The central slash command architecture in [[src/renderer/src/screens/Chat/slash/
 The router's attachment guard rejects a command run with staged attachments unless it declares `supportsAttachments`, but `target: "desktop"` commands are exempt — they are local UI actions / info displays that never consume attachments (the files stay in the composer for the next message), matching the pre-router behavior where local commands ran unconditionally. Only `agent`/`model` commands, which route content upstream, are gated.
 
 The command palette and executor share a catalog built by [[src/renderer/src/screens/Chat/slash/commandCatalog.ts#createSlashCatalog]]. Hermes Agent metadata comes from `commands.catalog`; Desktop commands are merged after collision validation, and upstream names/aliases are normalized from `/name` to the router's canonical `name`.
+
+The same successful catalog read is recorded through the bounded compatibility bridge described by [[agent-capabilities#Bounded command inventory]]. Only normalized names reach the main-process cache; a failed read clears prior command evidence so capability gates become unknown rather than stale.
 
 [[src/renderer/src/screens/Chat/slash/commandCatalog.ts#reconcileSlashCatalog]] merges the backend catalog with the in-repo desktop commands into a conflict-free catalog before it reaches `createSlashCatalog`. Desktop commands are authored in-repo and win deterministically; the backend catalog is untrusted runtime data, so a collision there must never crash the app. Any backend command whose name equals a desktop command **name or alias** is dropped (missing the alias check let a backend `/commands` command squat `help`'s `commands` alias and crash startup — #813), and a `canon` alias that targets a desktop command becomes an agent-visible alias entry instead.
 
@@ -120,3 +255,13 @@ Typing `/` opens a centered command palette in [[src/renderer/src/screens/Chat/C
 Escape is captured at the document level while the palette is open, so it closes even if focus has moved from the composer into a command row. Dismissal preserves the slash draft and returns focus to the composer.
 
 The palette pre-normalizes searchable command metadata and virtualizes its grouped rows through [[src/renderer/src/screens/Chat/slash/virtualSlashCommands.ts#createSlashCommandVirtualLayout]]. Only visible rows plus a small overscan are mounted, while keyboard selection uses calculated offsets.
+
+## Dashboard clarification cards
+
+Dashboard clarify requests preserve structured choices. Answers and skips must return through the originating dashboard client, while local cards retain IPC delivery.
+
+[[src/renderer/src/screens/Chat/dashboardEventAdapter.ts#appendClarifyRequest]] creates a dashboard-tagged card. [[src/renderer/src/screens/Chat/Chat.tsx#Chat]] supplies the transport responder to [[src/renderer/src/screens/Chat/ClarifyCard.tsx]]. [[src/renderer/src/screens/Chat/hooks/useDashboardChatTransport.ts#useDashboardChatTransport]] shares delivery with the composer and invalidates pending questions on connection/session changes, completion, abort or teardown. Legacy answers require the Agent's `status: ok`; current requests send a matching-ID `{answers}` response and return adapter success once it is sent. The card retains retry feedback on delivery failure. Tests: [[dashboard-clarify]].
+
+Legacy `clarify.expire` and current `request.cancel` disable only the matching pending card. A disconnect first disables controls and clears the old runtime identity; unanswered current requests may then restore from the new connection's `open_requests` after runtime adoption. Settled requests cannot be reopened by stale same-socket snapshots. Legacy terminal-card replays stay closed.
+
+Current clarification presents one form for up to five questions, retaining server-locked answers and encoding selected multiple choices as the Agent's JSON-array strings. Send and Ctrl/Command+Enter submit the complete answer map; Skip leaves unanswered entries null. Question and answer bounds, malformed-input handling and replay rules are documented in [[server-requests#Batch clarification]].

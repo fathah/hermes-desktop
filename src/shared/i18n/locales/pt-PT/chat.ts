@@ -1,4 +1,5 @@
 export default {
+  showEarlierMessages: "Mostrar {{count}} mensagens anteriores",
   title: "Novo Chat",
   sessionTitle: "Sessão {{id}}",
   noModel: "Nenhum modelo definido",
@@ -95,6 +96,21 @@ export default {
     "{{count}} mensagem(ns) em fila — serão enviadas quando o agente terminar",
   queuedCancel: "Remover da fila",
   copyMessage: "Copiar mensagem",
+  subagents: {
+    title: "{{count}} subagente(s) em execução",
+    untitled: "Tarefa do subagente",
+    queued: "Em fila",
+    waitingActivity: "A aguardar atividade…",
+    transcript: "Saída em direto",
+    transcriptUnavailable: "Saída em direto indisponível",
+    transcriptTruncated: "A mostrar a saída mais recente",
+    steerPlaceholder: "Enviar orientação a este subagente",
+    steer: "Orientar",
+    steerQueued: "Orientação em fila",
+    stop: "Parar",
+    stopRequested: "Paragem solicitada",
+    requestRejected: "O subagente não aceitou esse pedido",
+  },
   worktree: {
     loading: "A carregar",
     empty: "A pasta está vazia",

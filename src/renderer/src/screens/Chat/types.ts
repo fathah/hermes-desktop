@@ -4,6 +4,8 @@ export type {
 } from "../../../../shared/attachments";
 
 import type { Attachment } from "../../../../shared/attachments";
+import type { ApprovalChoice } from "../../../../shared/chat-approval";
+import type { GatewayClarifyQuestion } from "../../../../shared/gateway-server-requests";
 
 /**
  * Visible chat bubble (user or assistant). Used for live streaming and as
@@ -74,10 +76,29 @@ export interface ClarifyMessage {
   kind: "clarify";
   role: "agent";
   requestId: string;
+  responsePath?: "dashboard" | "ipc";
+  unavailable?: boolean;
   question: string;
   choices: string[];
+  questions?: GatewayClarifyQuestion[];
+  answers?: Record<string, string | null>;
   answer?: string;
   resolved?: boolean;
+}
+
+export interface ApprovalMessage {
+  id: string;
+  kind: "approval";
+  role: "agent";
+  requestId: string;
+  responsePath: "dashboard" | "ipc";
+  runId?: string;
+  command: string;
+  description: string;
+  choices: ApprovalChoice[];
+  choice?: ApprovalChoice;
+  resolved?: boolean;
+  unavailable?: boolean;
 }
 
 export type ChatMessage =
@@ -85,7 +106,8 @@ export type ChatMessage =
   | ReasoningMessage
   | ToolCallMessage
   | ToolResultMessage
-  | ClarifyMessage;
+  | ClarifyMessage
+  | ApprovalMessage;
 
 export interface ActiveTurn {
   turnId: string;
@@ -113,6 +135,9 @@ export interface UsageState {
   /** Latest turn's prompt tokens = current context-window occupancy (NOT
    *  summed across turns, unlike promptTokens). Drives the context gauge. */
   contextTokens?: number;
+  /** True when `contextTokens` is a transcript estimate (chars / 4), not a count
+   *  the provider reported. Shown with a "~" so a guess never looks exact. */
+  contextEstimated?: boolean;
   /** Model's total context window as reported by the backend gateway
    *  (`context_max` from the compressor) — the authoritative denominator for
    *  the gauge. Falls back to the static heuristic table when absent. */

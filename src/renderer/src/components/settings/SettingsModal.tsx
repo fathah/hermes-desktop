@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import {
   Database,
+  Bell,
   FileText,
   Info,
   Languages,
   Palette,
+  PawPrint,
   Plug,
   ShieldCheck,
   Users,
@@ -22,10 +24,14 @@ import DataPane from "./DataPane";
 import AboutPane from "./AboutPane";
 import CommunityPane from "./CommunityPane";
 import LogsPane from "./LogsPane";
+import NotificationsPane from "./NotificationsPane";
+import PetSettings from "../pet/PetSettings";
 
 export type SettingsSection =
   | "appearance"
+  | "pets"
   | "language"
+  | "notifications"
   | "privacy"
   | "connection"
   | "data"
@@ -50,9 +56,21 @@ const SETTINGS_NAV: ReadonlyArray<{
   },
   {
     group: "general",
+    id: "pets",
+    labelKey: "settings.nav.pets",
+    Icon: PawPrint,
+  },
+  {
+    group: "general",
     id: "language",
     labelKey: "settings.nav.language",
     Icon: Languages,
+  },
+  {
+    group: "general",
+    id: "notifications",
+    labelKey: "settings.nav.notifications",
+    Icon: Bell,
   },
   {
     group: "general",
@@ -94,8 +112,9 @@ const NAV_GROUP_ORDER: { id: NavGroup; labelKey: string }[] = [
 
 /** Map a `/settings <name>` argument (and legacy anchor names) to a nav id. */
 function resolveSection(name?: string): SettingsSection {
-  const key = (name || "").trim().toLowerCase();
-  if (key === "hermesagent") return "about";
+  const key = typeof name === "string" ? name.trim().toLowerCase() : "";
+  // Configuration health lives at the top of About & Updates.
+  if (key === "hermesagent" || key === "diagnose") return "about";
   // Network merged into Connection — keep the old `/settings network` working.
   if (key === "network") return "connection";
   const match = SETTINGS_NAV.find((s) => s.id === key);
@@ -105,6 +124,7 @@ function resolveSection(name?: string): SettingsSection {
 interface SettingsModalProps {
   open: boolean;
   profile?: string;
+  connectionId?: string;
   initialSection?: string;
   onClose: () => void;
   onExited?: () => void;
@@ -118,6 +138,7 @@ interface SettingsModalProps {
 export default function SettingsModal({
   open,
   profile,
+  connectionId,
   initialSection,
   onClose,
   onExited,
@@ -145,24 +166,15 @@ export default function SettingsModal({
       overlayClassName="settings-modal-overlay"
       labelledBy="settings-modal-title"
     >
-      <div className="settings-modal-header">
-        <AppModalTitle
-          id="settings-modal-title"
-          className="settings-modal-title"
-        >
-          {t("settings.title")}
-        </AppModalTitle>
-        <button
-          type="button"
-          className="settings-modal-close"
-          onClick={onClose}
-          aria-label={t("common.cancel")}
-        >
-          <X size={18} />
-        </button>
-      </div>
-
-      <div className="settings-modal-layout">
+      <aside className="settings-modal-sidebar">
+        <div className="settings-modal-sidebar-head">
+          <AppModalTitle
+            id="settings-modal-title"
+            className="settings-modal-title"
+          >
+            {t("settings.title")}
+          </AppModalTitle>
+        </div>
         <nav className="settings-modal-nav" aria-label={t("settings.title")}>
           {NAV_GROUP_ORDER.map((g) => (
             <div key={g.id} className="settings-modal-nav-group">
@@ -185,15 +197,43 @@ export default function SettingsModal({
             </div>
           ))}
         </nav>
+      </aside>
+
+      <div className="settings-modal-main">
+        <div className="settings-modal-topbar">
+          <button
+            type="button"
+            className="settings-modal-close"
+            onClick={onClose}
+            aria-label={t("common.cancel")}
+          >
+            <X size={18} />
+          </button>
+        </div>
 
         <div className="settings-modal-content">
           <SettingsDataContext.Provider value={data}>
             {section === "appearance" && <AppearancePane />}
+            {section === "pets" && (
+              <PetSettings
+                key={`${connectionId ?? data.connectionId}:${profile ?? "default"}`}
+                profile={profile ?? "default"}
+                connectionId={connectionId ?? data.connectionId}
+              />
+            )}
             {section === "language" && <LanguagePane />}
+            {section === "notifications" && <NotificationsPane />}
             {section === "privacy" && <PrivacyPane />}
             {section === "connection" && <ConnectionPane />}
             {section === "data" && <DataPane />}
-            {section === "about" && <AboutPane />}
+            {section === "about" && (
+              <AboutPane
+                showHealthStatus={
+                  typeof initialSection === "string" &&
+                  initialSection.trim().toLowerCase() === "diagnose"
+                }
+              />
+            )}
             {section === "community" && <CommunityPane />}
             {section === "logs" && <LogsPane />}
           </SettingsDataContext.Provider>

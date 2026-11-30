@@ -6,17 +6,42 @@ import {
   OPENAI_COMPATIBLE_BASE_URLS,
   providerRouteForEnvKey,
 } from "../../constants";
+import {
+  buildAuthenticatedOAuthPickerProviders,
+  type LibModel,
+  type OAuthProviderStatuses,
+  type PickerProvider,
+} from "./provider-picker";
 import { useI18n } from "../../components/useI18n";
 import BrandLogo from "../../components/common/BrandLogo";
 import OAuthLoginModal from "../../components/OAuthLoginModal";
 import HermesAccountModal from "../../components/HermesAccountModal";
 import ProviderKeysSection from "../../components/ProviderKeysSection";
-import Models, { type ModelsTab } from "../Models/Models";
+import RegistryBrowserModal from "../../components/RegistryBrowserModal";
+import AuxiliaryTasksSection from "../../components/AuxiliaryTasksSection";
 import { useDiscoveredModels } from "../../hooks/useDiscoveredModels";
-import { KeyRound, Layers, Workflow, User } from "../../assets/icons";
-import { ChevronDown, X } from "lucide-react";
+import MiniMaxSpeechSettings from "./MiniMaxSpeechSettings";
+import { useConnectionTargetRevision } from "../../hooks/useConnectionTargetRevision";
+import { KeyRound, Workflow, User } from "../../assets/icons";
+import {
+  ChevronDown,
+  X,
+  LayoutGrid,
+  RefreshCw,
+  Eye,
+  EyeOff,
+  Coins,
+} from "lucide-react";
 import { customProviderEnvKey } from "../../../../shared/url-key-map";
 import type { HermesAccount } from "../../../../shared/account";
+
+/** Preview a stored key as prefix + dots + last 4, so a set key is recognisable
+ * without exposing it. */
+function maskKey(value: string): string {
+  const v = value.trim();
+  if (v.length <= 8) return "•".repeat(Math.max(4, v.length));
+  return `${v.slice(0, 3)}${"•".repeat(7)}${v.slice(-4)}`;
+}
 
 // config.yaml stores OpenAI-compatible providers as `custom` + base_url (the
 // agent can't resolve their brand id). Map a loaded (provider, baseUrl) back to
@@ -31,30 +56,6 @@ function displayProviderFromConfig(provider: string, baseUrl: string): string {
     ([, url]) => url === baseUrl,
   );
   return match ? match[0] : provider;
-}
-
-// A library model as returned by `listModels()`.
-interface LibModel {
-  id: string;
-  name: string;
-  provider: string;
-  model: string;
-  baseUrl: string;
-  providerLabel?: string;
-}
-
-// A configured provider offered in the active-model picker: the same set the
-// user sees as LLM-provider cards (keyed FieldDef providers + named custom
-// providers), each carrying its saved models (may be empty — discovery fills in).
-interface PickerProvider {
-  key: string; // stable dropdown id ("brand:<id>" or "label:<name>")
-  brand: string; // logo/brand id
-  label: string; // display name
-  provider: string; // route provider ("custom" or native slug)
-  baseUrl: string; // route base URL
-  keyEnv: string; // env var holding the API key
-  providerLabel?: string; // set for named custom providers
-  models: LibModel[]; // saved models under this provider
 }
 
 // A dropdown that shows a brand logo inside the control and in each option
@@ -131,7 +132,7 @@ interface CredentialPoolEntry {
   key?: string;
 }
 
-function Providers({
+function ProvidersScreen({
   profile,
   visible,
 }: {
@@ -139,15 +140,30 @@ function Providers({
   visible?: boolean;
 }): React.JSX.Element {
   const { t } = useI18n();
-  const [activeTab, setActiveTab] = useState<"providers" | ModelsTab>(
+  const mounted = useRef(true);
+  const connectionChanged = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    const unsubscribe = window.hermesAPI.onConnectionConfigChanged(() => {
+      connectionChanged.current = true;
+    });
+    return () => {
+      mounted.current = false;
+      unsubscribe();
+    };
+  }, []);
+  const [activeTab, setActiveTab] = useState<"providers" | "auxiliary">(
     "providers",
   );
+  // Curated-registry browser (relocated from the removed Models screen).
+  const [registryOpen, setRegistryOpen] = useState(false);
 
   // Env / API keys
   const [env, setEnv] = useState<Record<string, string>>({});
   const [savedKey, setSavedKey] = useState<string | null>(null);
   const [visibleKeys, setVisibleKeys] = useState<Set<string>>(new Set());
-
+  // Which key row is expanded into an editable input ("Add key" / edit).
+  const [editingKey, setEditingKey] = useState<string | null>(null);
   // Model config
   const [modelProvider, setModelProvider] = useState("auto");
   const [modelName, setModelName] = useState("");
@@ -157,6 +173,15 @@ function Providers({
   // configured models. Sourced from the model library (models.json).
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [libModels, setLibModels] = useState<LibModel[]>([]);
+  // Configured custom providers from the desktop store — so the model picker
+  // lists a keyed custom provider even before any model is saved under it.
+  const [customProviders, setCustomProviders] = useState<
+    { name: string; baseUrl: string }[]
+  >([]);
+  // Boolean-only auth state from main. OAuth tokens remain in auth.json and
+  // never cross the context-isolated preload boundary.
+  const [oauthProviderStatuses, setOauthProviderStatuses] =
+    useState<OAuthProviderStatuses>({});
   const [pickGroupKey, setPickGroupKey] = useState("");
   const [pickModel, setPickModel] = useState("");
   const modelLoaded = useRef(false);
@@ -168,9 +193,13 @@ function Providers({
   const [credPool, setCredPool] = useState<
     Record<string, Array<CredentialPoolEntry>>
   >({});
+  const [poolAvailable, setPoolAvailable] = useState<
+    "loading" | "local" | "ssh" | "remote"
+  >("loading");
   const [poolProvider, setPoolProvider] = useState("");
   const [poolNewKey, setPoolNewKey] = useState("");
   const [poolNewLabel, setPoolNewLabel] = useState("");
+  const [poolError, setPoolError] = useState("");
 
   // OAuth sign-in modal — holds the provider def being authenticated.
   const [oauthModal, setOauthModal] = useState<
@@ -180,6 +209,8 @@ function Providers({
   // Hermes account (device login). `account` is the signed-in profile or null.
   const [account, setAccount] = useState<HermesAccount | null>(null);
   const [showAccountModal, setShowAccountModal] = useState(false);
+  // AI-credit balance for the account card (null = signed out / unavailable).
+  const [credits, setCredits] = useState<number | null>(null);
   useEffect(() => {
     let cancelled = false;
     void window.hermesAPI.getAccount(profile).then((a) => {
@@ -189,6 +220,37 @@ function Providers({
       cancelled = true;
     };
   }, [profile]);
+
+  // Hermes One convenience layer: with a signed-in account, surface the
+  // credit balance and make sure the profile has an auto-provisioned
+  // HERMESONE_API_KEY (no-op when one exists; the main process guards
+  // remote/SSH modes). A freshly created key means the env just changed
+  // under us — re-read it so the Hermes One card + picker appear now, not
+  // on the next visit.
+  useEffect(() => {
+    let cancelled = false;
+    if (!account) {
+      setCredits(null);
+      return;
+    }
+    void window.hermesAPI
+      .getHermesOneCredits()
+      .then((r) => {
+        if (!cancelled) setCredits(r.balance);
+      })
+      .catch(() => {});
+    void window.hermesAPI
+      .ensureHermesOneKey(profile)
+      .then(async (r) => {
+        if (r.status !== "created" || cancelled) return;
+        const envData = await window.hermesAPI.getEnv(profile);
+        if (!cancelled) setEnv(envData);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [account, profile]);
 
   // Per-key debounce timers for env auto-save on change. Previously env
   // values were persisted only on input blur, so users who clicked the
@@ -212,11 +274,13 @@ function Providers({
   const persistedCustomUrl = useRef(false);
 
   const loadConfig = useCallback(async (): Promise<void> => {
-    const [envData, mc, pool] = await Promise.all([
+    const [envData, mc, pool, connection] = await Promise.all([
       window.hermesAPI.getEnv(profile),
       window.hermesAPI.getModelConfig(profile),
-      window.hermesAPI.getCredentialPool(),
+      window.hermesAPI.getCredentialPool(profile),
+      window.hermesAPI.getConnectionConfig(),
     ]);
+    if (!mounted.current || connectionChanged.current) return;
     setEnv(envData);
     setModelProvider(displayProviderFromConfig(mc.provider, mc.baseUrl));
     setModelName(mc.model);
@@ -224,9 +288,11 @@ function Providers({
     persistedCustomUrl.current =
       mc.provider === "custom" && Boolean(mc.baseUrl?.trim());
     setCredPool(pool);
+    setPoolAvailable(connection.mode);
 
     requestAnimationFrame(() => {
-      modelLoaded.current = true;
+      if (mounted.current && !connectionChanged.current)
+        modelLoaded.current = true;
     });
   }, [profile]);
 
@@ -240,6 +306,7 @@ function Providers({
     if (!visible) return;
     (async (): Promise<void> => {
       const mc = await window.hermesAPI.getModelConfig(profile);
+      if (!mounted.current || connectionChanged.current) return;
       modelLoaded.current = false;
       setModelProvider(displayProviderFromConfig(mc.provider, mc.baseUrl));
       setModelName(mc.model);
@@ -247,7 +314,8 @@ function Providers({
       persistedCustomUrl.current =
         mc.provider === "custom" && Boolean(mc.baseUrl?.trim());
       requestAnimationFrame(() => {
-        modelLoaded.current = true;
+        if (mounted.current && !connectionChanged.current)
+          modelLoaded.current = true;
       });
     })();
   }, [visible, profile]);
@@ -382,38 +450,70 @@ function Providers({
     return () => {
       for (const [key, timer] of timers) {
         clearTimeout(timer);
-        void window.hermesAPI.setEnv(key, envRef.current[key] || "", profile);
+        if (!connectionChanged.current) {
+          void window.hermesAPI
+            .setEnv(key, envRef.current[key] || "", profile)
+            .catch(() => {});
+        }
       }
       timers.clear();
     };
   }, [profile]);
 
   async function handleAddPoolKey(): Promise<void> {
-    if (!poolProvider || !poolNewKey.trim()) return;
+    if (
+      poolAvailable !== "local" ||
+      connectionChanged.current ||
+      !mounted.current ||
+      !poolProvider ||
+      !poolNewKey.trim()
+    )
+      return;
     // Use the main-process helper which constructs the canonical
     // engine schema — `{id, label, auth_type, priority, source,
     // access_token, base_url, request_count}` — so the entry is
     // actually readable by the gateway's credential resolver. The
     // previous code wrote `{key, label}` which the engine couldn't
     // parse (issue #367).
-    const updated = await window.hermesAPI.addCredentialPoolEntry(
-      poolProvider,
-      poolNewKey.trim(),
-      poolNewLabel.trim(),
-    );
-    setCredPool((prev) => ({ ...prev, [poolProvider]: updated }));
-    setPoolNewKey("");
-    setPoolNewLabel("");
+    setPoolError("");
+    try {
+      const updated = await window.hermesAPI.addCredentialPoolEntry(
+        poolProvider,
+        poolNewKey.trim(),
+        poolNewLabel.trim(),
+        profile,
+      );
+      if (!mounted.current || connectionChanged.current) return;
+      setCredPool((prev) => ({ ...prev, [poolProvider]: updated }));
+      setPoolNewKey("");
+      setPoolNewLabel("");
+    } catch (error) {
+      if (mounted.current && !connectionChanged.current)
+        setPoolError(error instanceof Error ? error.message : String(error));
+    }
   }
 
   async function handleRemovePoolKey(
     provider: string,
     index: number,
   ): Promise<void> {
+    if (
+      poolAvailable !== "local" ||
+      connectionChanged.current ||
+      !mounted.current
+    )
+      return;
     const entries = [...(credPool[provider] || [])];
     entries.splice(index, 1);
-    await window.hermesAPI.setCredentialPool(provider, entries);
-    setCredPool((prev) => ({ ...prev, [provider]: entries }));
+    setPoolError("");
+    try {
+      await window.hermesAPI.setCredentialPool(provider, entries, profile);
+      if (mounted.current && !connectionChanged.current)
+        setCredPool((prev) => ({ ...prev, [provider]: entries }));
+    } catch (error) {
+      if (mounted.current && !connectionChanged.current)
+        setPoolError(error instanceof Error ? error.message : String(error));
+    }
   }
 
   function toggleVisibility(key: string): void {
@@ -429,9 +529,8 @@ function Providers({
   const summaryMeta = [modelName, modelBaseUrl].filter(Boolean).join("  ·  ");
 
   // The providers offered in the picker = the ones the user has configured
-  // (the same set shown as LLM cards): keyed FieldDef providers + named custom
-  // providers. Sourced from `env` + the model library, NOT from which providers
-  // happen to already have saved models — so a freshly-keyed provider appears.
+  // across the keyed, OAuth, and custom-provider surfaces. Sourced from
+  // configuration state, NOT from which providers happen to have saved models.
   const pickerProviders = useMemo<PickerProvider[]>(() => {
     // Bucket saved models by brand / custom label.
     const byBrand = new Map<string, LibModel[]>();
@@ -475,23 +574,46 @@ function Providers({
         models: byBrand.get(brand) ?? [],
       });
     }
-    // 2) Named custom providers whose dedicated key is set.
+    // 2) OAuth plans with usable credentials in auth.json. The main process
+    //    returns booleans only; no access or refresh token enters renderer state.
+    for (const oauthProvider of buildAuthenticatedOAuthPickerProviders(
+      oauthProviderStatuses,
+      byBrand,
+      seen,
+    )) {
+      seen.add(oauthProvider.brand);
+      out.push(oauthProvider);
+    }
+    // 3) Named custom providers whose dedicated key is set. Source labels from
+    //    the desktop store (providers.json) unioned with any legacy providers
+    //    that only exist as models.json rows, so a keyed provider lists even
+    //    with zero saved models (discovery fills its list from the base URL).
+    const labelBaseUrls = new Map<string, string>();
+    for (const cp of customProviders) labelBaseUrls.set(cp.name, cp.baseUrl);
     for (const [label, models] of byLabel) {
+      if (!labelBaseUrls.has(label))
+        labelBaseUrls.set(label, models[0]?.baseUrl ?? "");
+    }
+    for (const [label, storedBaseUrl] of labelBaseUrls) {
       const keyEnv = customProviderEnvKey(label);
       if (!isSet(keyEnv)) continue;
+      const models = byLabel.get(label) ?? [];
       out.push({
         key: `label:${label}`,
         brand: "custom",
         label,
         provider: "custom",
-        baseUrl: models[0]?.baseUrl ?? "",
+        // Prefer the authoritative providers.json base URL so an edited endpoint
+        // routes newly picked models correctly; fall back to a saved model's URL
+        // only for orphan records whose stored base URL is blank.
+        baseUrl: storedBaseUrl || models[0]?.baseUrl || "",
         keyEnv,
         providerLabel: label,
         models,
       });
     }
     return out;
-  }, [libModels, env, t]);
+  }, [libModels, customProviders, env, oauthProviderStatuses, t]);
 
   const activeProvider =
     pickerProviders.find((p) => p.key === pickGroupKey) ?? null;
@@ -546,8 +668,14 @@ function Providers({
   }, [modelPickerOpen, pickModelOptions, modelName]);
 
   async function openModelPicker(): Promise<void> {
-    const all = (await window.hermesAPI.listModels()) as LibModel[];
+    const [all, customs, oauthStatuses] = await Promise.all([
+      window.hermesAPI.listModels() as Promise<LibModel[]>,
+      window.hermesAPI.listCustomProviders(profile).catch(() => []),
+      window.hermesAPI.getOAuthProviderStatuses(profile).catch(() => ({})),
+    ]);
     setLibModels(all);
+    setCustomProviders(customs);
+    setOauthProviderStatuses(oauthStatuses);
     setModelPickerOpen(true);
   }
 
@@ -602,13 +730,6 @@ function Providers({
           {t("navigation.providers")}
         </button>
         <button
-          className={`models-tab ${activeTab === "models" ? "active" : ""}`}
-          onClick={() => setActiveTab("models")}
-        >
-          <Layers size={16} />
-          {t("models.title")}
-        </button>
-        <button
           className={`models-tab ${activeTab === "auxiliary" ? "active" : ""}`}
           onClick={() => setActiveTab("auxiliary")}
         >
@@ -623,9 +744,11 @@ function Providers({
             <div className="settings-section-title">
               {t("providers.hermesAccount.sectionTitle")}
             </div>
-            <p className="settings-section-hint">
-              {t("providers.hermesAccount.sectionHint")}
-            </p>
+            {!account && (
+              <p className="settings-section-hint">
+                {t("providers.hermesAccount.sectionHint")}
+              </p>
+            )}
             {account ? (
               <div className="hermes-account-card">
                 {account.user.avatarUrl ? (
@@ -654,9 +777,26 @@ function Providers({
                       {account.user.email}
                     </span>
                   )}
-                  <span className="hermes-account-state">
-                    <span className="hermes-account-dot" aria-hidden="true" />
-                    {t("providers.hermesAccount.connected")}
+                  <span className="hermes-account-chips">
+                    <span className="hermes-account-chip is-connected">
+                      <span className="hermes-account-dot" aria-hidden="true" />
+                      {t("providers.hermesAccount.connected")}
+                    </span>
+                    <span className="hermes-account-chip">
+                      <RefreshCw size={11} aria-hidden="true" />
+                      {t("providers.hermesAccount.syncOn")}
+                    </span>
+                    {credits !== null && (
+                      <span
+                        className="hermes-account-chip"
+                        title={t("providers.hermesAccount.creditsTitle")}
+                      >
+                        <Coins size={11} aria-hidden="true" />
+                        {t("providers.hermesAccount.credits", {
+                          amount: credits.toFixed(2),
+                        })}
+                      </span>
+                    )}
                   </span>
                 </span>
                 <button
@@ -685,22 +825,32 @@ function Providers({
           <div className="settings-section">
             <div className="settings-section-title settings-section-title-row">
               <span>
-                {t("common.model")}
+                {t("common.activeModel")}
                 {modelSaved && (
                   <span className="settings-saved" style={{ marginLeft: 8 }}>
                     {t("common.saved")}
                   </span>
                 )}
               </span>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => void openModelPicker()}
-              >
-                {isConfigured
-                  ? t("common.change")
-                  : t("providers.model.select")}
-              </button>
+              <div className="settings-section-title-actions">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setRegistryOpen(true)}
+                >
+                  <LayoutGrid size={14} />
+                  {t("models.browseRegistry")}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => void openModelPicker()}
+                >
+                  {isConfigured
+                    ? t("common.change")
+                    : t("providers.model.select")}
+                </button>
+              </div>
             </div>
 
             {isConfigured ? (
@@ -747,6 +897,7 @@ function Providers({
                   onBlur={handleBlur}
                   onToggleVisibility={toggleVisibility}
                   onRemove={handleRemove}
+                  profile={profile}
                 />
               </div>
             ) : null;
@@ -760,99 +911,113 @@ function Providers({
               <div className="settings-field-hint" style={{ marginBottom: 10 }}>
                 {t("settings.poolHint")}
               </div>
-              <div className="settings-pool-add">
-                <select
-                  className="input"
-                  value={poolProvider}
-                  onChange={(e) => setPoolProvider(e.target.value)}
-                  style={{ width: 140 }}
-                >
-                  <option value="">{t("common.provider")}</option>
-                  {PROVIDERS.options
-                    .filter((p) => p.value !== "auto")
-                    .map((p) => (
-                      <option key={p.value} value={p.value}>
-                        {t(p.label)}
-                      </option>
-                    ))}
-                </select>
-                <input
-                  className="input"
-                  type="password"
-                  value={poolNewKey}
-                  onChange={(e) => setPoolNewKey(e.target.value)}
-                  placeholder={t("settings.apiKeyPlaceholder")}
-                  style={{ flex: 1 }}
-                />
-                <input
-                  className="input"
-                  type="text"
-                  value={poolNewLabel}
-                  onChange={(e) => setPoolNewLabel(e.target.value)}
-                  placeholder={t("settings.labelPlaceholder", {
-                    optional: t("common.optional"),
-                  })}
-                  style={{ width: 120 }}
-                />
-                <button
-                  className="btn btn-primary btn-sm"
-                  onClick={handleAddPoolKey}
-                  disabled={!poolProvider || !poolNewKey.trim()}
-                >
-                  {t("settings.add")}
-                </button>
-              </div>
-              {Object.entries(credPool).map(
-                ([provider, entries]) =>
-                  entries.length > 0 && (
-                    <div key={provider} className="settings-pool-group">
-                      <div className="settings-pool-provider">
-                        <BrandLogo provider={provider} size={16} />
-                        {PROVIDERS.options.find((p) => p.value === provider)
-                          ? t(
-                              PROVIDERS.options.find(
-                                (p) => p.value === provider,
-                              )!.label,
-                            )
-                          : provider}
-                      </div>
-                      {entries.map((entry, idx) => {
-                        // Display the secret from whichever field this
-                        // entry has — new entries use `access_token` per
-                        // the engine schema (#367); old entries may still
-                        // be in `key` (backward compat).
-                        const secret =
-                          entry.access_token ||
-                          entry.api_key ||
-                          entry.key ||
-                          "";
-                        return (
-                          <div
-                            key={entry.id || idx}
-                            className="settings-pool-entry"
-                          >
-                            <span className="settings-pool-label">
-                              {entry.label ||
-                                `${t("settings.keyLabel")} ${idx + 1}`}
-                            </span>
-                            <span className="settings-pool-key">
-                              {secret
-                                ? `${secret.slice(0, 8)}...${secret.slice(-4)}`
-                                : t("settings.empty")}
-                            </span>
-                            <button
-                              className="btn-ghost"
-                              style={{ color: "var(--error)", fontSize: 11 }}
-                              onClick={() => handleRemovePoolKey(provider, idx)}
-                            >
-                              {t("settings.remove")}
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ),
+              {poolError && <div role="alert">{poolError}</div>}
+              {poolAvailable === "ssh" && (
+                <div role="note" className="settings-field-hint">
+                  Credential pool operations are unavailable over SSH. Manage
+                  the pool on the Hermes server.
+                </div>
               )}
+              <fieldset
+                disabled={poolAvailable !== "local"}
+                style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
+              >
+                <div className="settings-pool-add">
+                  <select
+                    className="input"
+                    value={poolProvider}
+                    onChange={(e) => setPoolProvider(e.target.value)}
+                    style={{ width: 140 }}
+                  >
+                    <option value="">{t("common.provider")}</option>
+                    {PROVIDERS.options
+                      .filter((p) => p.value !== "auto")
+                      .map((p) => (
+                        <option key={p.value} value={p.value}>
+                          {t(p.label)}
+                        </option>
+                      ))}
+                  </select>
+                  <input
+                    className="input"
+                    type="password"
+                    value={poolNewKey}
+                    onChange={(e) => setPoolNewKey(e.target.value)}
+                    placeholder={t("settings.apiKeyPlaceholder")}
+                    style={{ flex: 1 }}
+                  />
+                  <input
+                    className="input"
+                    type="text"
+                    value={poolNewLabel}
+                    onChange={(e) => setPoolNewLabel(e.target.value)}
+                    placeholder={t("settings.labelPlaceholder", {
+                      optional: t("common.optional"),
+                    })}
+                    style={{ width: 120 }}
+                  />
+                  <button
+                    className="btn btn-primary btn-sm"
+                    onClick={handleAddPoolKey}
+                    disabled={!poolProvider || !poolNewKey.trim()}
+                  >
+                    {t("settings.add")}
+                  </button>
+                </div>
+                {Object.entries(credPool).map(
+                  ([provider, entries]) =>
+                    entries.length > 0 && (
+                      <div key={provider} className="settings-pool-group">
+                        <div className="settings-pool-provider">
+                          <BrandLogo provider={provider} size={16} />
+                          {PROVIDERS.options.find((p) => p.value === provider)
+                            ? t(
+                                PROVIDERS.options.find(
+                                  (p) => p.value === provider,
+                                )!.label,
+                              )
+                            : provider}
+                        </div>
+                        {entries.map((entry, idx) => {
+                          // Display the secret from whichever field this
+                          // entry has — new entries use `access_token` per
+                          // the engine schema (#367); old entries may still
+                          // be in `key` (backward compat).
+                          const secret =
+                            entry.access_token ||
+                            entry.api_key ||
+                            entry.key ||
+                            "";
+                          return (
+                            <div
+                              key={entry.id || idx}
+                              className="settings-pool-entry"
+                            >
+                              <span className="settings-pool-label">
+                                {entry.label ||
+                                  `${t("settings.keyLabel")} ${idx + 1}`}
+                              </span>
+                              <span className="settings-pool-key">
+                                {secret
+                                  ? `${secret.slice(0, 8)}...${secret.slice(-4)}`
+                                  : t("settings.empty")}
+                              </span>
+                              <button
+                                className="btn-ghost"
+                                style={{ color: "var(--error)", fontSize: 11 }}
+                                onClick={() =>
+                                  handleRemovePoolKey(provider, idx)
+                                }
+                              >
+                                {t("settings.remove")}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ),
+                )}
+              </fieldset>
             </div>
           </div>
 
@@ -863,48 +1028,105 @@ function Providers({
             return (
               <div key={section.title} className="settings-section">
                 <div className="settings-section-title">{t(section.title)}</div>
-                <div>
-                  {section.items.map((field) => (
-                    <div key={field.key} className="settings-field">
-                      <label className="settings-field-label">
-                        {t(field.label)}
-                        {savedKey === field.key && (
-                          <span className="settings-saved">
-                            {t("common.saved")}
+                <div className="settings-key-list">
+                  {section.items.map((field) => {
+                    const value = env[field.key] || "";
+                    const hasValue = value.trim().length > 0;
+                    const isEditing = editingKey === field.key;
+                    const revealed = visibleKeys.has(field.key);
+                    // Short name: drop a trailing "… API Key" / "… Key" so the
+                    // row reads as the tool, not "X API Key".
+                    const name = t(field.label).replace(
+                      /\s+(API\s+)?Key$/i,
+                      "",
+                    );
+                    return (
+                      <div key={field.key} className="settings-key-row">
+                        <div className="settings-key-info">
+                          <span className="settings-key-name">
+                            {name}
+                            {savedKey === field.key && (
+                              <span className="settings-saved">
+                                {t("common.saved")}
+                              </span>
+                            )}
                           </span>
-                        )}
-                      </label>
-                      <div className="settings-input-row">
-                        <input
-                          className="input"
-                          type={
-                            field.type === "password" &&
-                            !visibleKeys.has(field.key)
-                              ? "password"
-                              : "text"
-                          }
-                          value={env[field.key] || ""}
-                          onChange={(e) =>
-                            handleChange(field.key, e.target.value)
-                          }
-                          onBlur={() => handleBlur(field.key)}
-                          placeholder={t(field.label)}
-                        />
-                        {field.type === "password" && (
-                          <button
-                            className="btn-ghost settings-toggle-btn"
-                            onClick={() => toggleVisibility(field.key)}
-                          >
-                            {visibleKeys.has(field.key)
-                              ? t("common.hide")
-                              : t("common.show")}
-                          </button>
-                        )}
+                          <span className="settings-key-desc">
+                            {t(field.hint)}
+                          </span>
+                        </div>
+                        <div className="settings-key-action">
+                          {isEditing ? (
+                            <input
+                              className="input settings-key-input"
+                              autoFocus
+                              type={
+                                field.type === "password" && !revealed
+                                  ? "password"
+                                  : "text"
+                              }
+                              value={value}
+                              onChange={(e) =>
+                                handleChange(field.key, e.target.value)
+                              }
+                              onBlur={() => {
+                                handleBlur(field.key);
+                                setEditingKey(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === "Escape") {
+                                  e.preventDefault();
+                                  e.currentTarget.blur();
+                                }
+                              }}
+                              placeholder={t(field.label)}
+                            />
+                          ) : hasValue ? (
+                            <>
+                              <button
+                                type="button"
+                                className="settings-key-masked"
+                                onClick={() => setEditingKey(field.key)}
+                                title={t("common.edit")}
+                              >
+                                {revealed ? value : maskKey(value)}
+                              </button>
+                              {field.type === "password" && (
+                                <button
+                                  type="button"
+                                  className="settings-key-eye"
+                                  onClick={() => toggleVisibility(field.key)}
+                                  aria-label={
+                                    revealed
+                                      ? t("common.hide")
+                                      : t("common.show")
+                                  }
+                                >
+                                  {revealed ? (
+                                    <EyeOff size={15} />
+                                  ) : (
+                                    <Eye size={15} />
+                                  )}
+                                </button>
+                              )}
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className="settings-key-add"
+                              onClick={() => setEditingKey(field.key)}
+                            >
+                              {t("common.addKey")}
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <div className="settings-field-hint">{t(field.hint)}</div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
+                {section.title === "constants.sectionVoiceStt" && (
+                  <MiniMaxSpeechSettings profile={profile} />
+                )}
               </div>
             );
           })}
@@ -965,11 +1187,11 @@ function Providers({
               onClick={() => setModelPickerOpen(false)}
             >
               <div
-                className="models-modal provider-modal"
+                className="models-modal model-select-modal"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="models-modal-header">
-                  <h2 className="models-modal-title provider-modal-title">
+                  <h2 className="models-modal-title model-select-title">
                     {t("providers.model.pickerTitle")}
                   </h2>
                   <button
@@ -1047,25 +1269,24 @@ function Providers({
         </>
       )}
 
-      {activeTab === "models" && (
-        <Models
-          activeTab="models"
-          embedded
-          showTabs={false}
-          visible={visible}
-        />
-      )}
+      {activeTab === "auxiliary" && <AuxiliaryTasksSection visible={visible} />}
 
-      {activeTab === "auxiliary" && (
-        <Models
-          activeTab="auxiliary"
-          embedded
-          showTabs={false}
-          visible={visible}
-        />
+      {registryOpen && (
+        <RegistryBrowserModal onClose={() => setRegistryOpen(false)} />
       )}
     </div>
   );
 }
 
-export default Providers;
+export default function Providers(props: {
+  profile?: string;
+  visible?: boolean;
+}): React.JSX.Element {
+  const revision = useConnectionTargetRevision();
+  return (
+    <ProvidersScreen
+      key={JSON.stringify([props.profile || "default", revision])}
+      {...props}
+    />
+  );
+}

@@ -1,3 +1,4 @@
+import { useUpdateDownloadText } from "../common/useUpdateDownloadText";
 import {
   Bug,
   Calendar,
@@ -12,6 +13,7 @@ import {
 } from "lucide-react";
 import { useI18n } from "../useI18n";
 import BrandLogo from "../common/BrandLogo";
+import { Toggle } from "../common/Toggle";
 import hermesIcon from "../../assets/hermes-icon.svg";
 import pythonLogo from "../../assets/logos/python.svg";
 import openaiLogo from "../../assets/logos/openai.svg";
@@ -23,16 +25,23 @@ import { useSettings } from "./SettingsDataContext";
  * channels: the **Hermes Agent** (Python engine) and **Hermes Desktop** (this
  * Electron app). They ship independently, so each owns its own update action.
  */
-export default function AboutPane(): React.JSX.Element {
+export default function AboutPane({
+  showHealthStatus = false,
+}: {
+  showHealthStatus?: boolean;
+}): React.JSX.Element {
   const { t } = useI18n();
   const {
+    profile,
     hermesHome,
     hermesVersion,
+    agentCapabilities,
     appVersion,
     parsedVersion,
     doctorOutput,
     doctorRunning,
     updating,
+    agentUpdateProgress,
     updateResult,
     updateResultType,
     autoUpgradeEnabled,
@@ -46,18 +55,33 @@ export default function AboutPane(): React.JSX.Element {
     handleAutoUpgradeChange,
     desktopUpdateState,
     desktopUpdateVersion,
-    desktopUpdatePercent,
+    desktopUpdateProgress,
     desktopUpdateError,
     checkDesktopUpdate,
     handleDesktopUpdate,
   } = useSettings();
 
-  const engineHasUpdate = !!parsedVersion?.updateInfo;
+  const downloadText = useUpdateDownloadText(
+    desktopUpdateProgress,
+    desktopUpdateState === "downloading",
+  );
+
+  const desktopNeedsUpdate =
+    agentCapabilities?.compatibility === "desktop-update-recommended";
+  const engineHasUpdate =
+    !desktopNeedsUpdate &&
+    (!!parsedVersion?.updateInfo ||
+      agentCapabilities?.compatibility === "update-recommended");
+  const canUpdateEngine = agentCapabilities?.canUpdate !== false;
   const loading = hermesVersion === null;
 
   return (
     <div className="settings-modal-pane">
-      <ConfigHealth />
+      <ConfigHealth
+        key={profile || "default"}
+        profile={profile}
+        showStatus={showHealthStatus}
+      />
 
       {/* ── Hermes Agent (engine) ─────────────────────────────── */}
       <section className="settings-card">
@@ -75,11 +99,13 @@ export default function AboutPane(): React.JSX.Element {
           </div>
           {!loading && (
             <span
-              className={`settings-card-badge ${engineHasUpdate ? "is-update" : "is-ok"}`}
+              className={`settings-card-badge ${engineHasUpdate || desktopNeedsUpdate ? "is-update" : "is-ok"}`}
             >
-              {engineHasUpdate
-                ? t("settings.statusUpdateAvailable")
-                : t("settings.statusUpToDate")}
+              {desktopNeedsUpdate
+                ? t("settings.statusDesktopUpdateRequired")
+                : engineHasUpdate
+                  ? t("settings.statusUpdateAvailable")
+                  : t("settings.statusUpToDate")}
             </span>
           )}
         </header>
@@ -101,6 +127,11 @@ export default function AboutPane(): React.JSX.Element {
               icon={<Calendar size={13} />}
             >
               {parsedVersion?.date || "—"}
+            </Meta>
+            <Meta label="Desktop API" loading={loading && !agentCapabilities}>
+              {agentCapabilities?.desktopContract
+                ? `v${agentCapabilities.desktopContract} / v${agentCapabilities.recommendedDesktopContract}`
+                : "—"}
             </Meta>
             <Meta
               label="Python"
@@ -132,7 +163,14 @@ export default function AboutPane(): React.JSX.Element {
 
           {engineHasUpdate && (
             <div className="settings-hermes-update-badge">
-              {parsedVersion?.updateInfo}
+              {parsedVersion?.updateInfo ||
+                `Desktop API v${agentCapabilities?.desktopContract ?? 0} is behind recommended v${agentCapabilities?.recommendedDesktopContract}.`}
+            </div>
+          )}
+
+          {desktopNeedsUpdate && (
+            <div className="settings-hermes-update-badge" role="status">
+              {t("settings.agentNewerThanDesktop")}
             </div>
           )}
 
@@ -141,7 +179,13 @@ export default function AboutPane(): React.JSX.Element {
               <button
                 className="btn btn-primary"
                 onClick={handleUpdateHermes}
-                disabled={updating}
+                disabled={updating || !canUpdateEngine}
+                title={
+                  canUpdateEngine
+                    ? undefined
+                    : agentCapabilities?.updateCommand ||
+                      "Update this Hermes Agent on its remote host."
+                }
               >
                 {updating ? (
                   <Loader size={14} className="settings-spin" />
@@ -150,11 +194,11 @@ export default function AboutPane(): React.JSX.Element {
                 )}
                 {updating ? t("settings.updating") : t("settings.updateEngine")}
               </button>
-            ) : (
+            ) : !desktopNeedsUpdate ? (
               <button className="btn btn-secondary" disabled>
                 {t("settings.latestVersion")}
               </button>
-            )}
+            ) : null}
             <button
               className="btn btn-secondary"
               onClick={handleDoctor}
@@ -181,6 +225,12 @@ export default function AboutPane(): React.JSX.Element {
             </button>
           </div>
 
+          {updating && agentUpdateProgress && (
+            <div className="settings-hermes-result" role="status">
+              <strong>{agentUpdateProgress.title}</strong>
+              <div>{agentUpdateProgress.detail}</div>
+            </div>
+          )}
           {updateResult && (
             <div
               className={`settings-hermes-result ${updateResultType || "error"}`}
@@ -247,7 +297,7 @@ export default function AboutPane(): React.JSX.Element {
             <DesktopUpdateButton
               state={desktopUpdateState}
               version={desktopUpdateVersion}
-              percent={desktopUpdatePercent}
+              downloadTitle={downloadText.title}
               onCheck={checkDesktopUpdate}
               onAct={handleDesktopUpdate}
             />
@@ -258,6 +308,11 @@ export default function AboutPane(): React.JSX.Element {
             )}
           </div>
 
+          {desktopUpdateState === "downloading" && downloadText.detail && (
+            <p className="settings-card-actions-note" dir="ltr">
+              {downloadText.detail}
+            </p>
+          )}
           {desktopUpdateError && (
             <div className="settings-hermes-result error">
               {desktopUpdateError}
@@ -276,14 +331,11 @@ export default function AboutPane(): React.JSX.Element {
                 {t("settings.autoUpgradeDesktopHint")}
               </div>
             </div>
-            <label className="tools-toggle">
-              <input
-                type="checkbox"
-                checked={autoUpgradeEnabled}
-                onChange={(e) => void handleAutoUpgradeChange(e.target.checked)}
-              />
-              <span className="tools-toggle-track" />
-            </label>
+            <Toggle
+              checked={autoUpgradeEnabled}
+              label={t("settings.autoUpgradeDesktop")}
+              onCheckedChange={handleAutoUpgradeChange}
+            />
           </div>
         </div>
       </section>
@@ -341,7 +393,7 @@ function MetaLogo({
 function DesktopUpdateButton({
   state,
   version,
-  percent,
+  downloadTitle,
   onCheck,
   onAct,
 }: {
@@ -354,7 +406,7 @@ function DesktopUpdateButton({
     | "uptodate"
     | null;
   version: string | null;
-  percent: number | null;
+  downloadTitle: string;
   onCheck: () => void;
   onAct: () => void;
 }): React.JSX.Element {
@@ -364,7 +416,7 @@ function DesktopUpdateButton({
     return (
       <button className="btn btn-primary" disabled>
         <Loader size={14} className="settings-spin" />
-        {t("common.downloading", { percent: percent ?? 0 })}
+        {downloadTitle}
       </button>
     );
   }

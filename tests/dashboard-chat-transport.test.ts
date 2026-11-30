@@ -252,6 +252,43 @@ describe("dashboardModelMatches", () => {
   it("does not require a live model for auto mode", () => {
     expect(dashboardModelMatches("auto", "whatever", null)).toBe(true);
   });
+
+  it("accepts a named providers: entry reported back under the bare custom namespace", () => {
+    expect(
+      dashboardModelMatches("omlx", "Qwen3.8-Whittle-MoE-27B-MLX-4bit", {
+        provider: "custom",
+        model: "Qwen3.8-Whittle-MoE-27B-MLX-4bit",
+        providers: [
+          {
+            slug: "omlx",
+            is_current: true,
+            models: ["Qwen3.8-Whittle-MoE-27B-MLX-4bit"],
+          },
+        ],
+      }),
+    ).toBe(true);
+  });
+
+  it("rejects a named provider match when a different row is the one actually current", () => {
+    expect(
+      dashboardModelMatches("omlx", "Qwen3.8-Whittle-MoE-27B-MLX-4bit", {
+        provider: "custom",
+        model: "Qwen3.8-Whittle-MoE-27B-MLX-4bit",
+        providers: [
+          {
+            slug: "omlx",
+            is_current: false,
+            models: ["Qwen3.8-Whittle-MoE-27B-MLX-4bit"],
+          },
+          {
+            slug: "custom:lm",
+            is_current: true,
+            models: ["Qwen3.8-Whittle-MoE-27B-MLX-4bit"],
+          },
+        ],
+      }),
+    ).toBe(false);
+  });
 });
 
 describe("dashboard attachment sync", () => {
@@ -458,7 +495,11 @@ describe("ensureDashboardRuntimeSession", () => {
     const client = {
       async request(method: string, params?: unknown): Promise<unknown> {
         calls.push({ method, params });
-        return { session_id: "live-resumed", resumed: "stored-1" };
+        return {
+          session_id: "live-resumed",
+          resumed: "stored-1",
+          info: { desktop_contract: 6 },
+        };
       },
     };
 
@@ -471,6 +512,7 @@ describe("ensureDashboardRuntimeSession", () => {
       }),
     ).resolves.toEqual({
       created: false,
+      info: { desktop_contract: 6 },
       runtimeSessionId: "live-resumed",
       storedSessionId: "stored-1",
     });
@@ -644,6 +686,38 @@ describe("resolveDashboardProviderForModel", () => {
         },
       ),
     ).toBe("custom");
+  });
+
+  // Regression: `/model hermesone-swift --provider custom` let the agent bind
+  // "custom" to the session's *current* base URL — a session sitting on Nous
+  // sent the Hermes One model to the Nous proxy (404 "not in our configuration
+  // or OpenRouter catalog"). A named user-provider row on the same endpoint
+  // (the mirrored config.yaml `providers: hermesone:` entry) must win.
+  it("resolves custom rows to a named user provider on the same endpoint", () => {
+    expect(
+      resolveDashboardProviderForModel(
+        "custom",
+        "hermesone-swift",
+        "https://inference.hermesone.org/v1",
+        {
+          provider: "nous",
+          model: "moonshotai/kimi-k3",
+          providers: [
+            {
+              slug: "nous",
+              name: "Nous Portal",
+              models: ["moonshotai/kimi-k3"],
+            },
+            {
+              slug: "hermesone",
+              name: "Hermes One",
+              api_url: "https://inference.hermesone.org/v1/",
+              models: [],
+            },
+          ],
+        },
+      ),
+    ).toBe("hermesone");
   });
 
   it("resolves Hermes One custom rows to dashboard custom provider slugs by base URL", () => {

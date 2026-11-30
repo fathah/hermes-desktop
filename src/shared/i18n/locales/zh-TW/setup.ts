@@ -22,6 +22,8 @@ export default {
     together: "Together AI",
     fireworks: "Fireworks",
     cerebras: "Cerebras",
+    requesty: "Requesty",
+    api_route: "API Route",
     mistral: "Mistral",
   },
   serverPreset: "伺服器預設",

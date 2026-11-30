@@ -1,5 +1,5 @@
 import { execFileSync } from "child_process";
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { describe, expect, it, vi } from "vitest";
@@ -53,7 +53,16 @@ const sshConfig: SshConfig = {
   localPort: 18642,
 };
 
+// The shim-execution tests below run the generated command through a real
+// POSIX shell. A clean Windows dev environment has no `bash` on PATH (and the
+// shim/PATH model is POSIX-specific), so they skip there — the portable string
+// assertions in this file still run on every platform.
+const itPosix = process.platform === "win32" ? it.skip : it;
+
 function runWithHermesShim(command: string): Buffer {
+  if (process.platform === "win32") {
+    throw new Error("POSIX-only helper — guard the calling test with itPosix");
+  }
   const home = mkdtempSync(join(tmpdir(), "hermes-ssh-cmd-home-"));
   // Install the shim at a path buildRemoteHermesCmd PROBES BY ABSOLUTE PATH
   // ($HOME/.local/bin/hermes), not just on PATH. The command runs under
@@ -85,6 +94,7 @@ function runWithHermesShim(command: string): Buffer {
     env: {
       ...process.env,
       HOME: home,
+      HERMES_HOME: "",
       PATH: `${localBin}:${process.env.PATH || ""}`,
     },
   });
@@ -126,11 +136,11 @@ describe("ssh Hermes command quoting", () => {
       "sh -c '[ -x $HOME/hermes-agent/.venv/bin/hermes ] && exec $HOME/hermes-agent/.venv/bin/hermes 'kanban' 'create'",
     );
     expect(command).toContain(
-      `$HOME/hermes-agent/.venv/bin/hermes '"'"'kanban'"'"'`,
+      `"$HOME/hermes-agent/.venv/bin/hermes" '"'"'kanban'"'"'`,
     );
   });
 
-  it.each([
+  itPosix.each([
     [
       "multi-word title",
       ["kanban", "create", "My task title", "--triage", "--json"],
@@ -160,12 +170,113 @@ describe("ssh Hermes command quoting", () => {
     30000,
   );
 
-  it("preserves existing extraShell redirects", () => {
-    const output = runWithHermesShim(
-      buildRemoteHermesCmd(["doctor"], " 2>&1"),
-    ).toString("utf8");
-    expect(output).toBe("doctor stderr preserved\n");
-  }, 30000);
+  itPosix(
+    "preserves existing extraShell redirects",
+    () => {
+      const output = runWithHermesShim(
+        buildRemoteHermesCmd(["doctor"], " 2>&1"),
+      ).toString("utf8");
+      expect(output).toBe("doctor stderr preserved\n");
+    },
+    30000,
+  );
+});
+
+describe("managed SSH runtime discovery", () => {
+  function writeLauncher(path: string, owner: string): void {
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(
+      path,
+      `#!/bin/sh\nprintf '%s\\0' '${owner}'\nprintf '%s\\0' "$@"\n`,
+      { mode: 0o755 },
+    );
+  }
+
+  // @lat: [[installer-runtime#Test specifications#SSH managed precedence and quoting]]
+  itPosix.each([false, true])(
+    "prefers managed launchers and preserves quoted paths/arguments (custom home %s)",
+    (customHome) => {
+      const directory = mkdtempSync(join(tmpdir(), "hermes-managed-ssh-"));
+      const home = join(directory, "home with 'quotes' $value & spaces");
+      const selectedHome = join(
+        directory,
+        "custom Agent 'home' $value & spaces",
+      );
+      try {
+        writeLauncher(
+          join(home, ".hermes", "hermes-agent", ".hermes", "bin", "hermes"),
+          "managed-default",
+        );
+        writeLauncher(
+          join(home, ".hermes", "hermes-agent", "venv", "bin", "hermes"),
+          "stale-legacy",
+        );
+        writeLauncher(
+          join(selectedHome, "hermes-agent", ".hermes", "bin", "hermes"),
+          "managed-custom",
+        );
+        const args = [
+          "-p",
+          "profile with spaces",
+          "doctor",
+          "literal 'quote' $(printf no) & tail",
+        ];
+        const output = execFileSync(
+          "/bin/sh",
+          ["-c", buildRemoteHermesCmd(args)],
+          {
+            env: {
+              ...process.env,
+              HOME: home,
+              HERMES_HOME: customHome ? selectedHome : "",
+            },
+          },
+        );
+        expect(parseNulArgs(output)).toEqual([
+          customHome ? "managed-custom" : "managed-default",
+          ...args,
+        ]);
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    },
+  );
+
+  // @lat: [[installer-runtime#Test specifications#Explicit SSH launcher ownership]]
+  itPosix(
+    "preserves deployment hook precedence over canonical PM launchers",
+    () => {
+      const directory = mkdtempSync(join(tmpdir(), "hermes-managed-ssh-hook-"));
+      try {
+        writeLauncher(
+          join(directory, ".config", "hermes-desktop", "remote-hermes"),
+          "deployment-hook",
+        );
+        writeLauncher(
+          join(
+            directory,
+            ".hermes",
+            "hermes-agent",
+            ".hermes",
+            "bin",
+            "hermes",
+          ),
+          "managed",
+        );
+        const output = execFileSync(
+          "/bin/sh",
+          ["-c", buildRemoteHermesCmd(["--version"])],
+          {
+            env: { ...process.env, HOME: directory, HERMES_HOME: "" },
+          },
+        );
+        expect(parseNulArgs(output)).toEqual(["deployment-hook", "--version"]);
+        expect(buildRemoteHermesCmd([])).toContain('[ -n "${HERMES_HOME:-}" ]');
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe("ssh gateway commands (issue #285)", () => {
@@ -210,6 +321,26 @@ describe("ssh gateway commands (issue #285)", () => {
     expect(cmd).toContain("systemctl is-active hermes.service");
     expect(cmd).toContain("gateway.pid");
     expect(systemdBranch(cmd)).not.toContain("gateway.pid");
+  });
+
+  it("status falls back to a loopback health probe for container pids (issue #432)", () => {
+    // Docker-backed installs record the container-namespace pid, so a host
+    // `kill -0` reports a healthy gateway as stopped; the health probe is the
+    // namespace-agnostic tiebreaker.
+    const cmd = buildGatewayStatusCommand(undefined, 8642);
+    expect(cmd).toContain("http://127.0.0.1:8642/health");
+    expect(cmd).toContain('kill -0 $pid 2>/dev/null && echo "running"');
+  });
+
+  it("status without a health port keeps the plain pid check", () => {
+    const cmd = buildGatewayStatusCommand();
+    expect(cmd).not.toContain("/health");
+  });
+
+  it("status ignores non-integer health ports", () => {
+    expect(buildGatewayStatusCommand(undefined, 8642.5)).not.toContain(
+      "/health",
+    );
   });
 });
 
@@ -300,7 +431,9 @@ describe("selectSshProfiles", () => {
     // live state (correct HERMES_HOME, real gateway status), not the stale scan.
     const launcher = {
       present: true,
-      profiles: [profile("default", { gatewayRunning: true, model: "gpt-5.5" })],
+      profiles: [
+        profile("default", { gatewayRunning: true, model: "gpt-5.5" }),
+      ],
     };
     const scanned = [profile("default", { gatewayRunning: false })];
 

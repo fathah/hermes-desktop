@@ -1,5 +1,16 @@
-import { useState, useCallback, useEffect, useMemo, useRef } from "react";
+import type { DownloadProgress } from "../../../../shared/update-progress";
+import { useUpdateDownloadText } from "../../components/common/useUpdateDownloadText";
+import {
+  lazy,
+  Suspense,
+  useState,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
 import Chat from "../Chat/Chat";
+import BotGroups from "../BotGroups/BotGroups";
 import {
   dbItemsToChatMessages,
   type DbHistoryItem,
@@ -11,13 +22,18 @@ import {
   isScratchRun,
   openSessionRunTransition,
   selectProfileRunTransition,
-  findRunBySession,
+  findRunByLocation,
   cycleRunId,
   runIdAtOrdinal,
   loadingSessionIds as deriveLoadingSessionIds,
+  createdSessionIds as deriveCreatedSessionIds,
 } from "./chatRuns";
 import { ActiveSessionsBar } from "./ActiveSessionsBar";
+import { StatusBar } from "./StatusBar";
+import { useRemoteOnlyMode } from "./useRemoteOnlyMode";
+import type { SessionUsage } from "./sessionUsage";
 import Sessions from "../Sessions/Sessions";
+import { useProfileEditorTarget } from "../../hooks/useProfileEditorTarget";
 import Agents from "../Agents/Agents";
 import Discover from "../Discover/Discover";
 import ProfileSwitcher from "./ProfileSwitcher";
@@ -26,14 +42,12 @@ import Skills from "../Skills/Skills";
 import Memory from "../Memory/Memory";
 import Tools from "../Tools/Tools";
 import Gateway from "../Gateway/Gateway";
-import Office from "../Office/Office";
 import Providers from "../Providers/Providers";
+import RemoteProviders from "../Providers/RemoteProviders";
 import Schedules from "../Schedules/Schedules";
 import Kanban from "../Kanban/Kanban";
-import RemoteNotice from "../../components/RemoteNotice";
 import VerifyWarningBanner from "../../components/VerifyWarningBanner";
 import { useSettingsModal } from "../../components/settings/SettingsModalContext";
-import hermeslogo from "../../assets/hermes-one.svg";
 import {
   Compass,
   Settings as SettingsIcon,
@@ -48,12 +62,19 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  Users,
 } from "../../assets/icons";
 import type { LucideIcon } from "lucide-react";
 import { useI18n } from "../../components/useI18n";
+import { useConnectionTargetRevision } from "../../hooks/useConnectionTargetRevision";
+import FloatingPet from "../../components/pet/FloatingPet";
+
+// @lat: [[main-process#Deferred Office loading]]
+const Office = lazy(() => import("../Office/Office"));
 
 type View =
   | "chat"
+  | "botGroups"
   | "discover"
   | "agents"
   | "office"
@@ -66,6 +87,7 @@ type View =
   | "gateway";
 
 const PINNED_NAV_ITEMS: { view: View; icon: LucideIcon; labelKey: string }[] = [
+  { view: "botGroups", icon: Users, labelKey: "botGroups.title" },
   { view: "discover", icon: Compass, labelKey: "navigation.discover" },
   // "agents" (Profiles) is reached from the sidebar-footer ProfileSwitcher's
   // "Manage profiles" action rather than a top-level nav item.
@@ -87,26 +109,57 @@ const SIDEBAR_COLLAPSED_KEY = "hermes.sidebar.collapsed";
 const SIDEBAR_SCROLLBAR_HIDE_MS = 700;
 
 interface LayoutProps {
+  connectionId: string;
   verifyWarning?: boolean;
   onReinstall?: () => void;
   onDismissVerifyWarning?: () => void;
 }
 
 function Layout({
+  connectionId,
   verifyWarning,
   onReinstall,
   onDismissVerifyWarning,
-}: LayoutProps = {}): React.JSX.Element {
+}: LayoutProps): React.JSX.Element {
   const { t } = useI18n();
   const { openSettings } = useSettingsModal();
   const [view, setView] = useState<View>("chat");
+  const [botGroupsEnabled, setBotGroupsEnabled] = useState(false);
+  const connectionRevision = useConnectionTargetRevision();
+  useEffect(() => {
+    let alive = true;
+    setBotGroupsEnabled(false);
+    void window.hermesAPI
+      .botGroups?.(connectionId, "capabilities")
+      .then((status) => {
+        if (alive) setBotGroupsEnabled(status.enabled);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [connectionId, connectionRevision]);
   // Multiple conversations coexist (background sessions + multi-agent). Each is
   // a ChatRun; all are mounted, only the active one is shown. Profile switches
   // preserve existing conversations and activate a scratch run for the selected
   // agent so `activeProfile` stays aligned with the visible chat transport.
   const [activeProfile, setActiveProfile] = useState("default");
-  const [runs, setRuns] = useState<ChatRun[]>(() => [mintRun("default")]);
+  const { target: profileTarget, isCurrent: isProfileCurrent } =
+    useProfileEditorTarget("default", connectionId);
+  const profileChoiceRevision = useRef(0);
+  const profileSettings = useRef({
+    connectionId,
+    scopeToken: null as string | null,
+  });
+  const restoredProfileScope = useRef<string | null>(null);
+  const [runs, setRuns] = useState<ChatRun[]>(() => [
+    mintRun(connectionId, "default"),
+  ]);
   const [activeRunId, setActiveRunId] = useState<string>(() => runs[0].runId);
+  const runsRef = useRef(runs);
+  runsRef.current = runs;
+  const activeRunRef = useRef(activeRunId);
+  activeRunRef.current = activeRunId;
   // While a resume's history is loading, show its spinner immediately.
   const [resumingSessionId, setResumingSessionId] = useState<string | null>(
     null,
@@ -126,12 +179,16 @@ function Layout({
     height: 0,
   });
 
-  const currentSessionId =
-    runs.find((r) => r.runId === activeRunId)?.sessionId ?? null;
+  const activeRun = runs.find((r) => r.runId === activeRunId);
+  const currentSessionId = activeRun?.sessionId ?? null;
 
   const loadingSessionIds = useMemo(
     () => deriveLoadingSessionIds(runs),
     [runs],
+  );
+  const createdSessionIds = useMemo(
+    () => deriveCreatedSessionIds(runs, connectionId, activeProfile),
+    [runs, connectionId, activeProfile],
   );
 
   const updateSidebarScrollbar = useCallback((visible: boolean) => {
@@ -206,22 +263,30 @@ function Layout({
     };
   }, [updateSidebarScrollbar]);
 
-  // Per-profile avatar/colour, so the active-sessions bar (which only knows a
-  // run's profile name) can render real avatars. Refreshed when the selected
+  // Appearance is owned by both the machine and profile, so retained runs
+  // cannot borrow a same-named agent's avatar from another connection. Refreshed when the selected
   // profile or the current view changes — e.g. after editing on the Agents page.
   const [profileAppearance, setProfileAppearance] = useState<
-    Record<string, { color?: string | null; avatar?: string | null }>
+    Record<
+      string,
+      Record<string, { color?: string | null; avatar?: string | null }>
+    >
   >({});
   useEffect(() => {
+    if (!profileTarget) return;
+    const captured = profileTarget;
     let cancelled = false;
     window.hermesAPI
-      .listProfiles()
+      .listProfiles(profileTarget || undefined)
       .then((list) => {
-        if (cancelled) return;
+        if (cancelled || !isProfileCurrent(captured)) return;
         const map: Record<string, { color?: string; avatar?: string | null }> =
           {};
         for (const p of list) map[p.id] = { color: p.color, avatar: p.avatar };
-        setProfileAppearance(map);
+        setProfileAppearance((previous) => ({
+          ...previous,
+          [captured.connectionId]: map,
+        }));
       })
       .catch(() => {
         /* keep last-known appearance */
@@ -229,10 +294,11 @@ function Layout({
     return () => {
       cancelled = true;
     };
-  }, [activeProfile, view]);
+  }, [activeProfile, view, profileTarget, isProfileCurrent]);
   const getAppearance = useCallback(
-    (profile: string) => profileAppearance[profile] ?? {},
-    [profileAppearance],
+    (profile: string, ownerConnectionId = connectionId) =>
+      profileAppearance[ownerConnectionId]?.[profile] ?? {},
+    [profileAppearance, connectionId],
   );
 
   // Per-run reporters wired into each <Chat>.
@@ -248,6 +314,12 @@ function Layout({
   const handleRunTitle = useCallback((runId: string, title: string) => {
     setRuns((prev) => patchRun(prev, runId, { title }));
   }, []);
+  const handleRunUsage = useCallback(
+    (runId: string, usage: SessionUsage | null) => {
+      setRuns((prev) => patchRun(prev, runId, { usage }));
+    },
+    [],
+  );
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {
       return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
@@ -265,7 +337,7 @@ function Layout({
     () => new Set<View>(["chat"]),
   );
   // Remote-only mode — SSH tunnel has full access; only pure HTTP remote mode restricts screens
-  const [remoteMode, setRemoteMode] = useState(false);
+  const remoteMode = useRemoteOnlyMode(connectionId, view);
   // Set by the Capabilities screen's "Browse" actions to focus a Discover tab
   // (Skills → Community, or MCPs). The nonce re-fires Discover's effect.
   const [discoverFocus, setDiscoverFocus] = useState<{
@@ -301,12 +373,15 @@ function Layout({
     const handleKey = (e: KeyboardEvent): void => {
       if ((e.metaKey || e.ctrlKey) && e.key === ",") {
         e.preventDefault();
-        openSettings(undefined, { profile: activeProfile });
+        openSettings(undefined, {
+          profile: activeProfile,
+          connectionId: activeRun?.connectionId ?? connectionId,
+        });
       }
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [openSettings, activeProfile]);
+  }, [openSettings, activeProfile, activeRun?.connectionId, connectionId]);
 
   const focusDiscover = useCallback(
     (kind: "skills" | "mcps") => {
@@ -316,46 +391,114 @@ function Layout({
     [goTo],
   );
 
-  // Re-check remote mode on tab switch (picks up Settings changes)
   useEffect(() => {
-    window.hermesAPI.isRemoteOnlyMode().then(setRemoteMode);
-  }, [view]);
+    const previous = profileSettings.current;
+    if (previous.connectionId === connectionId) {
+      // Notifications revoke request authority immediately, but display labels
+      // and unrelated connections do not change this main-issued settings token.
+      if (!profileTarget || previous.scopeToken === profileTarget.scopeToken)
+        return;
+      if (previous.scopeToken === null) {
+        previous.scopeToken = profileTarget.scopeToken;
+        return;
+      }
+    }
+    profileSettings.current = {
+      connectionId,
+      scopeToken: profileTarget?.scopeToken ?? null,
+    };
+    restoredProfileScope.current = null;
+    profileChoiceRevision.current += 1;
+    setActiveProfile("default");
+    setProfileAppearance((previous) => {
+      if (!previous[connectionId]) return previous;
+      const next = { ...previous };
+      delete next[connectionId];
+      return next;
+    });
+    // The fallback shell and visible chat must describe the same target even
+    // when the subsequent profile restore fails.
+    const next = selectProfileRunTransition(
+      runsRef.current,
+      activeRunRef.current,
+      connectionId,
+      "default",
+    );
+    // A no-op snapshot must not replace a queued Chat usage/title update.
+    if (next.runs !== runsRef.current) setRuns(next.runs);
+    setActiveRunId(next.activeRunId);
+  }, [connectionId, profileTarget]);
 
-  // Restore the last-activated profile on launch. The main process persists it
-  // in ~/.hermes/active_profile (via `hermes profile use`), so the desktop
-  // should reopen on that profile rather than always resetting to "default".
+  // Restore the selected profile for each captured connection. Remote uses a
+  // desktop preference; Local/SSH retain their existing active-profile source.
   useEffect(() => {
+    if (!profileTarget) return;
+    const captured = profileTarget;
+    const scope = JSON.stringify([connectionId, captured.scopeToken]);
+    if (restoredProfileScope.current === scope) return;
+    restoredProfileScope.current = scope;
+    const choice = profileChoiceRevision.current;
     let cancelled = false;
+    let settled = false;
     window.hermesAPI
-      .listProfiles()
+      .listProfiles(profileTarget || undefined)
       .then((profiles) => {
-        if (cancelled) return;
+        if (
+          cancelled ||
+          !isProfileCurrent(captured) ||
+          profileChoiceRevision.current !== choice
+        )
+          return;
+        settled = true;
         const active = profiles.find((p) => p.isActive);
-        if (active && active.id !== "default") {
+        if (active) {
           setActiveProfile(active.id);
-          // Re-home the initial pristine run onto the restored profile so the
-          // first chat runs under the right agent (no session/turn yet).
-          setRuns((prev) =>
-            prev.length === 1 && !prev[0].sessionId && !prev[0].loading
-              ? [{ ...prev[0], profile: active.id }]
-              : prev,
+          const next = selectProfileRunTransition(
+            runsRef.current,
+            activeRunRef.current,
+            connectionId,
+            active.id,
           );
+          // Keep concurrently reported run state when this restore is a no-op.
+          if (next.runs !== runsRef.current) setRuns(next.runs);
+          setActiveRunId(next.activeRunId);
         }
       })
       .catch(() => {
+        if (
+          cancelled ||
+          !isProfileCurrent(captured) ||
+          profileChoiceRevision.current !== choice
+        )
+          return;
+        settled = true;
         /* fall back to the default profile */
       });
     return () => {
       cancelled = true;
+      // An invalidated initial read can retry with fresh authority. A newer
+      // user choice owns this scope and must not be undone by its retry.
+      if (
+        !settled &&
+        profileChoiceRevision.current === choice &&
+        restoredProfileScope.current === scope
+      )
+        restoredProfileScope.current = null;
     };
-  }, []);
+  }, [connectionId, profileTarget, isProfileCurrent]);
 
   // Auto-update state
   const [updateState, setUpdateState] = useState<
     "available" | "downloading" | "ready" | "error" | null
   >(null);
   const [updateVersion, setUpdateVersion] = useState<string | null>(null);
-  const [updatePercent, setUpdatePercent] = useState<number | null>(null);
+  const [updateProgress, setUpdateProgress] = useState<DownloadProgress | null>(
+    null,
+  );
+  const updateDownloadText = useUpdateDownloadText(
+    updateProgress,
+    updateState === "downloading",
+  );
   const [updateError, setUpdateError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -370,13 +513,13 @@ function Layout({
     const cleanupProgress = window.hermesAPI.onUpdateDownloadProgress(
       (info) => {
         setUpdateState("downloading");
-        setUpdatePercent(info.percent);
+        setUpdateProgress(info);
         setUpdateError(null);
       },
     );
     const cleanupDownloaded = window.hermesAPI.onUpdateDownloaded(() => {
       setUpdateState("ready");
-      setUpdatePercent(null);
+      setUpdateProgress(null);
       setUpdateError(null);
     });
     const cleanupError = window.hermesAPI.onUpdateError((message) => {
@@ -399,7 +542,7 @@ function Layout({
       // Download the available update (or retry a failed auto-download).
       // Set downloading state immediately to prevent re-entrancy.
       setUpdateState("downloading");
-      setUpdatePercent(null);
+      setUpdateProgress(null);
       setUpdateError(null);
       try {
         const ok = await window.hermesAPI.downloadUpdate();
@@ -417,9 +560,7 @@ function Layout({
     (updateState === "available" && updateVersion
       ? t("common.updateAvailable", { version: updateVersion })
       : updateState === "downloading"
-        ? updatePercent === null
-          ? t("common.downloading", { percent: 0 })
-          : t("common.downloading", { percent: updatePercent })
+        ? updateDownloadText.text
         : updateState === "ready"
           ? t("common.restartToUpdate")
           : updateState === "error"
@@ -432,15 +573,20 @@ function Layout({
     // current chat is already a blank scratch, reuse it instead of stacking
     // another empty tab.
     const active = runs.find((r) => r.runId === activeRunId);
-    if (active && !active.sessionId && !active.loading && !active.title) {
+    if (
+      active?.connectionId === connectionId &&
+      !active.sessionId &&
+      !active.loading &&
+      !active.title
+    ) {
       goTo("chat");
       return;
     }
-    const run = mintRun(activeProfile);
+    const run = mintRun(connectionId, activeProfile);
     setRuns((prev) => [...prev, run]);
     setActiveRunId(run.runId);
     goTo("chat");
-  }, [runs, activeRunId, activeProfile, goTo]);
+  }, [runs, activeRunId, connectionId, activeProfile, goTo]);
 
   // Listen for menu IPC events (Cmd+N, Cmd+K from app menu)
   useEffect(() => {
@@ -473,34 +619,41 @@ function Layout({
       // chats remain on their original profile, but the visible chat must move
       // to a scratch run for the selected profile so the footer and transport
       // never point at different agents.
+      profileChoiceRevision.current += 1;
       setActiveProfile(name);
-      const next = selectProfileRunTransition(runs, activeRunId, name);
+      const next = selectProfileRunTransition(
+        runs,
+        activeRunId,
+        connectionId,
+        name,
+      );
       setRuns(next.runs);
       setActiveRunId(next.activeRunId);
     },
-    [runs, activeRunId],
+    [runs, activeRunId, connectionId],
   );
 
   // The "Chat" affordance: start (or reuse a blank) conversation with an agent
   // and show it. This is the only path from the profile list that opens a chat.
   const handleChatWithProfile = useCallback(
     (name: string) => {
+      profileChoiceRevision.current += 1;
       setActiveProfile(name);
       const active = runs.find((r) => r.runId === activeRunId);
-      if (active && isScratchRun(active)) {
+      if (active?.connectionId === connectionId && isScratchRun(active)) {
         setRuns((prev) =>
           prev.map((r) =>
             r.runId === active.runId ? { ...r, profile: name } : r,
           ),
         );
       } else {
-        const run = mintRun(name);
+        const run = mintRun(connectionId, name);
         setRuns((prev) => [...prev, run]);
         setActiveRunId(run.runId);
       }
       goTo("chat");
     },
-    [runs, activeRunId, goTo],
+    [runs, activeRunId, connectionId, goTo],
   );
 
   // Jump to an already-open run (e.g. from the active-sessions bar), switching
@@ -510,6 +663,7 @@ function Layout({
       const run = runs.find((r) => r.runId === runId);
       if (!run) return;
       setActiveRunId(runId);
+      profileChoiceRevision.current += 1;
       setActiveProfile(run.profile);
       goTo("chat");
     },
@@ -521,11 +675,11 @@ function Layout({
   // open so the chat view is never empty.
   const handleCloseRun = useCallback(
     (runId: string) => {
-      window.hermesAPI.abortChat(runId);
       const idx = runs.findIndex((r) => r.runId === runId);
+      window.hermesAPI.abortChat(runId, runs[idx]?.connectionId);
       const remaining = runs.filter((r) => r.runId !== runId);
       if (remaining.length === 0) {
-        const fresh = mintRun(activeProfile);
+        const fresh = mintRun(connectionId, activeProfile);
         setRuns([fresh]);
         setActiveRunId(fresh.runId);
         return;
@@ -534,10 +688,11 @@ function Layout({
       if (runId === activeRunId) {
         const neighbour = remaining[Math.min(idx, remaining.length - 1)];
         setActiveRunId(neighbour.runId);
+        profileChoiceRevision.current += 1;
         setActiveProfile(neighbour.profile);
       }
     },
-    [runs, activeRunId, activeProfile],
+    [runs, activeRunId, connectionId, activeProfile],
   );
 
   // Chrome/iTerm-style tab shortcuts for the conversation tabs: Ctrl+Tab /
@@ -613,7 +768,11 @@ function Layout({
   const handleResumeSession = useCallback(
     async (sessionId: string) => {
       // Already open as a live run? Re-attach to it (keeps live streaming).
-      const live = findRunBySession(runs, sessionId);
+      const live = findRunByLocation(runs, {
+        connectionId,
+        profile: activeProfile,
+        sessionId,
+      });
       if (live) {
         handleActivateRun(live.runId);
         return;
@@ -627,8 +786,14 @@ function Layout({
       try {
         const items = (await window.hermesAPI.getSessionMessages(
           sessionId,
+          connectionId,
+          activeProfile,
         )) as DbHistoryItem[];
-        const run = mintRun(activeProfile, dbItemsToChatMessages(items));
+        const run = mintRun(
+          connectionId,
+          activeProfile,
+          dbItemsToChatMessages(items),
+        );
         run.sessionId = sessionId;
         setRuns(
           (prev) => openSessionRunTransition(prev, activeRunId, run).runs,
@@ -640,7 +805,7 @@ function Layout({
         setResumingSessionId(null);
       }
     },
-    [runs, activeRunId, handleActivateRun, activeProfile, goTo],
+    [runs, activeRunId, handleActivateRun, connectionId, activeProfile, goTo],
   );
 
   const toggleSidebar = useCallback(() => {
@@ -660,354 +825,423 @@ function Layout({
     : t("navigation.collapseSidebar");
 
   return (
-    <div className={`layout ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
-      <aside className="sidebar">
-        <div className="sidebar-brand">
-          <span
-            className="sidebar-logo"
-            role="img"
-            aria-label="Hermes"
-            style={{
-              maskImage: `url(${hermeslogo})`,
-              WebkitMaskImage: `url(${hermeslogo})`,
-            }}
-          />
-          <button
-            className="sidebar-collapse-toggle"
-            type="button"
-            onClick={toggleSidebar}
-            title={sidebarToggleLabel}
-            aria-label={sidebarToggleLabel}
-            aria-expanded={!sidebarCollapsed}
-          >
-            {sidebarCollapsed ? (
-              // Collapsed: show the circular brand mark by default and swap to
-              // the expand icon on hover/focus. Both sit in a fixed-size box so
-              // the swap never changes the button's footprint.
-              <span className="sidebar-collapse-swap">
-                <span className="sidebar-collapse-mark" aria-hidden="true" />
-                <PanelLeftOpen
-                  size={16}
-                  className="sidebar-collapse-expand-icon"
-                />
+    <div className="layout-shell">
+      <div className={`layout ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
+        <aside className="sidebar">
+          <div className="sidebar-brand">
+            <button
+              className="sidebar-collapse-toggle"
+              type="button"
+              onClick={toggleSidebar}
+              title={sidebarToggleLabel}
+              aria-label={sidebarToggleLabel}
+              aria-expanded={!sidebarCollapsed}
+            >
+              {sidebarCollapsed ? (
+                // Collapsed: show the circular brand mark by default and swap to
+                // the expand icon on hover/focus. Both sit in a fixed-size box so
+                // the swap never changes the button's footprint.
+                <span className="sidebar-collapse-swap">
+                  <span className="sidebar-collapse-mark" aria-hidden="true" />
+                  <PanelLeftOpen
+                    size={16}
+                    className="sidebar-collapse-expand-icon"
+                  />
+                </span>
+              ) : (
+                <PanelLeftClose size={16} />
+              )}
+            </button>
+          </div>
+
+          <nav className="sidebar-nav sidebar-nav-pinned">
+            <button
+              className={`sidebar-nav-item sidebar-new-chat ${
+                view === "chat" && currentSessionId === null ? "active" : ""
+              }`}
+              onClick={handleNewChat}
+              title={t("navigation.newChat")}
+              aria-label={t("navigation.newChat")}
+            >
+              <Plus size={16} />
+              <span className="sidebar-nav-label">
+                {t("navigation.newChat")}
               </span>
-            ) : (
-              <PanelLeftClose size={16} />
-            )}
-          </button>
-        </div>
+            </button>
+            {PINNED_NAV_ITEMS.filter(
+              (item) => item.view !== "botGroups" || botGroupsEnabled,
+            ).map(({ view: v, icon: Icon, labelKey }) => {
+              return (
+                <button
+                  key={v}
+                  className={`sidebar-nav-item ${view === v ? "active" : ""}`}
+                  onClick={() => goTo(v)}
+                  title={t(labelKey)}
+                  aria-label={t(labelKey)}
+                >
+                  <Icon size={16} />
+                  <span className="sidebar-nav-label">{t(labelKey)}</span>
+                </button>
+              );
+            })}
+          </nav>
 
-        <nav className="sidebar-nav sidebar-nav-pinned">
-          <button
-            className={`sidebar-nav-item sidebar-new-chat ${
-              view === "chat" && currentSessionId === null ? "active" : ""
-            }`}
-            onClick={handleNewChat}
-            title={t("navigation.newChat")}
-            aria-label={t("navigation.newChat")}
-          >
-            <Plus size={16} />
-            <span className="sidebar-nav-label">{t("navigation.newChat")}</span>
-          </button>
-          {PINNED_NAV_ITEMS.map(({ view: v, icon: Icon, labelKey }) => {
-            return (
-              <button
-                key={v}
-                className={`sidebar-nav-item ${view === v ? "active" : ""}`}
-                onClick={() => goTo(v)}
-                title={t(labelKey)}
-                aria-label={t(labelKey)}
-              >
-                <Icon size={16} />
-                <span className="sidebar-nav-label">{t(labelKey)}</span>
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="sidebar-chat-section">
-          <div className="sidebar-nav-sessions">
-            <div className="sidebar-chat-scroll" ref={sidebarChatScrollRef}>
-              <SidebarRecentSessions
-                open={!sidebarCollapsed}
-                activeProfile={activeProfile}
-                currentSessionId={currentSessionId}
-                loadingSessionIds={loadingSessionIds}
-                resumingSessionId={resumingSessionId}
-                onSelect={handleResumeSession}
-                onSessionDeleted={(id) => {
-                  // If the open chat was the one deleted, drop to a fresh chat
-                  // so the user isn't left viewing a now-gone conversation.
-                  if (id === currentSessionId) handleNewChat();
-                }}
-                scrollRootRef={sidebarChatScrollRef}
-              />
-            </div>
-            {sidebarScrollbar.scrollable && (
-              <div
-                className={`sidebar-chat-scrollbar ${
-                  sidebarScrollbar.visible ? "visible" : ""
-                }`}
-                aria-hidden="true"
-              >
-                <div
-                  className="sidebar-chat-scrollbar-thumb"
-                  style={{
-                    height: sidebarScrollbar.height,
-                    transform: `translateY(${sidebarScrollbar.top}px)`,
+          <div className="sidebar-chat-section" hidden={view === "botGroups"}>
+            <div className="sidebar-nav-sessions">
+              <div className="sidebar-chat-scroll" ref={sidebarChatScrollRef}>
+                <SidebarRecentSessions
+                  open={!sidebarCollapsed}
+                  connectionId={connectionId}
+                  activeProfile={activeProfile}
+                  currentSessionId={currentSessionId}
+                  loadingSessionIds={loadingSessionIds}
+                  createdSessionIds={createdSessionIds}
+                  resumingSessionId={resumingSessionId}
+                  onSelect={handleResumeSession}
+                  onSessionDeleted={(id) => {
+                    // If the open chat was the one deleted, drop to a fresh chat
+                    // so the user isn't left viewing a now-gone conversation.
+                    if (id === currentSessionId) handleNewChat();
                   }}
+                  scrollRootRef={sidebarChatScrollRef}
                 />
               </div>
-            )}
+              {sidebarScrollbar.scrollable && (
+                <div
+                  className={`sidebar-chat-scrollbar ${
+                    sidebarScrollbar.visible ? "visible" : ""
+                  }`}
+                  aria-hidden="true"
+                >
+                  <div
+                    className="sidebar-chat-scrollbar-thumb"
+                    style={{
+                      height: sidebarScrollbar.height,
+                      transform: `translateY(${sidebarScrollbar.top}px)`,
+                    }}
+                  />
+                </div>
+              )}
+            </div>
           </div>
-        </div>
 
-        <div className="sidebar-footer">
-          {/* Show an upgrade affordance at startup when GitHub has a newer
+          <div className="sidebar-footer">
+            {/* Show an upgrade affordance at startup when GitHub has a newer
               release; it becomes a restart action once downloaded. */}
-          {updateState && (
-            <button
-              className={`sidebar-update-btn ${
-                updateState === "error" ? "error" : ""
-              }`}
-              onClick={handleUpdate}
-              disabled={updateState === "downloading"}
-              title={updateButtonTitle}
-              aria-label={updateButtonTitle}
-            >
-              <Download size={13} />
-              {updateState === "available" && (
-                <span>
-                  {updateVersion
-                    ? t("common.updateAvailable", { version: updateVersion })
-                    : t("common.updateAvailable", { version: "" })}
-                </span>
-              )}
-              {updateState === "downloading" && (
-                <span>
-                  {t("common.downloading", { percent: updatePercent ?? 0 })}
-                </span>
-              )}
-              {updateState === "ready" && (
-                <span>{t("common.restartToUpdate")}</span>
-              )}
-              {updateState === "error" && (
-                <span>{t("common.updateFailed")}</span>
-              )}
-            </button>
-          )}
-          <div className="sidebar-footer-actions" aria-label="Workspace tools">
-            {FOOTER_NAV_ITEMS.map(({ view: v, icon: Icon, labelKey }) => (
+            {updateState && (
               <button
-                key={v}
-                className={`sidebar-footer-action ${view === v ? "active" : ""}`}
-                onClick={() => goTo(v)}
-                aria-label={t(labelKey)}
-                data-tooltip={t(labelKey)}
+                className={`sidebar-update-btn ${
+                  updateState === "error" ? "error" : ""
+                }`}
+                onClick={handleUpdate}
+                disabled={updateState === "downloading"}
+                title={updateButtonTitle}
+                aria-label={updateButtonTitle}
               >
-                <Icon size={16} />
+                <Download size={13} />
+                {updateState === "available" && (
+                  <span>
+                    {updateVersion
+                      ? t("common.updateAvailable", { version: updateVersion })
+                      : t("common.updateAvailable", { version: "" })}
+                  </span>
+                )}
+                {updateState === "downloading" && (
+                  <span className="sidebar-update-download">
+                    <span>{updateDownloadText.title}</span>
+                    {updateDownloadText.detail && (
+                      <small dir="ltr">{updateDownloadText.detail}</small>
+                    )}
+                  </span>
+                )}
+                {updateState === "ready" && (
+                  <span>{t("common.restartToUpdate")}</span>
+                )}
+                {updateState === "error" && (
+                  <span>{t("common.updateFailed")}</span>
+                )}
               </button>
-            ))}
-            <button
-              className="sidebar-footer-action"
-              onClick={() =>
-                openSettings(undefined, { profile: activeProfile })
-              }
-              aria-label={t("navigation.settings")}
-              data-tooltip={t("navigation.settings")}
-            >
-              <SettingsIcon size={16} />
-            </button>
-          </div>
-          <ProfileSwitcher
-            activeProfile={activeProfile}
-            onSwitch={handleSelectProfile}
-            onManage={() => goTo("agents")}
-            compact={sidebarCollapsed}
-          />
-        </div>
-      </aside>
-
-      <main className="content">
-        {/* Doubles as the window drag strip — keep it first so it owns the top
-            band; the warning banner (if any) sits just below it. */}
-        <ActiveSessionsBar
-          runs={runs}
-          activeRunId={activeRunId}
-          onSelect={handleActivateRun}
-          onClose={handleCloseRun}
-          onNew={handleNewChat}
-          getAppearance={getAppearance}
-        />
-        {verifyWarning && onReinstall && onDismissVerifyWarning && (
-          <VerifyWarningBanner
-            onReinstall={onReinstall}
-            onDismiss={onDismissVerifyWarning}
-          />
-        )}
-        <div style={paneStyle("chat")}>
-          {runs.map((run) => (
+            )}
             <div
-              key={run.runId}
-              style={{
-                display:
-                  view === "chat" && run.runId === activeRunId
-                    ? "flex"
-                    : "none",
-                flex: 1,
-                flexDirection: "column",
-                overflow: "hidden",
-              }}
+              className="sidebar-footer-actions"
+              aria-label="Workspace tools"
             >
-              <Chat
-                runId={run.runId}
-                initialMessages={run.seed}
-                initialSessionId={run.sessionId}
-                active={run.runId === activeRunId}
-                profile={run.profile}
-                onNewChat={handleNewChat}
-                onOpenDiagnose={(section?: string) =>
-                  openSettings(section, { profile: run.profile })
+              {FOOTER_NAV_ITEMS.map(({ view: v, icon: Icon, labelKey }) => (
+                <button
+                  key={v}
+                  className={`sidebar-footer-action ${view === v ? "active" : ""}`}
+                  onClick={() => goTo(v)}
+                  aria-label={t(labelKey)}
+                  data-tooltip={t(labelKey)}
+                >
+                  <Icon size={16} />
+                </button>
+              ))}
+              <button
+                className="sidebar-footer-action"
+                onClick={() =>
+                  openSettings(undefined, {
+                    profile: activeProfile,
+                    connectionId: activeRun?.connectionId ?? connectionId,
+                  })
                 }
-                onLoadingChange={handleRunLoading}
-                onSessionIdChange={handleRunSessionId}
-                onTitleChange={handleRunTitle}
-              />
+                aria-label={t("navigation.settings")}
+                data-tooltip={t("navigation.settings")}
+              >
+                <SettingsIcon size={16} />
+              </button>
             </div>
-          ))}
-        </div>
-
-        {sessionsModalOpen && (
-          <div
-            className="models-modal-overlay"
-            onClick={() => setSessionsModalOpen(false)}
-          >
-            <div
-              className="sessions-modal"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <Sessions
-                onResumeSession={(id) => {
-                  setSessionsModalOpen(false);
-                  void handleResumeSession(id);
-                }}
-                onNewChat={() => {
-                  setSessionsModalOpen(false);
-                  handleNewChat();
-                }}
-                currentSessionId={currentSessionId}
-                visible={sessionsModalOpen}
-              />
-            </div>
+            <ProfileSwitcher
+              connectionId={connectionId}
+              activeProfile={activeProfile}
+              onSwitch={handleSelectProfile}
+              onManage={() => goTo("agents")}
+              compact={sidebarCollapsed}
+            />
           </div>
-        )}
+        </aside>
 
-        {visitedViews.has("discover") && (
-          <div style={paneStyle("discover")}>
-            {remoteMode ? (
-              <RemoteNotice feature="Discover" />
-            ) : (
+        <main className="content">
+          {/* Doubles as the window drag strip — keep it first so it owns the top
+            band; the warning banner (if any) sits just below it. */}
+          <ActiveSessionsBar
+            runs={runs}
+            activeRunId={activeRunId}
+            onSelect={handleActivateRun}
+            onClose={handleCloseRun}
+            onNew={handleNewChat}
+            getAppearance={getAppearance}
+          />
+          {verifyWarning && onReinstall && onDismissVerifyWarning && (
+            <VerifyWarningBanner
+              onReinstall={onReinstall}
+              onDismiss={onDismissVerifyWarning}
+            />
+          )}
+          <div style={paneStyle("chat")}>
+            {runs.map((run) => (
+              <div
+                key={run.runId}
+                style={{
+                  display:
+                    view === "chat" && run.runId === activeRunId
+                      ? "flex"
+                      : "none",
+                  flex: 1,
+                  flexDirection: "column",
+                  overflow: "hidden",
+                }}
+              >
+                <Chat
+                  runId={run.runId}
+                  connectionId={run.connectionId}
+                  initialMessages={run.seed}
+                  initialSessionId={run.sessionId}
+                  active={view === "chat" && run.runId === activeRunId}
+                  profile={run.profile}
+                  onNewChat={handleNewChat}
+                  onOpenDiagnose={(section?: string) =>
+                    openSettings(section, {
+                      profile: run.profile,
+                      connectionId: run.connectionId,
+                    })
+                  }
+                  onLoadingChange={handleRunLoading}
+                  onSessionIdChange={handleRunSessionId}
+                  onTitleChange={handleRunTitle}
+                  onUsageChange={handleRunUsage}
+                  agentAppearance={getAppearance(run.profile, run.connectionId)}
+                />
+              </div>
+            ))}
+          </div>
+
+          {sessionsModalOpen && (
+            <div
+              className="models-modal-overlay"
+              onClick={() => setSessionsModalOpen(false)}
+            >
+              <div
+                className="sessions-modal"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <Sessions
+                  connectionId={connectionId}
+                  profile={activeProfile}
+                  onResumeSession={(id) => {
+                    setSessionsModalOpen(false);
+                    void handleResumeSession(id);
+                  }}
+                  onNewChat={() => {
+                    setSessionsModalOpen(false);
+                    handleNewChat();
+                  }}
+                  currentSessionId={currentSessionId}
+                  visible={sessionsModalOpen}
+                />
+              </div>
+            </div>
+          )}
+
+          {visitedViews.has("botGroups") && (
+            <div style={paneStyle("botGroups")}>
+              <BotGroups
+                key={connectionId}
+                connectionId={connectionId}
+                visible={view === "botGroups"}
+              />
+            </div>
+          )}
+
+          {visitedViews.has("discover") && (
+            <div style={paneStyle("discover")}>
               <Discover
+                key={connectionId}
+                browseOnly={remoteMode}
                 profile={activeProfile}
                 visible={view === "discover"}
                 focusKind={discoverFocus ?? undefined}
               />
-            )}
-          </div>
-        )}
+            </div>
+          )}
 
-        {visitedViews.has("agents") && (
-          <div style={paneStyle("agents")}>
-            {remoteMode ? (
-              <RemoteNotice feature="Profiles" />
-            ) : (
+          {visitedViews.has("agents") && (
+            <div style={paneStyle("agents")}>
               <Agents
+                connectionId={connectionId}
+                key={connectionId}
                 activeProfile={activeProfile}
                 onSelectProfile={handleSelectProfile}
                 onChatWith={handleChatWithProfile}
               />
-            )}
-          </div>
-        )}
+            </div>
+          )}
 
-        {visitedViews.has("office") && (
-          <div style={paneStyle("office")}>
-            <Office profile={activeProfile} visible={view === "office"} />
-          </div>
-        )}
+          {visitedViews.has("office") && (
+            <div style={paneStyle("office")}>
+              <Suspense fallback={null}>
+                <Office profile={activeProfile} visible={view === "office"} />
+              </Suspense>
+            </div>
+          )}
 
-        {visitedViews.has("providers") && (
-          <div style={paneStyle("providers")}>
-            {remoteMode ? (
-              <RemoteNotice feature="Providers" />
-            ) : (
-              <Providers
+          {visitedViews.has("providers") && (
+            <div style={paneStyle("providers")}>
+              {remoteMode ? (
+                <RemoteProviders
+                  connectionId={connectionId}
+                  profile={activeProfile}
+                />
+              ) : (
+                <Providers
+                  key={JSON.stringify([connectionId, activeProfile])}
+                  profile={activeProfile}
+                  visible={view === "providers"}
+                />
+              )}
+            </div>
+          )}
+
+          {visitedViews.has("skills") && (
+            <div style={paneStyle("skills")}>
+              {/* Keyed by connection and profile so a target
+                  switch remounts it: its cached list and selection belong to
+                  the previous target, and Uninstall would hit the new one. */}
+              <Skills
+                key={JSON.stringify([connectionId, activeProfile])}
                 profile={activeProfile}
-                visible={view === "providers"}
               />
-            )}
-          </div>
-        )}
+            </div>
+          )}
 
-        {visitedViews.has("skills") && (
-          <div style={paneStyle("skills")}>
-            {remoteMode ? (
-              <RemoteNotice feature="Skills" />
-            ) : (
-              <Skills profile={activeProfile} />
-            )}
-          </div>
-        )}
+          {visitedViews.has("memory") && (
+            <div style={paneStyle("memory")}>
+              <Memory
+                key={connectionId}
+                profile={activeProfile}
+                readOnly={remoteMode}
+              />
+            </div>
+          )}
 
-        {visitedViews.has("memory") && (
-          <div style={paneStyle("memory")}>
-            {remoteMode ? (
-              <RemoteNotice feature="Memory" />
-            ) : (
-              <Memory profile={activeProfile} />
-            )}
-          </div>
-        )}
+          {visitedViews.has("tools") && (
+            <div style={paneStyle("tools")}>
+              <Tools
+                profile={activeProfile}
+                showPlatformToolsets={!remoteMode}
+                remoteMode={remoteMode}
+                visible={view === "tools"}
+                onBrowseSkills={() => focusDiscover("skills")}
+                onBrowseMcps={() => focusDiscover("mcps")}
+              />
+            </div>
+          )}
 
-        {visitedViews.has("tools") && (
-          <div style={paneStyle("tools")}>
-            <Tools
-              profile={activeProfile}
-              showPlatformToolsets={!remoteMode}
-              remoteMode={remoteMode}
-              visible={view === "tools"}
-              onBrowseSkills={() => focusDiscover("skills")}
-              onBrowseMcps={() => focusDiscover("mcps")}
+          {visitedViews.has("schedules") && (
+            <div style={paneStyle("schedules")}>
+              <Schedules
+                key={JSON.stringify([
+                  connectionId,
+                  activeProfile,
+                  profileTarget?.scopeToken ??
+                    profileSettings.current.scopeToken,
+                ])}
+                connectionId={connectionId}
+                profile={activeProfile}
+              />
+            </div>
+          )}
+
+          {visitedViews.has("kanban") && (
+            <div style={paneStyle("kanban")}>
+              <Kanban
+                key={connectionId}
+                profile={activeProfile}
+                visible={view === "kanban"}
+                remoteMode={remoteMode}
+              />
+            </div>
+          )}
+
+          {visitedViews.has("gateway") && (
+            <div style={paneStyle("gateway")}>
+              <Gateway
+                key={`${connectionId}::${activeProfile}`}
+                profile={activeProfile}
+                remoteMode={remoteMode}
+              />
+            </div>
+          )}
+          {activeRun && (
+            <FloatingPet
+              key={`${activeRun.connectionId}:${activeRun.profile}`}
+              connectionId={activeRun.connectionId}
+              profile={activeRun.profile}
+              runId={activeRun.runId}
+              busy={activeRun.loading}
+              onOpenSettings={() =>
+                openSettings("pets", {
+                  profile: activeRun.profile,
+                  connectionId: activeRun.connectionId,
+                })
+              }
             />
-          </div>
-        )}
-
-        {visitedViews.has("schedules") && (
-          <div style={paneStyle("schedules")}>
-            <Schedules profile={activeProfile} />
-          </div>
-        )}
-
-        {visitedViews.has("kanban") && (
-          <div style={paneStyle("kanban")}>
-            {remoteMode ? (
-              <RemoteNotice feature="Kanban" />
-            ) : (
-              <Kanban profile={activeProfile} visible={view === "kanban"} />
-            )}
-          </div>
-        )}
-
-        {visitedViews.has("gateway") && (
-          <div style={paneStyle("gateway")}>
-            {remoteMode ? (
-              <RemoteNotice feature="Gateway" />
-            ) : (
-              <Gateway profile={activeProfile} />
-            )}
-          </div>
-        )}
-      </main>
+          )}
+        </main>
+      </div>
+      <StatusBar
+        connectionId={
+          view === "chat"
+            ? (activeRun?.connectionId ?? connectionId)
+            : connectionId
+        }
+        activeProfile={
+          view === "chat"
+            ? (activeRun?.profile ?? activeProfile)
+            : activeProfile
+        }
+        sessionUsage={view === "chat" ? (activeRun?.usage ?? null) : null}
+      />
     </div>
   );
 }

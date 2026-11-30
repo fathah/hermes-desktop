@@ -1,21 +1,45 @@
+import type {
+  DownloadProgress,
+  InstallProgress,
+} from "../shared/update-progress";
+import type {
+  SpeechRequest,
+  SpeechSettings,
+  SpeechConfigSetting,
+  SynthesizedSpeech,
+} from "../shared/minimax-speech";
+import type { ProfileEditorTarget } from "../shared/profile-editor-target";
+import type { ProviderRequestTarget } from "../shared/provider-target";
 import type { AppLocale } from "../shared/i18n/types";
+import type { BotGroupAPI } from "../shared/bot-groups";
 import type { Attachment } from "../shared/attachments";
+import type {
+  RemoteGatewayAction,
+  RemoteGatewayActionResult,
+  RemoteGatewayCommandStatus,
+} from "../shared/gateway";
 import type { SessionModelOverride } from "../shared/model-override";
 import type { DesktopSessionContinuationItem } from "../shared/session-continuation";
 import type { DesktopSessionLocalError } from "../shared/session-continuation";
 import type {
   ImportWalletInput,
   ProfileWallet,
+  ProvisionWalletResult,
   WalletMutationResult,
+  WalletPortfolioResult,
   WalletSyncResult,
 } from "../shared/wallets";
 import type { TokenBalancesResponse } from "../shared/tokens";
+import type { CustomProviderRecord } from "../shared/custom-providers";
 import type {
   DeviceCodeInfo,
+  EnsureHermesOneKeyResult,
   HermesAccount,
   HermesAccountUser,
+  HermesOneCreditsResult,
 } from "../shared/account";
 import type { AgentSyncResult, AgentSyncStatus } from "../shared/agent-sync";
+import type { ConnectionStatusSnapshot } from "../shared/connection-status";
 import type {
   RegistryKind,
   RegistryItem,
@@ -29,7 +53,14 @@ import type {
   MessagingPlatformUpdate,
 } from "../shared/messaging-platforms";
 import type { ChatToolEvent } from "../shared/chat-stream";
+import type {
+  ApprovalChoice,
+  ChatApprovalRequest,
+} from "../shared/chat-approval";
 import type { GpuPreferenceMode, GpuStatus } from "../shared/gpu";
+import type { AgentCapabilitySnapshot } from "../shared/agent-capabilities";
+import type { SessionLocation } from "../shared/session-location";
+import type { GatewayClarifyQuestion } from "../shared/gateway-server-requests";
 
 interface ElectronAPI {
   process: {
@@ -48,14 +79,6 @@ interface InstallStatus {
   hasApiKey: boolean;
   verified: boolean;
   activeProfile?: string;
-}
-
-interface InstallProgress {
-  step: number;
-  totalSteps: number;
-  title: string;
-  detail: string;
-  log: string;
 }
 
 interface ConfigHealthIssue {
@@ -88,6 +111,33 @@ interface ConfigFixLogEntry {
   detail?: string;
 }
 
+interface PublicConnectionConfig {
+  connectionId: string;
+  name: string;
+  mode: "local" | "remote" | "ssh";
+  remoteUrl: string;
+  remoteAuthMode: "auto" | "token" | "oauth";
+  remoteChatTransport: "auto" | "dashboard" | "legacy";
+  sshChatTransport: "auto" | "dashboard" | "legacy";
+  hasApiKey: boolean;
+  apiKeyLength: number;
+  ssh: {
+    host: string;
+    port: number;
+    username: string;
+    keyPath: string;
+    remotePort: number;
+    localPort: number;
+    dockerContainerName?: string;
+  };
+}
+
+interface PublicConnectionRegistry {
+  version: 1;
+  activeConnectionId: string;
+  connections: PublicConnectionConfig[];
+}
+
 interface GatewayStartResult {
   success: boolean;
   running: boolean;
@@ -100,6 +150,7 @@ interface DashboardConnection {
   baseUrl: string;
   wsUrl: string;
   token: string;
+  authMode?: "token" | "oauth";
   mode: "local" | "remote" | "ssh";
   profile?: string;
   pid?: number;
@@ -114,6 +165,7 @@ interface DashboardStatus {
   connection?: DashboardConnection;
   error?: string;
   logPath?: string;
+  needsOAuthLogin?: boolean;
 }
 
 /**
@@ -222,6 +274,7 @@ interface KanbanCreateTaskInput {
 }
 
 interface HermesAPI {
+  botGroups: BotGroupAPI;
   // Installation
   checkInstall: () => Promise<InstallStatus>;
   verifyInstall: () => Promise<boolean>;
@@ -243,10 +296,23 @@ interface HermesAPI {
   ) => () => void;
 
   // Hermes engine info
-  getHermesVersion: () => Promise<string | null>;
-  refreshHermesVersion: () => Promise<string | null>;
+  getHermesVersion: (profile?: string) => Promise<string | null>;
+  refreshHermesVersion: (profile?: string) => Promise<string | null>;
+  getAgentCapabilities: (profile?: string) => Promise<AgentCapabilitySnapshot>;
+  recordAgentRuntimeInfo: (
+    info: unknown,
+    profile?: string,
+    connectionId?: string,
+  ) => Promise<boolean>;
+  recordAgentCommandInventory: (
+    catalog: unknown,
+    profile?: string,
+    connectionId?: string,
+  ) => Promise<boolean>;
   runHermesDoctor: () => Promise<string>;
-  runHermesUpdate: () => Promise<{ success: boolean; error?: string }>;
+  runHermesUpdate: (
+    requestId?: string,
+  ) => Promise<{ success: boolean; error?: string }>;
 
   // OpenClaw migration
   checkOpenClaw: () => Promise<{ found: boolean; path: string | null }>;
@@ -258,6 +324,9 @@ interface HermesAPI {
     profile?: string,
   ) => Promise<{ success: boolean; error?: string }>;
   cancelOAuthLogin: () => Promise<boolean>;
+  getOAuthProviderStatuses: (
+    profile?: string,
+  ) => Promise<Record<string, boolean>>;
   onOAuthLoginProgress: (callback: (chunk: string) => void) => () => void;
 
   // Hermes account sign-in (device authorization grant)
@@ -269,10 +338,13 @@ interface HermesAPI {
   onAccountLoginProgress: (callback: (chunk: string) => void) => () => void;
   getAccount: (profile?: string) => Promise<HermesAccount | null>;
   accountLogout: (profile?: string) => Promise<{ success: boolean }>;
+  ensureHermesOneKey: (profile?: string) => Promise<EnsureHermesOneKeyResult>;
+  getHermesOneCredits: () => Promise<HermesOneCreditsResult>;
 
   // Cloud agent sync (profiles ↔ signed-in Hermes One account)
-  syncAgents: () => Promise<AgentSyncResult>;
+  syncAgents: (target?: ProfileEditorTarget) => Promise<AgentSyncResult>;
   getAgentSyncStatus: () => Promise<AgentSyncStatus>;
+  getLinkedAgentId: (profile: string) => Promise<string | null>;
   onAgentSyncUpdated: (
     callback: (result: AgentSyncResult) => void,
   ) => () => void;
@@ -281,9 +353,24 @@ interface HermesAPI {
   setLocale: (locale: AppLocale) => Promise<AppLocale>;
 
   // Configuration (profile-aware)
-  getEnv: (profile?: string) => Promise<Record<string, string>>;
-  setEnv: (key: string, value: string, profile?: string) => Promise<boolean>;
-  validateChatReadiness: (profile?: string) => Promise<{
+  getProviderRequestTarget: (
+    connectionId: string,
+  ) => Promise<ProviderRequestTarget>;
+  getEnv: (
+    profile?: string,
+    target?: ProviderRequestTarget,
+  ) => Promise<Record<string, string>>;
+  setEnv: (
+    key: string,
+    value: string,
+    profile?: string,
+    target?: ProfileEditorTarget | ProviderRequestTarget,
+  ) => Promise<boolean>;
+  validateChatReadiness: (
+    profile?: string,
+    override?: { provider?: string; model?: string; baseUrl?: string },
+    connectionId?: string,
+  ) => Promise<{
     ok: boolean;
     code?:
       | "NO_ACTIVE_MODEL"
@@ -305,8 +392,17 @@ interface HermesAPI {
     context?: Record<string, string>,
   ) => Promise<{ ok: boolean; message?: string }>;
   getConfigFixLog: (maxEntries?: number) => Promise<ConfigFixLogEntry[]>;
-  getConfig: (key: string, profile?: string) => Promise<string | null>;
-  setConfig: (key: string, value: string, profile?: string) => Promise<boolean>;
+  getConfig: (
+    key: string,
+    profile?: string,
+    target?: ProfileEditorTarget,
+  ) => Promise<string | null>;
+  setConfig: (
+    key: string,
+    value: string,
+    profile?: string,
+    target?: ProfileEditorTarget,
+  ) => Promise<boolean>;
   getHermesHome: (profile?: string) => Promise<string>;
   getModelConfig: (
     profile?: string,
@@ -332,22 +428,17 @@ interface HermesAPI {
   // Connection mode (local / remote / ssh)
   isRemoteMode: () => Promise<boolean>;
   isRemoteOnlyMode: () => Promise<boolean>;
-  getConnectionConfig: () => Promise<{
-    mode: "local" | "remote" | "ssh";
-    remoteUrl: string;
-    remoteChatTransport: "auto" | "dashboard" | "legacy";
-    sshChatTransport: "auto" | "dashboard" | "legacy";
-    hasApiKey: boolean;
-    apiKeyLength: number;
-    ssh: {
-      host: string;
-      port: number;
-      username: string;
-      keyPath: string;
-      remotePort: number;
-      localPort: number;
-    };
-  }>;
+  getConnectionConfig: (
+    connectionId?: string,
+  ) => Promise<PublicConnectionConfig>;
+  getConnectionRegistry: () => Promise<PublicConnectionRegistry>;
+  getConnectionStatuses: (
+    profile?: string,
+  ) => Promise<ConnectionStatusSnapshot[]>;
+  createConnection: () => Promise<boolean>;
+  renameConnection: (connectionId: string, name: string) => Promise<boolean>;
+  selectConnection: (connectionId: string) => Promise<boolean>;
+  removeConnection: (connectionId: string) => Promise<boolean>;
   setConnectionConfig: (
     mode: "local" | "remote" | "ssh",
     remoteUrl: string,
@@ -358,22 +449,7 @@ interface HermesAPI {
     sshChatTransport: "auto" | "dashboard" | "legacy",
   ) => Promise<boolean>;
   onConnectionConfigChanged: (
-    callback: (config: {
-      mode: "local" | "remote" | "ssh";
-      remoteUrl: string;
-      remoteChatTransport: "auto" | "dashboard" | "legacy";
-      sshChatTransport: "auto" | "dashboard" | "legacy";
-      hasApiKey: boolean;
-      apiKeyLength: number;
-      ssh: {
-        host: string;
-        port: number;
-        username: string;
-        keyPath: string;
-        remotePort: number;
-        localPort: number;
-      };
-    }) => void,
+    callback: (config: PublicConnectionConfig) => void,
   ) => () => void;
   setSshConfig: (
     host: string,
@@ -382,8 +458,36 @@ interface HermesAPI {
     keyPath: string,
     remotePort: number,
     localPort: number,
+    dockerContainerName?: string,
   ) => Promise<boolean>;
+  inspectSshHermesTarget: (
+    host: string,
+    port: number,
+    username: string,
+    keyPath: string,
+    remotePort: number,
+    dockerContainerName?: string,
+  ) => Promise<import("../shared/ssh-docker").SshHermesTargetInspection>;
+  provisionSshDockerTarget: (
+    host: string,
+    port: number,
+    username: string,
+    keyPath: string,
+    remotePort: number,
+    dockerContainerName: string,
+  ) => Promise<import("../shared/ssh-docker").SshDockerProvisionResult>;
   testRemoteConnection: (url: string, apiKey?: string) => Promise<boolean>;
+  connectRemoteGateway: (
+    url: string,
+    apiKey?: string,
+  ) => Promise<{ connected: boolean; authMode: "token" | "oauth" }>;
+  probeRemoteAuthMode: (
+    url: string,
+    connectionId?: string,
+  ) => Promise<{ authMode: "token" | "oauth"; version: string | null }>;
+  remoteOAuthLogin: () => Promise<{ signedIn: true }>;
+  remoteOAuthLogout: () => Promise<{ signedIn: false }>;
+  remoteOAuthSessionState: () => Promise<{ signedIn: boolean }>;
   testSshConnection: (
     host: string,
     port: number,
@@ -405,13 +509,27 @@ interface HermesAPI {
     contextFolder?: string,
     runId?: string,
     modelOverride?: SessionModelOverride,
+    connectionId?: string,
   ) => Promise<{ response: string; sessionId?: string }>;
-  abortChat: (runId?: string) => Promise<void>;
+  abortChat: (runId?: string, connectionId?: string) => Promise<void>;
+  recordSessionLocation: (location: SessionLocation) => Promise<boolean>;
   transcribeAudio: (
     audio: Uint8Array,
     mimeType: string,
     profile?: string,
   ) => Promise<string>;
+  synthesizeSpeech: (request: SpeechRequest) => Promise<SynthesizedSpeech>;
+  cancelSpeech: (requestId: string) => Promise<boolean>;
+  getSpeechConfig: (
+    profile: string,
+    target: ProviderRequestTarget,
+  ) => Promise<SpeechSettings>;
+  setSpeechConfig: (
+    setting: SpeechConfigSetting,
+    value: string,
+    profile: string,
+    target: ProviderRequestTarget,
+  ) => Promise<boolean>;
   getApiServerKeyStatus: (
     profile?: string,
   ) => Promise<{ hasKey: boolean; providerId?: string; checkedAt?: number }>;
@@ -444,6 +562,7 @@ interface HermesAPI {
     baseUrl?: string,
     apiKey?: string,
     profile?: string,
+    target?: ProviderRequestTarget,
   ) => Promise<{
     models: string[];
     status: "ok" | "no-key" | "error" | "unsupported" | "unknown-host";
@@ -496,18 +615,59 @@ interface HermesAPI {
         requestId: string;
         question: string;
         choices: string[];
+        questions?: GatewayClarifyQuestion[];
+        answers?: Record<string, string | null>;
       },
     ) => void,
   ) => () => void;
   respondClarify: (requestId: string, answer: string) => Promise<boolean>;
+  onChatRequestCancelled: (
+    callback: (
+      runId: string,
+      req: { requestId: string; kind: "approval" | "clarify" },
+    ) => void,
+  ) => () => void;
+  onApprovalRequest: (
+    callback: (runId: string, req: ChatApprovalRequest) => void,
+  ) => () => void;
+  respondApproval: (
+    requestId: string,
+    choice: ApprovalChoice,
+    runId: string,
+  ) => Promise<boolean>;
 
   // Gateway
-  startGateway: () => Promise<GatewayStartResult>;
-  stopGateway: () => Promise<boolean>;
+  remoteGatewayAction: (
+    action: RemoteGatewayAction,
+    profile?: string,
+  ) => Promise<RemoteGatewayActionResult>;
+  startGateway: (profile?: string) => Promise<GatewayStartResult>;
+  stopGateway: (profile?: string) => Promise<boolean>;
   restartGateway: (profile?: string) => Promise<boolean>;
-  gatewayStatus: () => Promise<boolean>;
-  dashboardStatus: (profile?: string) => Promise<DashboardStatus>;
-  startDashboard: (profile?: string) => Promise<DashboardStatus>;
+  gatewayStatus: (profile?: string) => Promise<boolean>;
+  gatewayCommandPending: (profile?: string) => Promise<boolean>;
+  gatewayCommandStatus: (
+    profile?: string,
+  ) => Promise<RemoteGatewayCommandStatus>;
+  setNativeAppearance: (source: "dark" | "light" | "system") => Promise<void>;
+  getSpellCheckerInfo: () => Promise<{
+    available: string[];
+    selected: string[];
+    system: string[];
+  }>;
+  setSpellCheckerLanguages: (languages: string[]) => Promise<string[]>;
+  dashboardStatus: (
+    profile?: string,
+    connectionId?: string,
+  ) => Promise<DashboardStatus>;
+  freshDashboardWsUrl: (
+    profile?: string,
+    connectionId?: string,
+  ) => Promise<string>;
+  startDashboard: (
+    profile?: string,
+    connectionId?: string,
+  ) => Promise<DashboardStatus>;
   stopDashboard: (profile?: string) => Promise<boolean>;
 
   // Platform toggles
@@ -534,6 +694,8 @@ interface HermesAPI {
   listSessions: (
     limit?: number,
     offset?: number,
+    connectionId?: string,
+    profile?: string,
   ) => Promise<
     Array<{
       id: string;
@@ -546,7 +708,23 @@ interface HermesAPI {
       preview: string;
     }>
   >;
-  getSessionMessages: (sessionId: string) => Promise<
+  getSessionUsage: (
+    sessionId: string,
+    connectionId?: string,
+    profile?: string,
+  ) => Promise<{
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    cost?: number;
+    cacheReadTokens?: number;
+    cacheWriteTokens?: number;
+  } | null>;
+  getSessionMessages: (
+    sessionId: string,
+    connectionId?: string,
+    profile?: string,
+  ) => Promise<
     Array<
       | {
           kind: "user";
@@ -613,7 +791,7 @@ interface HermesAPI {
   ) => Promise<boolean>;
 
   // Profiles
-  listProfiles: () => Promise<
+  listProfiles: (target?: ProfileEditorTarget) => Promise<
     Array<{
       /** Stable internal profile id used for CLI, paths, and routing. */
       id: string;
@@ -637,28 +815,51 @@ interface HermesAPI {
   createProfile: (
     name: string,
     cloneFrom: string | null,
+    target?: ProfileEditorTarget,
   ) => Promise<{ success: boolean; error?: string; id?: string }>;
   deleteProfile: (
     name: string,
+    target?: ProfileEditorTarget,
   ) => Promise<{ success: boolean; error?: string }>;
-  setActiveProfile: (name: string) => Promise<boolean>;
+  setActiveProfile: (
+    name: string,
+    target?: ProfileEditorTarget,
+  ) => Promise<boolean>;
   setProfileColor: (
     name: string,
     color: string,
+    target?: ProfileEditorTarget,
   ) => Promise<{ success: boolean; error?: string }>;
   setProfileName: (
     id: string,
     name: string,
+    target?: ProfileEditorTarget,
   ) => Promise<{ success: boolean; error?: string }>;
   setProfileAvatar: (
     name: string,
     dataUrl: string,
+    target?: ProfileEditorTarget,
   ) => Promise<{ success: boolean; error?: string }>;
   removeProfileAvatar: (
     name: string,
+    target?: ProfileEditorTarget,
   ) => Promise<{ success: boolean; error?: string }>;
   listWallets: (profile?: string) => Promise<ProfileWallet[]>;
+  listCustomProviders: (profile?: string) => Promise<CustomProviderRecord[]>;
+  upsertCustomProvider: (
+    profile: string | undefined,
+    input: { name: string; baseUrl: string },
+  ) => Promise<CustomProviderRecord | null>;
+  removeCustomProvider: (
+    profile: string | undefined,
+    name: string,
+  ) => Promise<void>;
   syncWallets: (profile?: string) => Promise<WalletSyncResult>;
+  getWalletPortfolio: (
+    profile: string | undefined,
+    walletId: string,
+  ) => Promise<WalletPortfolioResult>;
+  provisionCloudWallet: (profile?: string) => Promise<ProvisionWalletResult>;
   createWallet: (
     profile?: string,
     name?: string,
@@ -676,7 +877,10 @@ interface HermesAPI {
   getTokenBalances: (address: string) => Promise<TokenBalancesResponse>;
 
   // Memory
-  readMemory: (profile?: string) => Promise<{
+  readMemory: (
+    profile?: string,
+    target?: ProfileEditorTarget,
+  ) => Promise<{
     memory: { content: string; exists: boolean; lastModified: number | null };
     user: { content: string; exists: boolean; lastModified: number | null };
     stats: { totalSessions: number; totalMessages: number };
@@ -685,22 +889,40 @@ interface HermesAPI {
   addMemoryEntry: (
     content: string,
     profile?: string,
+    target?: ProfileEditorTarget,
   ) => Promise<{ success: boolean; error?: string }>;
   updateMemoryEntry: (
     index: number,
     content: string,
     profile?: string,
+    target?: ProfileEditorTarget,
   ) => Promise<{ success: boolean; error?: string }>;
-  removeMemoryEntry: (index: number, profile?: string) => Promise<boolean>;
+  removeMemoryEntry: (
+    index: number,
+    profile?: string,
+    target?: ProfileEditorTarget,
+  ) => Promise<boolean>;
   writeUserProfile: (
     content: string,
     profile?: string,
+    target?: ProfileEditorTarget,
   ) => Promise<{ success: boolean; error?: string }>;
 
   // Soul
-  readSoul: (profile?: string) => Promise<string>;
-  writeSoul: (content: string, profile?: string) => Promise<boolean>;
-  resetSoul: (profile?: string) => Promise<string>;
+  getProfileEditorTarget: (
+    profile?: string,
+    connectionId?: string,
+  ) => Promise<ProfileEditorTarget>;
+  readSoul: (profile?: string, target?: ProfileEditorTarget) => Promise<string>;
+  writeSoul: (
+    content: string,
+    profile?: string,
+    target?: ProfileEditorTarget,
+  ) => Promise<boolean>;
+  resetSoul: (
+    profile?: string,
+    target?: ProfileEditorTarget,
+  ) => Promise<string>;
 
   // Tools
   getToolsets: (
@@ -743,6 +965,8 @@ interface HermesAPI {
   listCachedSessions: (
     limit?: number,
     offset?: number,
+    connectionId?: string,
+    profile?: string,
   ) => Promise<
     Array<{
       id: string;
@@ -754,7 +978,10 @@ interface HermesAPI {
       contextFolder: string | null;
     }>
   >;
-  syncSessionCache: () => Promise<
+  syncSessionCache: (
+    connectionId?: string,
+    profile?: string,
+  ) => Promise<
     Array<{
       id: string;
       title: string;
@@ -765,16 +992,29 @@ interface HermesAPI {
       contextFolder: string | null;
     }>
   >;
-  updateSessionTitle: (sessionId: string, title: string) => Promise<void>;
-  deleteSession: (sessionId: string) => Promise<void>;
+  updateSessionTitle: (
+    sessionId: string,
+    title: string,
+    connectionId?: string,
+    profile?: string,
+  ) => Promise<void>;
+  deleteSession: (
+    sessionId: string,
+    connectionId?: string,
+    profile?: string,
+  ) => Promise<void>;
   deleteSessions: (
     sessionIds: string[],
+    connectionId?: string,
+    profile?: string,
   ) => Promise<{ requested: number; deleted: number }>;
 
   // Session search
   searchSessions: (
     query: string,
     limit?: number,
+    connectionId?: string,
+    profile?: string,
   ) => Promise<
     Array<{
       sessionId: string;
@@ -791,17 +1031,20 @@ interface HermesAPI {
   // engine schema (issue #367). See `CredentialPoolEntry` below.
   getCredentialPool: (
     profile?: string,
+    target?: ProviderRequestTarget,
   ) => Promise<Record<string, Array<CredentialPoolEntry>>>;
   setCredentialPool: (
     provider: string,
     entries: Array<CredentialPoolEntry>,
     profile?: string,
+    target?: ProviderRequestTarget,
   ) => Promise<boolean>;
   addCredentialPoolEntry: (
     provider: string,
     apiKey: string,
     label: string,
     profile?: string,
+    target?: ProviderRequestTarget,
   ) => Promise<Array<CredentialPoolEntry>>;
   invalidateSecretsCache: () => Promise<void>;
 
@@ -814,6 +1057,9 @@ interface HermesAPI {
       model: string;
       baseUrl: string;
       providerLabel?: string;
+      contextLength?: number;
+      capabilities?: string[];
+      modalities?: { input?: string[]; output?: string[] };
       createdAt: number;
     }>
   >;
@@ -840,7 +1086,46 @@ interface HermesAPI {
     fields: Record<string, string>,
     contextLength?: number | null,
   ) => Promise<boolean>;
+  listModelDefinitions: () => Promise<
+    Array<{
+      model: string;
+      name?: string;
+      contextLength?: number;
+      capabilities?: string[];
+      modalities?: { input?: string[]; output?: string[] };
+      createdAt: number;
+      updatedAt: number;
+    }>
+  >;
+  getModelDefinition: (model: string) => Promise<{
+    model: string;
+    name?: string;
+    contextLength?: number;
+    capabilities?: string[];
+    modalities?: { input?: string[]; output?: string[] };
+    createdAt: number;
+    updatedAt: number;
+  } | null>;
+  setModelDefinition: (
+    model: string,
+    patch: {
+      name?: string;
+      contextLength?: number | null;
+      capabilities?: string[];
+      modalities?: { input?: string[]; output?: string[] };
+    },
+  ) => Promise<{
+    model: string;
+    name?: string;
+    contextLength?: number;
+    capabilities?: string[];
+    modalities?: { input?: string[]; output?: string[] };
+    createdAt: number;
+    updatedAt: number;
+  } | null>;
+  removeModelDefinition: (model: string) => Promise<boolean>;
   onModelLibraryChanged: (callback: () => void) => () => void;
+  onCustomProvidersChanged: (callback: () => void) => () => void;
 
   // Claw3D
   claw3dStatus: () => Promise<{
@@ -891,7 +1176,7 @@ interface HermesAPI {
     callback: (info: { version: string; releaseNotes: string }) => void,
   ) => () => void;
   onUpdateDownloadProgress: (
-    callback: (info: { percent: number }) => void,
+    callback: (info: DownloadProgress) => void,
   ) => () => void;
   onUpdateDownloaded: (callback: () => void) => () => void;
   onUpdateError: (callback: (message: string) => void) => () => void;
@@ -941,6 +1226,41 @@ interface HermesAPI {
     jobId: string,
     profile?: string,
   ) => Promise<{ success: boolean; error?: string }>;
+  listCronRuns: (
+    jobId: string,
+    limit?: number,
+    profile?: string,
+    target?: ProfileEditorTarget,
+  ) => Promise<{
+    success: boolean;
+    runs: Array<{
+      id: string;
+      source: string;
+      started_at: number | string | null;
+      ended_at: number | string | null;
+      title: string;
+      preview: string;
+      message_count: number;
+      input_tokens: number | null;
+      output_tokens: number | null;
+      is_active: boolean;
+    }>;
+    error?: string;
+    unsupported?: boolean;
+  }>;
+  getCronRunOutput: (
+    jobId: string,
+    runId: string,
+    profile?: string,
+    target?: ProfileEditorTarget,
+  ) => Promise<{
+    success: boolean;
+    output: string;
+    partial?: boolean;
+    truncated?: boolean;
+    error?: string;
+    unsupported?: boolean;
+  }>;
   triggerCronJob: (
     jobId: string,
     profile?: string,
@@ -1058,6 +1378,11 @@ interface HermesAPI {
 
   // Shell
   openExternal: (url: string) => Promise<void>;
+  inspectWebPreview: (webContentsId: number) => Promise<{
+    selector: string;
+    rect: { left: number; top: number; width: number; height: number };
+  } | null>;
+  cancelWebPreviewInspection: (webContentsId: number) => Promise<void>;
 
   // Backup / Import
   runHermesBackup: (
@@ -1072,7 +1397,10 @@ interface HermesAPI {
   runHermesDump: () => Promise<string>;
 
   // Memory providers
-  discoverMemoryProviders: (profile?: string) => Promise<
+  discoverMemoryProviders: (
+    profile?: string,
+    target?: ProfileEditorTarget,
+  ) => Promise<
     Array<{
       name: string;
       description: string;
@@ -1099,6 +1427,20 @@ interface HermesAPI {
     }>
   >;
   addMcpServer: (
+    input: {
+      name: string;
+      type: "http" | "stdio";
+      url?: string;
+      command?: string;
+      args?: string[];
+      env?: Record<string, string>;
+      auth?: string;
+    },
+    profile?: string,
+    target?: ProfileEditorTarget,
+  ) => Promise<{ success: boolean; error?: string }>;
+  updateMcpServer: (
+    originalName: string,
     input: {
       name: string;
       type: "http" | "stdio";

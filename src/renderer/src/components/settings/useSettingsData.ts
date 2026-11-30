@@ -1,6 +1,11 @@
+import type {
+  DownloadProgress,
+  InstallProgress,
+} from "../../../../shared/update-progress";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "../useI18n";
 import { getAnalyticsConsent } from "../../utils/analytics";
+import type { AgentCapabilitySnapshot } from "../../../../shared/agent-capabilities";
 import {
   CHAT_TRANSPORT_OPTIONS,
   getCachedOpenClaw,
@@ -14,6 +19,13 @@ import {
 
 export { CHAT_TRANSPORT_OPTIONS };
 export type { RemoteChatTransport, TransportProbe };
+
+type PublicConnectionConfig = Awaited<
+  ReturnType<typeof window.hermesAPI.getConnectionConfig>
+>;
+type ConnectionStatus = Awaited<
+  ReturnType<typeof window.hermesAPI.getConnectionStatuses>
+>[number];
 
 /**
  * Owns every piece of Settings state, the config-load effect, and all the
@@ -31,10 +43,27 @@ export function useSettingsData(profile?: string) {
   const [hermesHome, setHermesHome] = useState("");
 
   const [hermesVersion, setHermesVersion] = useState<string | null>(null);
+  const [agentCapabilities, setAgentCapabilities] =
+    useState<AgentCapabilitySnapshot | null>(null);
   const [appVersion, setAppVersion] = useState("");
   const [doctorOutput, setDoctorOutput] = useState<string | null>(null);
   const [doctorRunning, setDoctorRunning] = useState(false);
   const [updating, setUpdating] = useState(false);
+  const [agentUpdateProgress, setAgentUpdateProgress] =
+    useState<InstallProgress | null>(null);
+  const updateLifetimeRef = useRef(0);
+  const updateBusyRef = useRef(false);
+  const updateProgressCleanupRef = useRef<(() => void) | null>(null);
+  const settingsMountedRef = useRef(true);
+  useEffect(() => {
+    settingsMountedRef.current = true;
+    return () => {
+      settingsMountedRef.current = false;
+      updateLifetimeRef.current += 1;
+      updateProgressCleanupRef.current?.();
+      updateProgressCleanupRef.current = null;
+    };
+  }, []);
   const [updateResult, setUpdateResult] = useState<string | null>(null);
   const [updateResultType, setUpdateResultType] = useState<
     "success" | "error" | null
@@ -62,11 +91,24 @@ export function useSettingsData(profile?: string) {
   const migrationLogRef = useRef<HTMLPreElement>(null);
 
   // Connection mode
+  const [connections, setConnections] = useState<PublicConnectionConfig[]>([]);
+  const [connectionId, setConnectionId] = useState("");
+  const [connectionName, setConnectionName] = useState("");
+  const [connectionStatuses, setConnectionStatuses] = useState<
+    ConnectionStatus[]
+  >([]);
+  const [connectionStatusesLoading, setConnectionStatusesLoading] =
+    useState(false);
   const [connMode, setConnMode] = useState<"local" | "remote" | "ssh">("local");
   const [connRemoteUrl, setConnRemoteUrl] = useState("");
   const [connApiKey, setConnApiKey] = useState("");
   const [connApiKeyMask, setConnApiKeyMask] = useState("");
   const [connHasApiKey, setConnHasApiKey] = useState(false);
+  const [remoteAuthMode, setRemoteAuthMode] = useState<
+    "auto" | "token" | "oauth"
+  >("auto");
+  const [remoteOAuthSignedIn, setRemoteOAuthSignedIn] = useState(false);
+  const [remoteOAuthBusy, setRemoteOAuthBusy] = useState(false);
   const [remoteChatTransport, setRemoteChatTransport] =
     useState<RemoteChatTransport>("auto");
   const [sshChatTransport, setSshChatTransport] =
@@ -77,6 +119,14 @@ export function useSettingsData(profile?: string) {
   const [apiServerKeyMissing, setApiServerKeyMissing] = useState(false);
   const [generatingKey, setGeneratingKey] = useState(false);
 
+  useEffect(() => {
+    updateLifetimeRef.current += 1;
+    updateProgressCleanupRef.current?.();
+    updateProgressCleanupRef.current = null;
+    setAgentUpdateProgress(null);
+    setUpdateResult(null);
+  }, [profile, connectionId]);
+
   // SSH connection state
   const [sshHost, setSshHost] = useState("");
   const [sshPort, setSshPort] = useState("");
@@ -84,6 +134,7 @@ export function useSettingsData(profile?: string) {
   const [sshKeyPath, setSshKeyPath] = useState("");
   const [sshRemotePort, setSshRemotePort] = useState("");
   const [sshLocalPort, setSshLocalPort] = useState("");
+  const [sshDockerContainer, setSshDockerContainer] = useState("");
   const [transportProbe, setTransportProbe] = useState<TransportProbe | null>(
     null,
   );
@@ -132,36 +183,60 @@ export function useSettingsData(profile?: string) {
   const [desktopUpdateVersion, setDesktopUpdateVersion] = useState<
     string | null
   >(null);
-  const [desktopUpdatePercent, setDesktopUpdatePercent] = useState<
-    number | null
-  >(null);
+  const [desktopUpdateProgress, setDesktopUpdateProgress] =
+    useState<DownloadProgress | null>(null);
   const [desktopUpdateError, setDesktopUpdateError] = useState<string | null>(
     null,
   );
 
   const loadConfigRequestRef = useRef(0);
 
+  const refreshConnectionStatuses = useCallback(async (): Promise<void> => {
+    setConnectionStatusesLoading(true);
+    try {
+      setConnectionStatuses(
+        await window.hermesAPI.getConnectionStatuses(profile),
+      );
+    } finally {
+      setConnectionStatusesLoading(false);
+    }
+  }, [profile]);
+
   const loadConfig = useCallback(async (): Promise<void> => {
     const requestId = ++loadConfigRequestRef.current;
+    updateProgressCleanupRef.current?.();
+    updateProgressCleanupRef.current = null;
+    setAgentUpdateProgress(null);
+    setUpdateResult(null);
     setHermesHome("");
     setHermesVersion(null);
+    setAgentCapabilities(null);
 
     // Load fast config first (cached in main process)
-    const [aVersion, conn, keyStatus, autoUpgrade] = await Promise.all([
+    const [aVersion, registry, keyStatus, autoUpgrade] = await Promise.all([
       window.hermesAPI.getAppVersion(),
-      window.hermesAPI.getConnectionConfig(),
+      window.hermesAPI.getConnectionRegistry(),
       window.hermesAPI.getApiServerKeyStatus(profile),
       window.hermesAPI.getAutoUpgradeEnabled(),
     ]);
 
     if (requestId !== loadConfigRequestRef.current) return;
+    const conn =
+      registry.connections.find(
+        (connection) => connection.connectionId === registry.activeConnectionId,
+      ) ?? registry.connections[0];
+    if (!conn) return;
 
     const cacheKey = versionCacheKey(conn, profile);
     setHermesVersion(getCachedVersion(cacheKey));
     setAppVersion(aVersion);
+    setConnections(registry.connections);
+    setConnectionId(conn.connectionId);
+    setConnectionName(conn.name);
     setConnMode(conn.mode);
     setConnRemoteUrl(conn.remoteUrl);
     setConnHasApiKey(conn.hasApiKey);
+    setRemoteAuthMode(conn.remoteAuthMode ?? "auto");
     setRemoteChatTransport(conn.remoteChatTransport ?? "auto");
     setSshChatTransport(conn.sshChatTransport ?? "auto");
     const mask = conn.hasApiKey ? makeApiKeyMask(conn.apiKeyLength) : "";
@@ -173,22 +248,39 @@ export function useSettingsData(profile?: string) {
     setSshKeyPath(conn.ssh?.keyPath || "");
     setSshRemotePort(conn.ssh?.remotePort ? String(conn.ssh.remotePort) : "");
     setSshLocalPort(conn.ssh?.localPort ? String(conn.ssh.localPort) : "");
+    setSshDockerContainer(conn.ssh?.dockerContainerName || "");
     setApiServerKeyMissing(!keyStatus.hasKey);
     setAutoUpgradeEnabled(autoUpgrade);
     connLoaded.current = true;
 
-    const homeResult = await Promise.resolve()
-      .then(() => window.hermesAPI.getHermesHome(profile))
-      .then(
-        (value) => ({ status: "fulfilled" as const, value }),
-        (reason) => ({ status: "rejected" as const, reason }),
-      );
-    const versionResult = await Promise.resolve()
-      .then(() => window.hermesAPI.getHermesVersion())
-      .then(
-        (value) => ({ status: "fulfilled" as const, value }),
-        (reason) => ({ status: "rejected" as const, reason }),
-      );
+    if (conn.mode === "remote" && conn.remoteUrl.trim()) {
+      try {
+        const detected = await window.hermesAPI.probeRemoteAuthMode(
+          conn.remoteUrl,
+        );
+        if (requestId !== loadConfigRequestRef.current) return;
+        setRemoteAuthMode(detected.authMode);
+        if (detected.authMode === "oauth") {
+          const state = await window.hermesAPI.remoteOAuthSessionState();
+          if (requestId !== loadConfigRequestRef.current) return;
+          setRemoteOAuthSignedIn(state.signedIn);
+        } else {
+          setRemoteOAuthSignedIn(false);
+        }
+      } catch {
+        if (requestId !== loadConfigRequestRef.current) return;
+        setRemoteOAuthSignedIn(false);
+      }
+    } else {
+      setRemoteOAuthSignedIn(false);
+    }
+
+    const [homeResult, versionResult, capabilityResult] =
+      await Promise.allSettled([
+        window.hermesAPI.getHermesHome(profile),
+        window.hermesAPI.getHermesVersion(profile),
+        window.hermesAPI.getAgentCapabilities(profile),
+      ]);
 
     if (requestId !== loadConfigRequestRef.current) return;
 
@@ -196,6 +288,9 @@ export function useSettingsData(profile?: string) {
     const version =
       versionResult.status === "fulfilled" ? versionResult.value : null;
     setHermesVersion(version);
+    setAgentCapabilities(
+      capabilityResult.status === "fulfilled" ? capabilityResult.value : null,
+    );
     if (version) setCachedVersion(cacheKey, version);
 
     // Load network settings from config.yaml
@@ -227,6 +322,10 @@ export function useSettingsData(profile?: string) {
   }, [loadConfig]);
 
   useEffect(() => {
+    void refreshConnectionStatuses();
+  }, [refreshConnectionStatuses]);
+
+  useEffect(() => {
     const unsubscribe = window.hermesAPI.onConnectionConfigChanged(() => {
       void loadConfig();
     });
@@ -244,13 +343,13 @@ export function useSettingsData(profile?: string) {
     const cleanupProgress = window.hermesAPI.onUpdateDownloadProgress(
       (info) => {
         setDesktopUpdateState("downloading");
-        setDesktopUpdatePercent(info.percent);
+        setDesktopUpdateProgress(info);
         setDesktopUpdateError(null);
       },
     );
     const cleanupDownloaded = window.hermesAPI.onUpdateDownloaded(() => {
       setDesktopUpdateState("ready");
-      setDesktopUpdatePercent(null);
+      setDesktopUpdateProgress(null);
       setDesktopUpdateError(null);
     });
     const cleanupError = window.hermesAPI.onUpdateError((message) => {
@@ -290,7 +389,7 @@ export function useSettingsData(profile?: string) {
     // "available" or "error" → (re)start the download. Set downloading state
     // immediately to block re-entrancy; `onUpdateDownloaded` flips to "ready".
     setDesktopUpdateState("downloading");
-    setDesktopUpdatePercent(null);
+    setDesktopUpdateProgress(null);
     setDesktopUpdateError(null);
     try {
       const ok = await window.hermesAPI.downloadUpdate();
@@ -383,6 +482,7 @@ export function useSettingsData(profile?: string) {
       sshKeyPath.trim(),
       parseInt(sshRemotePort, 10) || 8642,
       parseInt(sshLocalPort, 10) || 18642,
+      sshDockerContainer.trim(),
     );
   }
 
@@ -423,6 +523,15 @@ export function useSettingsData(profile?: string) {
               : "Auto active: Dashboard",
           detail: status.connection.baseUrl,
           kind: "ok",
+          loading: false,
+        });
+        return;
+      }
+      if (status.needsOAuthLogin) {
+        setTransportProbe({
+          label: "Sign in required",
+          detail: status.error || "Browser authentication is required.",
+          kind: "warn",
           loading: false,
         });
         return;
@@ -480,9 +589,54 @@ export function useSettingsData(profile?: string) {
       sshChatTransport,
     );
     await loadConfig();
+    void refreshConnectionStatuses();
     setConnStatus("Saved");
     setTimeout(() => setConnStatus(null), 2000);
     void refreshTransportProbe();
+  }
+
+  async function handleCreateConnection(): Promise<void> {
+    await window.hermesAPI.createConnection();
+    await loadConfig();
+    void refreshConnectionStatuses();
+    setConnStatus(t("settings.connectionCreated"));
+  }
+
+  async function handleRenameConnection(): Promise<void> {
+    try {
+      await window.hermesAPI.renameConnection(connectionId, connectionName);
+      await loadConfig();
+      setConnStatus(t("settings.connectionRenamed"));
+    } catch (err) {
+      setConnStatus(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleSelectConnection(
+    nextConnectionId: string,
+  ): Promise<void> {
+    if (nextConnectionId === connectionId) return;
+    await window.hermesAPI.selectConnection(nextConnectionId);
+    await loadConfig();
+    setConnStatus(t("settings.connectionSelected"));
+  }
+
+  async function handleRemoveConnection(): Promise<void> {
+    if (
+      !window.confirm(
+        t("settings.removeConnectionConfirm", { name: connectionName }),
+      )
+    ) {
+      return;
+    }
+    try {
+      await window.hermesAPI.removeConnection(connectionId);
+      await loadConfig();
+      void refreshConnectionStatuses();
+      setConnStatus(t("settings.connectionRemoved"));
+    } catch (err) {
+      setConnStatus(err instanceof Error ? err.message : String(err));
+    }
   }
 
   async function handleChatTransportChange(
@@ -529,6 +683,23 @@ export function useSettingsData(profile?: string) {
       }
       setConnTesting(true);
       setConnStatus(null);
+      if (remoteAuthMode === "oauth") {
+        await window.hermesAPI.setConnectionConfig(
+          "remote",
+          url,
+          getConnectionApiKeyForSave(),
+        );
+        const status = await window.hermesAPI.dashboardStatus(profile);
+        setConnTesting(false);
+        if (status.running) setRemoteOAuthSignedIn(true);
+        if (status.needsOAuthLogin) setRemoteOAuthSignedIn(false);
+        setConnStatus(
+          status.running
+            ? t("settings.remoteSuccess")
+            : status.error || t("settings.remoteErrorFailedSimple"),
+        );
+        return;
+      }
       const ok = await window.hermesAPI.testRemoteConnection(
         url,
         getConnectionApiKeyForSave(),
@@ -539,6 +710,52 @@ export function useSettingsData(profile?: string) {
           ? t("settings.remoteSuccess")
           : t("settings.remoteErrorFailedSimple"),
       );
+    }
+  }
+
+  async function handleRemoteOAuthLogin(): Promise<void> {
+    const url = connRemoteUrl.trim();
+    if (!url) {
+      setConnStatus(t("settings.remoteErrorRequiredSimple"));
+      return;
+    }
+    setRemoteOAuthBusy(true);
+    setConnStatus(null);
+    try {
+      await window.hermesAPI.setConnectionConfig(
+        "remote",
+        url,
+        getConnectionApiKeyForSave(),
+      );
+      await window.hermesAPI.remoteOAuthLogin();
+      setRemoteAuthMode("oauth");
+      setRemoteOAuthSignedIn(true);
+      setConnStatus(t("settings.remoteOAuthLoginSuccess"));
+      void refreshTransportProbe();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setConnStatus(
+        /cancel/i.test(message)
+          ? t("settings.remoteOAuthCancelled")
+          : message || t("settings.remoteOAuthLoginFailed"),
+      );
+    } finally {
+      setRemoteOAuthBusy(false);
+    }
+  }
+
+  async function handleRemoteOAuthLogout(): Promise<void> {
+    setRemoteOAuthBusy(true);
+    setConnStatus(null);
+    try {
+      await window.hermesAPI.remoteOAuthLogout();
+      setRemoteOAuthSignedIn(false);
+      setConnStatus(t("settings.remoteOAuthLogoutSuccess"));
+      void refreshTransportProbe();
+    } catch (err) {
+      setConnStatus(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRemoteOAuthBusy(false);
     }
   }
 
@@ -650,34 +867,76 @@ export function useSettingsData(profile?: string) {
   function refreshVersion(): void {
     const requestId = ++loadConfigRequestRef.current;
     setHermesVersion(null);
+    setAgentCapabilities(null);
     window.hermesAPI
       .getConnectionConfig()
       .then((conn) => {
         const cacheKey = versionCacheKey(conn, profile);
-        return window.hermesAPI.refreshHermesVersion().then((version) => ({
+        return Promise.all([
+          window.hermesAPI.refreshHermesVersion(profile),
+          window.hermesAPI.getAgentCapabilities(profile),
+        ]).then(([version, capabilities]) => ({
           cacheKey,
           version,
+          capabilities,
         }));
       })
-      .then(({ cacheKey, version }) => {
+      .then(({ cacheKey, version, capabilities }) => {
         if (requestId !== loadConfigRequestRef.current) return;
         setHermesVersion(version);
+        setAgentCapabilities(capabilities);
         if (version) setCachedVersion(cacheKey, version);
       });
   }
 
   async function handleUpdateHermes(): Promise<void> {
+    if (updateBusyRef.current) return;
+    updateBusyRef.current = true;
+    const requestId = crypto.randomUUID();
+    const lifetime = updateLifetimeRef.current;
+    const configRead = loadConfigRequestRef.current;
+    const isCurrent = (): boolean =>
+      settingsMountedRef.current &&
+      lifetime === updateLifetimeRef.current &&
+      configRead === loadConfigRequestRef.current;
     setUpdating(true);
+    setAgentUpdateProgress(null);
     setUpdateResult(null);
-    const result = await window.hermesAPI.runHermesUpdate();
-    setUpdating(false);
-    if (result.success) {
-      setUpdateResult(t("settings.updateSuccess"));
-      setUpdateResultType("success");
-      refreshVersion();
-    } else {
-      setUpdateResult(result.error || t("settings.updateFailed"));
+    const cleanup = window.hermesAPI.onInstallProgress((progress) => {
+      if (
+        isCurrent() &&
+        progress.operation === "update" &&
+        progress.requestId === requestId
+      )
+        setAgentUpdateProgress(progress);
+    });
+    updateProgressCleanupRef.current = cleanup;
+    try {
+      const result = await window.hermesAPI.runHermesUpdate(requestId);
+      if (!isCurrent()) return;
+      setUpdateResult(
+        result.success
+          ? t("settings.updateSuccess")
+          : result.error || t("settings.updateFailed"),
+      );
+      setUpdateResultType(result.success ? "success" : "error");
+      if (result.success) refreshVersion();
+    } catch (err) {
+      if (!isCurrent()) return;
+      setUpdateResult(
+        err instanceof Error ? err.message : t("settings.updateFailed"),
+      );
       setUpdateResultType("error");
+    } finally {
+      updateBusyRef.current = false;
+      if (updateProgressCleanupRef.current === cleanup) {
+        cleanup();
+        updateProgressCleanupRef.current = null;
+      }
+      if (settingsMountedRef.current) {
+        setUpdating(false);
+        setAgentUpdateProgress(null);
+      }
     }
   }
 
@@ -706,11 +965,13 @@ export function useSettingsData(profile?: string) {
     // version / agent
     hermesHome,
     hermesVersion,
+    agentCapabilities,
     appVersion,
     parsedVersion,
     doctorOutput,
     doctorRunning,
     updating,
+    agentUpdateProgress,
     updateResult,
     updateResultType,
     autoUpgradeEnabled,
@@ -725,7 +986,8 @@ export function useSettingsData(profile?: string) {
     // desktop app (Electron) update — separate channel from the engine update
     desktopUpdateState,
     desktopUpdateVersion,
-    desktopUpdatePercent,
+    desktopUpdatePercent: desktopUpdateProgress?.percent ?? null,
+    desktopUpdateProgress,
     desktopUpdateError,
     checkDesktopUpdate,
     handleDesktopUpdate,
@@ -741,6 +1003,13 @@ export function useSettingsData(profile?: string) {
     handleMigrate,
     handleDismissMigration,
     // connection
+    connections,
+    connectionStatuses,
+    connectionStatusesLoading,
+    refreshConnectionStatuses,
+    connectionId,
+    connectionName,
+    setConnectionName,
     connMode,
     setConnMode,
     connRemoteUrl,
@@ -748,6 +1017,10 @@ export function useSettingsData(profile?: string) {
     connApiKey,
     setConnApiKey,
     connApiKeyMask,
+    remoteAuthMode,
+    setRemoteAuthMode,
+    remoteOAuthSignedIn,
+    remoteOAuthBusy,
     connTesting,
     connStatus,
     connLoaded,
@@ -760,8 +1033,14 @@ export function useSettingsData(profile?: string) {
     sshChatTransport,
     transportProbe,
     handleSaveConnection,
+    handleCreateConnection,
+    handleRenameConnection,
+    handleSelectConnection,
+    handleRemoveConnection,
     handleChatTransportChange,
     handleTestConnection,
+    handleRemoteOAuthLogin,
+    handleRemoteOAuthLogout,
     handleSwitchToLocal,
     handleSwitchToRemote,
     handleSwitchToSsh,
@@ -776,6 +1055,8 @@ export function useSettingsData(profile?: string) {
     setSshKeyPath,
     sshRemotePort,
     setSshRemotePort,
+    sshDockerContainer,
+    setSshDockerContainer,
     // backup / data
     backingUp,
     backupResult,

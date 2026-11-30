@@ -1,5 +1,16 @@
 import type { ChatToolEvent } from "../../../../shared/chat-stream";
-import type { ActiveTurn, ChatBubbleMessage, ChatMessage } from "./types";
+import { normalizeApprovalRequest } from "../../../../shared/chat-approval";
+import {
+  normalizeGatewayClarifyAnswers,
+  normalizeGatewayClarifyQuestions,
+} from "../../../../shared/gateway-server-requests";
+import { isLossyChunkCopy } from "./lossyText";
+import type {
+  ActiveTurn,
+  ChatBubbleMessage,
+  ChatMessage,
+  ClarifyMessage,
+} from "./types";
 
 export interface DashboardStreamEvent<T = unknown> {
   payload?: T;
@@ -14,8 +25,58 @@ export interface DashboardEventState {
 
 interface ApplyDashboardEventOptions {
   activeTurn?: ActiveTurn | null;
+  approvalRequestId?: string;
   now?: number;
   renderAssistantDeltas?: boolean;
+}
+
+export function dashboardApprovalRequestId(
+  event: DashboardStreamEvent,
+  now = Date.now(),
+  fallbackNonce?: number,
+): string {
+  const payload = isRecord(event.payload) ? event.payload : {};
+  const supplied = textFromPayload(payload, "request_id", "id").trim();
+  if (supplied) return supplied;
+  const payloadTime = textFromPayload(
+    payload,
+    "timestamp",
+    "time",
+    "created_at",
+  );
+  if (payloadTime) {
+    return `dashboard-approval-${event.session_id || "session"}-${payloadTime}`;
+  }
+  return `dashboard-approval-${event.session_id || "session"}-${now}${
+    fallbackNonce === undefined ? "" : `-${fallbackNonce}`
+  }`;
+}
+
+function appendApprovalRequest(
+  messages: ReadonlyArray<ChatMessage>,
+  payload: unknown,
+  requestId: string,
+): ChatMessage[] {
+  const existingIndex = messages.findIndex(
+    (message) => message.kind === "approval" && message.requestId === requestId,
+  );
+  const replay = isRecord(payload) && payload.server_request_replay === true;
+  if (existingIndex >= 0 && !replay) {
+    return [...messages];
+  }
+  const request = normalizeApprovalRequest(payload, requestId);
+  const card: ChatMessage = {
+    id: `approval-dashboard-${requestId}`,
+    kind: "approval",
+    role: "agent",
+    responsePath: "dashboard",
+    ...request,
+  };
+  return existingIndex >= 0
+    ? messages.map((message, index) =>
+        index === existingIndex ? card : message,
+      )
+    : [...messages, card];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -142,20 +203,35 @@ function appendClarifyRequest(
         .map((choice) => stringValue(choice))
         .filter((choice) => choice.trim())
     : [];
-  const content =
-    choices.length > 0
-      ? `${question}\n\n${choices
-          .map((choice, index) => `${index + 1}. ${choice}`)
-          .join("\n")}`
-      : question;
   const id = `clarify-${requestId || `${now}-${messages.length}`}`;
   const existingIndex = messages.findIndex((message) => message.id === id);
-  const bubble: ChatBubbleMessage = {
+  const existing = messages[existingIndex];
+  // Gateway replays must not re-open an already answered or expired card.
+  if (
+    existing?.kind === "clarify" &&
+    payload.server_request_replay !== true &&
+    (existing.resolved || existing.unavailable)
+  )
+    return [...messages];
+  const bubble: ClarifyMessage = {
     id,
+    kind: "clarify",
     role: "agent",
-    content,
-    pending: false,
-    localOnly: true,
+    requestId,
+    question,
+    choices,
+    responsePath: "dashboard",
+    unavailable: !requestId,
+    ...(normalizeGatewayClarifyQuestions(payload.questions).length
+      ? {
+          questions: normalizeGatewayClarifyQuestions(payload.questions),
+          answers:
+            normalizeGatewayClarifyAnswers(
+              payload.answers,
+              normalizeGatewayClarifyQuestions(payload.questions),
+            ) ?? undefined,
+        }
+      : {}),
   };
   if (existingIndex >= 0) {
     return [
@@ -460,6 +536,19 @@ export function mergeStreamedWithFinal(
   if (normFinal.includes(normStreamed)) return finalContent;
   if (normStreamed.includes(normFinal)) return streamedContent;
 
+  // Lossy re-assembly: the streamed deltas dropped chunks (e.g. the upstream
+  // tagged alternate chunks as `reasoning`, so the content stream only carried
+  // a subset), leaving the streamed bubble a chunk-dropped copy of the final
+  // text ("! What are we working on?" for "Hey! What are we working on
+  // today?"). Concatenating would stack the garbled partial above the clean
+  // answer — the final text replaces it. The run-based matcher plus its
+  // length/coverage guards keep the pre-tool-call + answer pair (#746,
+  // genuinely different texts) on the concatenate path: unrelated sentences
+  // only embed as scattered fragments, never as contiguous chunk runs.
+  if (isLossyChunkCopy(normStreamed, normFinal)) {
+    return finalContent;
+  }
+
   const overlap = tailHeadOverlap(streamedContent, finalContent);
   if (overlap > 0) return `${streamedContent}${finalContent.slice(overlap)}`;
 
@@ -690,6 +779,18 @@ export function applyDashboardStreamEvent(
         messages: appendClarifyRequest(state.messages, event.payload, now),
         reasoningSegmentClosed: true,
       };
+    case "approval.request": {
+      const requestId =
+        options.approvalRequestId ?? dashboardApprovalRequestId(event, now);
+      return {
+        messages: appendApprovalRequest(
+          state.messages,
+          event.payload,
+          requestId,
+        ),
+        reasoningSegmentClosed: true,
+      };
+    }
     case "message.complete": {
       const finalText = textFromPayload(event.payload, "text", "rendered");
       const finalReasoning = thinkingTextFromPayload(
