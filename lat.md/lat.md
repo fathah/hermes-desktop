@@ -5,6 +5,7 @@ This directory defines the high-level concepts, business logic, and architecture
 - [[chat-commands]] — how typed slash commands are routed through the gateway's `slash.exec`/`command.dispatch` pipeline instead of being sent as prompt text.
 - [[bot-groups]] — experimental, local-only Agent group UI over the Hermes-owned groups protocol; no second coordination runtime.
 - [[chat-input]] — the unified chat composer surface and its theme-aware animated border treatment.
+- [[chat-media]] — image URL classification, signed query preservation, and download filenames.
 - [[chat-performance]] — how chat rendering stays responsive through contained transcript rows, batched textarea resizing, and fixed-row slash-command virtualization.
 - [[chat-experience-preferences]] — user-message Markdown plus persisted completion-sound and native multi-language spell-check preferences.
 - [[shared-pets]] — the official Hermes pet gateway contract shared across profiles, gallery selection, sprite rendering, and live activity.
@@ -14,9 +15,11 @@ This directory defines the high-level concepts, business logic, and architecture
 - [[web-preview]] — the in-app split-screen webview and the `partition`-based gate that lets only it load remote HTTPS while staying sandboxed.
 - [[code-blocks]] — collapsible long code blocks, and why expansion state is keyed on source position to survive react-markdown's streaming remounts.
 - [[rtl-chat]] — per-block message direction, LTR code isolation, and Persian locale registration with English fallback.
+- [[localization]] — shared translation resources and Korean locale registration.
 - [[loading-indicators]] — the thinking-orbs dotted-orb loaders behind every loading state, and the OrbLoader wrapper that pins dark/light from the Hermes theme registry instead of the library's auto-detection.
 - [[window-chrome]] — the browser-style title bar where open-conversation tabs sit on top of the window drag region, clickable while empty space still drags.
 - [[desktop-updates]] — GitHub release checks, startup upgrade button behavior, and the Settings auto-upgrade preference.
+- [[installer-runtime]] — installation-bound managed Python discovery, upstream bootstrap delegation, legacy fallback and the reviewed installer baseline.
 - [[desktop-security]] — verified Unix bootstrap execution and safe rendering of runtime provider names.
 - [[agent-capabilities]] — capability-based compatibility between the independent desktop and system-installed Hermes Agent, including bounded runtime evidence and update gating.
 - [[connections]] — the versioned main-process connection registry, stable active connection identity, and lossless migration from the legacy singleton configuration.
@@ -62,3 +65,7 @@ This directory defines the high-level concepts, business logic, and architecture
 - [[external-memory-providers]] — Optional external memory discovery and Local Graphnosis registration.
 - [[external-memory-providers-tests]] — Isolated discovery and captured-registration tests.
 - [[backup-import]] — Native consent, explicit captured Local profile and diagnostic preservation for backup restore.
+- [[server-requests]] — Current Agent blocking-request replies, cancellation, replay and batch clarification.
+- [[main-server-requests]] — Main-process request correlation, native secret collection, cancellation and safe replay restoration.
+- [[compatibility-validation]] — Current and legacy Agent evidence with Local, SSH and Remote validation boundaries.
+- [[native-release-acceptance]] — Disposable native installer, launch, SQLite and actual updater acceptance across shipping platforms.
