@@ -49,6 +49,16 @@ export const URL_KEY_MAP: ReadonlyArray<UrlKeyMapping> = [
     matchHostname: true,
   },
   {
+    pattern: /^api\.martllm\.com$/i,
+    envKey: "MARTLLM_API_KEY",
+    matchHostname: true,
+  },
+  {
+    pattern: /^api\.stdcmpt\.com$/i,
+    envKey: "STDCMPT_API_KEY",
+    matchHostname: true,
+  },
+  {
     pattern: /^api\.runcrate\.ai$/i,
     envKey: "RUNCRATE_API_KEY",
     matchHostname: true,
@@ -61,6 +71,11 @@ export const URL_KEY_MAP: ReadonlyArray<UrlKeyMapping> = [
   {
     pattern: /^api\.cheaperinference\.com$/i,
     envKey: "CHEAPERINFERENCE_API_KEY",
+    matchHostname: true,
+  },
+  {
+    pattern: /^api\.opper\.ai$/i,
+    envKey: "OPPER_API_KEY",
     matchHostname: true,
   },
   { pattern: /inference\.hermesone\.org/i, envKey: "HERMESONE_API_KEY" },
@@ -173,7 +188,10 @@ export const OPENAI_COMPAT_PROVIDERS: ReadonlySet<string> = new Set([
   "novita",
   "requesty",
   "api_route",
+  "martllm",
+  "standardcompute",
   "runcrate",
   "cheaperinference",
+  "opper",
   "mistral",
 ]);

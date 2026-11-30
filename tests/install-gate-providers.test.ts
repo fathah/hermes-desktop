@@ -71,6 +71,33 @@ describe("expectedEnvKeyForModel — URL fallback for custom/auto providers", ()
     expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
     expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
   });
+  // @lat: [[provider-setup#MartLLM provider preset#Installer readiness]]
+  it.each([
+    ["https://api.martllm.com/v1", "MARTLLM_API_KEY"],
+    ["https://openai.com:password@api.martllm.com:443/v1", "MARTLLM_API_KEY"],
+    ["https://API.MARTLLM.COM/v1", "MARTLLM_API_KEY"],
+    ["https://api.martllm.com.attacker.example/v1", null],
+    ["https://api.martllm.com@evil.example/v1", null],
+    ["https://evil.example/api.martllm.com/v1", null],
+  ])("resolves MartLLM installer credentials for %s", (url, expected) => {
+    expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
+    expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
+  });
+  // @lat: [[provider-setup#Standard Compute provider preset#Installer readiness]]
+  it.each([
+    ["https://api.stdcmpt.com/v1", "STDCMPT_API_KEY"],
+    ["https://openai.com:password@api.stdcmpt.com:443/v1", "STDCMPT_API_KEY"],
+    ["https://API.STDCMPT.COM/v1", "STDCMPT_API_KEY"],
+    ["https://api.stdcmpt.com.attacker.example/v1", null],
+    ["https://api.stdcmpt.com@evil.example/v1", null],
+    ["https://evil.example/api.stdcmpt.com/v1", null],
+  ])(
+    "resolves Standard Compute installer credentials for %s",
+    (url, expected) => {
+      expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
+      expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
+    },
+  );
   // @lat: [[provider-setup#Runcrate provider preset#Installer readiness]]
   it.each([
     ["https://api.runcrate.ai/v1", "RUNCRATE_API_KEY"],
@@ -105,6 +132,20 @@ describe("expectedEnvKeyForModel — URL fallback for custom/auto providers", ()
     ["https://user:pass@api.cheaperinference.com.attacker.example/v1", null],
   ])(
     "uses the parsed Cheaper Inference hostname for installer readiness %s",
+    (url, expected) => {
+      expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
+    },
+  );
+  it.each([
+    ["https://user:pass@api.opper.ai:443/v3/compat", "OPPER_API_KEY"],
+    ["https://API.OPPER.AI:443/v3/compat", "OPPER_API_KEY"],
+    ["https://openai.com:password@api.opper.ai/v3/compat", "OPPER_API_KEY"],
+    ["https://api.opper.ai/v3/compat/api.openai.com", "OPPER_API_KEY"],
+    ["https://api.opper.ai/api.deepseek.com/v3/compat", "OPPER_API_KEY"],
+    ["https://api.opper.ai:443@evil.example/v3/compat", null],
+    ["https://user:pass@api.opper.ai.attacker.example/v3/compat", null],
+  ])(
+    "uses the parsed Opper hostname for installer readiness %s",
     (url, expected) => {
       expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
     },
