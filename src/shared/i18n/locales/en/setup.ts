@@ -25,6 +25,7 @@ export default {
     atlascloud: "AtlasCloud",
     novita: "NovitaAI",
     requesty: "Requesty",
+    opper: "Opper",
     api_route: "API Route",
     martllm: "MartLLM",
     cheaperinference: "Cheaper Inference",

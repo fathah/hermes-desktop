@@ -9,9 +9,10 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { profileEditorFixture } from "../../test/profileEditorFixture";
 import { useState } from "react";
 import { ChatEmptyState } from "../Chat/ChatEmptyState";
-vi.mock("../../components/useI18n", () => ({
-  useI18n: () => ({ t: (key: string) => key }),
-}));
+vi.mock("../../components/useI18n", () => {
+  const t = (key: string): string => key;
+  return { useI18n: () => ({ t }) };
+});
 vi.mock("../../components/settings/SettingsModalContext", () => ({
   useSettingsModal: () => ({ openSettings: vi.fn() }),
 }));
@@ -72,9 +73,7 @@ vi.mock("./SidebarRecentSessions", () => ({
 }));
 vi.mock("../Sessions/Sessions", () => ({ default: () => null }));
 vi.mock("../Discover/Discover", () => ({ default: () => null }));
-vi.mock("../Skills/Skills", () => ({ default: () => null }));
 vi.mock("../Memory/Memory", () => ({ default: () => null }));
-vi.mock("../Tools/Tools", () => ({ default: () => null }));
 vi.mock("../Gateway/Gateway", () => ({ default: () => null }));
 vi.mock("../Office/Office", () => ({ default: () => null }));
 vi.mock("../Providers/Providers", () => ({ default: () => null }));
@@ -440,6 +439,58 @@ it.each([
     expect(screen.getByTestId("active-chat")).toHaveTextContent("a:work");
   },
 );
+
+// @lat: [[sidebar-navigation#Profile switch and active chat#Remote-mode skills routing#Embedded Skills connection edits]]
+it("discards embedded Skills state after editing the same Remote connection", async () => {
+  const { scope, api } = fixture();
+  const previousContent = deferred<string>();
+  api.fetchRegistry = vi.fn().mockResolvedValue({ mcps: [] });
+  api.listMcpServers = vi.fn().mockResolvedValue([]);
+  api.getToolsets = vi.fn().mockResolvedValue([]);
+  api.listInstalledSkills = vi
+    .fn()
+    .mockResolvedValueOnce([
+      {
+        name: "previous-skill",
+        category: "utilities",
+        description: "",
+        path: "remote-skill:default:previous-skill",
+      },
+    ])
+    .mockResolvedValue([
+      {
+        name: "current-skill",
+        category: "utilities",
+        description: "",
+        path: "remote-skill:default:current-skill",
+      },
+    ]);
+  api.getSkillContent = vi.fn().mockReturnValue(previousContent.promise);
+
+  render(<Layout connectionId="a" />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "navigation.tools" }),
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "navigation.skills" }),
+  );
+  fireEvent.click(await screen.findByText("previous-skill"));
+  expect(
+    screen.getByRole("button", { name: "skills.uninstall" }),
+  ).toBeVisible();
+
+  await act(async () => scope.change("a", "remote"));
+  expect(screen.queryByRole("button", { name: "skills.uninstall" })).toBeNull();
+  expect(screen.queryByText("previous-skill")).toBeNull();
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: "navigation.skills" }),
+  );
+  expect(await screen.findByText("current-skill")).toBeVisible();
+  await act(async () => previousContent.resolve("Previous host content"));
+  expect(screen.queryByText("Previous host content")).toBeNull();
+  expect(api.listInstalledSkills).toHaveBeenNthCalledWith(2, "default");
+});
 
 // @lat: [[scheduled-jobs#Test specifications#Schedules parent target changes]]
 it("keeps a Schedules pane for label updates and replaces it for private target changes", async () => {
