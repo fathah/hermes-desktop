@@ -1167,7 +1167,11 @@ function Layout({
           {visitedViews.has("tools") && (
             <div style={paneStyle("tools")}>
               <Tools
-                key={JSON.stringify([connectionId, activeProfile])}
+                key={JSON.stringify([
+                  connectionId,
+                  activeProfile,
+                  connectionRevision,
+                ])}
                 profile={activeProfile}
                 showPlatformToolsets={!remoteMode}
                 visible={view === "tools"}

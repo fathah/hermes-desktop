@@ -218,6 +218,12 @@ In remote (HTTP) mode the Skills surface must read and mutate the REMOTE machine
 
 Two deliberate asymmetries: bundled skills stay local in remote mode (that list is the shipped catalog, not per-machine state), and the hub install/uninstall endpoints SPAWN the CLI on the remote and return `{ok, pid}` immediately — success means "started", not "completed", unlike the local/SSH paths which await and classify the CLI output.
 
+#### Embedded Skills connection edits
+
+Tools exposes installed Skills for Remote targets. A connection or profile change clears the previous skill list and detail, including when an edit keeps the same connection ID.
+
+[[src/renderer/src/screens/Layout/Layout.tsx#Layout]] scopes Tools to the connection ID, profile and connection revision. The Layout regression opens a skill on the old host and verifies that its pending detail and uninstall action disappear after a same-ID edit.
+
 ## Profiles page
 
 The Profiles page lists every workspace as table-style rows and creates new ones from a modal that can clone a chosen source profile.
