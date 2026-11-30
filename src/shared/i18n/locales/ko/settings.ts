@@ -29,6 +29,9 @@ export default {
   statusUpToDate: "최신 상태",
   statusUpdateAvailable: "업데이트 가능",
   statusUpdateReady: "업데이트 준비됨",
+  statusDesktopUpdateRequired: "데스크톱 앱 업데이트 필요",
+  agentNewerThanDesktop:
+    "이 Agent는 현재 데스크톱 앱이 지원하는 것보다 최신 인터페이스를 사용합니다. 모든 기능이 정상적으로 작동하도록 아래에서 데스크톱 앱 업데이트를 확인하세요.",
   checkForUpdates: "업데이트 확인",
   checkingUpdates: "확인 중…",
   downloadUpdate: "업데이트 다운로드",

@@ -49,8 +49,17 @@ describe("shared i18n", () => {
     expect(t("welcome.title", "pl")).toBe("Witamy w Hermes");
   });
 
-  it("returns ko text when available", () => {
+  // @lat: [[localization#Korean locale#Desktop compatibility notices]]
+  it("registers Korean resources for onboarding and desktop compatibility notices", () => {
+    expect(APP_LOCALES).toContain("ko");
+    expect(sharedI18n.hasResourceBundle("ko", "translation")).toBe(true);
     expect(t("welcome.title", "ko")).toBe("Hermes One에 오신 것을 환영합니다");
+    expect(t("settings.statusDesktopUpdateRequired", "ko")).toBe(
+      "데스크톱 앱 업데이트 필요",
+    );
+    expect(t("settings.agentNewerThanDesktop", "ko")).toContain(
+      "데스크톱 앱 업데이트를 확인하세요",
+    );
   });
 
   it("returns he text when available", () => {
