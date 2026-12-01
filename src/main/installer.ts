@@ -416,6 +416,7 @@ const URL_TO_ENV_KEY: Array<[RegExp, string, boolean?]> = [
   [/^api\.cheaperinference\.com$/i, "CHEAPERINFERENCE_API_KEY", true],
   [/^api\.opper\.ai$/i, "OPPER_API_KEY", true],
   [/^aistupidlevel\.info$/i, "AISTUPIDLEVEL_API_KEY", true],
+  [/^inference-api\.worldrouter\.ai$/i, "WORLDROUTER_API_KEY", true],
   [/openrouter\.ai/i, "OPENROUTER_API_KEY"],
   [/anthropic\.com/i, "ANTHROPIC_API_KEY"],
   [/openai\.com/i, "OPENAI_API_KEY"],

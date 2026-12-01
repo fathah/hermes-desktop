@@ -48,6 +48,7 @@ export default {
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
   aistupidlevel: "AI Stupid Level",
+  worldrouter: "WorldRouter",
   mistral: "Mistral",
   // Theme
   themeSystem: "النظام",
@@ -118,7 +119,9 @@ export default {
   opperApiKey: "مفتاح Opper API",
   opperHint: "بوابة نماذج متعددة متوافقة مع OpenAI",
   aistupidlevelApiKey: "مفتاح AI Stupid Level API",
+  worldrouterApiKey: "مفتاح WorldRouter API",
   aistupidlevelHint: "بوابة نماذج متعددة متوافقة مع OpenAI",
+  worldrouterHint: "بوابة نماذج متعددة متوافقة مع OpenAI",
   mistralApiKey: "مفتاح Mistral API",
   mistralHint: "نماذج Mistral و Codestral",
   perplexityApiKey: "مفتاح Perplexity API",

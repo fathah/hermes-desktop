@@ -32,6 +32,7 @@ export default {
     runcrate: "Runcrate",
     cheaperinference: "Cheaper Inference",
     aistupidlevel: "AI Stupid Level",
+    worldrouter: "WorldRouter",
     mistral: "Mistral",
     aimlapi: "AIML API",
   },
