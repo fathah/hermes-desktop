@@ -50,6 +50,7 @@ export default {
   runcrate: "Runcrate",
   cheaperinference: "Cheaper Inference",
   aistupidlevel: "AI Stupid Level",
+  morse: "Morse",
   mistral: "Mistral",
   // Theme
   themeSystem: "System",
@@ -128,6 +129,8 @@ export default {
     "GPT, Claude, Gemini & open models via Cheaper Inference. Each model costs 15–60% less than the list price of its lab.",
   aistupidlevelApiKey: "AI Stupid Level API Key",
   aistupidlevelHint: "OpenAI-compatible multi-model gateway",
+  morseApiKey: "Morse API Key",
+  morseHint: "Private OpenAI-compatible API with uncensored models",
   mistralApiKey: "Mistral API Key",
   mistralHint: "Mistral and Codestral models",
   perplexityApiKey: "Perplexity API Key",

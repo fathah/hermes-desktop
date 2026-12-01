@@ -41,6 +41,7 @@ export default {
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
   aistupidlevel: "AI Stupid Level",
+  morse: "Morse",
   mistral: "Mistral",
   // Theme
   themeSystem: "システム",
@@ -105,6 +106,8 @@ export default {
   opperHint: "OpenAI 互換のマルチモデルゲートウェイ",
   aistupidlevelApiKey: "AI Stupid Level API キー",
   aistupidlevelHint: "OpenAI 互換のマルチモデルゲートウェイ",
+  morseApiKey: "Morse API キー",
+  morseHint: "検閲なしモデルを備えたプライベートな OpenAI 互換 API",
   mistralApiKey: "Mistral API キー",
   mistralHint: "Mistral と Codestral モデル",
   perplexityApiKey: "Perplexity API キー",

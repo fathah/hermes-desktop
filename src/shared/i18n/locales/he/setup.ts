@@ -29,6 +29,7 @@ export default {
     standardcompute: "Standard Compute",
     runcrate: "Runcrate",
     aistupidlevel: "AI Stupid Level",
+    morse: "Morse",
     mistral: "Mistral",
   },
   serverPreset: "תבנית שרת",
