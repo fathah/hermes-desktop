@@ -165,28 +165,31 @@ describe("model-discovery", () => {
     expect(receivedAuth).toBe("");
   });
 
-  it("discovers named local-provider models without an API key", async () => {
-    let receivedAuth = "not-called";
-    server = http.createServer((req, res) => {
-      receivedAuth = String(req.headers["authorization"] || "");
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ data: [{ id: "qwen2.5-coder:7b" }] }));
-    });
-    await listen();
-    writeFileSync(join(testHome, ".env"), "");
+  it.each(["atomicchat", "rapidmlx"])(
+    "discovers %s models without an API key",
+    async (provider) => {
+      let receivedAuth = "not-called";
+      server = http.createServer((req, res) => {
+        receivedAuth = String(req.headers["authorization"] || "");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: [{ id: "qwen2.5-coder:7b" }] }));
+      });
+      await listen();
+      writeFileSync(join(testHome, ".env"), "");
 
-    const { discoverProviderModels } = await loadDiscovery();
-    const result = await discoverProviderModels(
-      "atomicchat",
-      baseUrl,
-      undefined,
-      undefined,
-    );
+      const { discoverProviderModels } = await loadDiscovery();
+      const result = await discoverProviderModels(
+        provider,
+        baseUrl,
+        undefined,
+        undefined,
+      );
 
-    expect(result.status).toBe("ok");
-    expect(result.models).toEqual(["qwen2.5-coder:7b"]);
-    expect(receivedAuth).toBe("");
-  });
+      expect(result.status).toBe("ok");
+      expect(result.models).toEqual(["qwen2.5-coder:7b"]);
+      expect(receivedAuth).toBe("");
+    },
+  );
 
   it("uses the Xiaomi MiMo env key for first-class xiaomi discovery", async () => {
     let receivedAuth = "";

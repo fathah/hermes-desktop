@@ -50,6 +50,8 @@ Endpoints the agent does not natively support (Groq, DeepSeek, Together, Firewor
 
 Selecting a preset sets the base URL; the API-key env var is resolved by `resolveCustomEnvKey` — first an exact `LOCAL_PRESETS.envKey` match, then [[src/shared/url-key-map.ts]] by host. So a compatible provider configures correctly without a dedicated card (e.g. `api.aimlapi.com` → `AIMLAPI_API_KEY`).
 
+Atomic Chat and Rapid-MLX are local presets with keyless model discovery. Rapid-MLX uses `http://127.0.0.1:8000/v1` and saves as `custom` with that base URL. [[src/renderer/src/constants.ts#displayBrandFromConfig]] keeps the loopback hostnames distinct, so saved vLLM models at `http://localhost:8000/v1` continue to display as vLLM.
+
 ## Active model is picked from configured providers
 
 The Providers tab ([[src/renderer/src/screens/Providers/Providers.tsx]]) sets the default (active) model by choosing from what's already configured, not by free-form entry — there's no more provider chip grid, manual model/base-URL fields, or inline API-key input.
