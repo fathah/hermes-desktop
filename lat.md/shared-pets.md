@@ -1,6 +1,6 @@
 # Shared Pets
 
-Hermes One reads and changes each profile's pet through the same gateway RPCs as the official desktop, so installation and selection are never duplicated in client-owned storage.
+Hermes One shares the official desktop's gateway RPCs for pets. The gateway is authoritative for each profile's installed pets and selection.
 
 ## Profile and connection authority
 
@@ -15,6 +15,12 @@ Selecting, disabling, scaling, renaming, exporting and removing call the upstrea
 The gallery puts the active pet first among search results before limiting the list. Cards show a preview, a single-line name with an ellipsis, and the pet’s status.
 
 The pane reads installed state first and stores the online catalog separately. Installed metadata overlays the last available catalog so local refreshes and offline responses can update status without unmounting online cards. Resizing leaves the loaded catalog in place.
+
+### Session cache
+
+Reopening Pets renders the last gallery and successful thumbnails immediately for the same machine and profile. A fresh gateway read verifies installed state before controls can write.
+
+The [[src/renderer/src/components/pet/petGalleryCache.ts#readPetGalleryCache|renderer cache]] holds up to eight connection and profile galleries, with up to 128 thumbnails per gallery. The online catalog is fresh for five minutes. Later refreshes retain the previous catalog until a usable response arrives. Thumbnail keys distinguish installed artwork from catalog URLs. Removing an installed pet drops its cached thumbnail when the next installed-state read confirms the removal.
 
 ### Pet details dialog
 
@@ -45,6 +51,10 @@ A config change while Dashboard startup or ticket issuance is pending aborts the
 ### Settings refresh
 
 The settings gallery reconnects on a config revision even when the connection ID is unchanged, and discards a delayed previous gallery read. Covered by [[src/renderer/src/components/pet/PetSettings.test.tsx]].
+
+### Closed settings cache
+
+Gallery snapshots and previews stay scoped to their machine and profile. A connection change invalidates the session cache even while Settings is closed.
 
 ### Mascot refresh
 

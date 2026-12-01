@@ -10,6 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import PetSettings from "./PetSettings";
+import { PET_CATALOG_REFRESH_MS } from "./petGalleryCache";
 
 const { request, close, openGateway } = vi.hoisted(() => ({
   request: vi.fn(),
@@ -29,12 +30,18 @@ vi.mock("../useI18n", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 
 let notifyConnectionChange = (): void => {};
 beforeEach(() => {
+  const connectionListeners = new Set<(config: object) => void>();
+  notifyConnectionChange = () => {
+    for (const listener of connectionListeners) listener({});
+  };
   Object.defineProperty(window, "hermesAPI", {
     configurable: true,
     value: {
       onConnectionConfigChanged: vi.fn((handler) => {
-        notifyConnectionChange = () => handler({});
-        return vi.fn();
+        connectionListeners.add(handler);
+        return () => {
+          connectionListeners.delete(handler);
+        };
       }),
     },
   });
@@ -62,6 +69,120 @@ async function showPet(name: RegExp): Promise<HTMLElement> {
 }
 
 describe("PetSettings", () => {
+  // @lat: [[shared-pets#Gallery and preferences#Session cache]]
+  it("reopens with cached cards and previews while live state refreshes", async () => {
+    let now = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const pet = {
+      slug: "fox",
+      displayName: "Fox",
+      installed: false,
+      spritesheetUrl: "fox.png",
+    };
+    let catalog = [pet];
+    let metadata: unknown = { enabled: false };
+    request.mockImplementation(
+      async (method: string, params: { localOnly?: boolean; url?: string }) => {
+        if (method === "pet.info.meta") return metadata;
+        if (method === "pet.gallery")
+          return {
+            enabled: false,
+            active: "",
+            pets: params.localOnly ? [] : catalog,
+          };
+        if (method === "pet.thumb")
+          return { dataUri: `data:image/png;base64,${params.url}` };
+        return {};
+      },
+    );
+    const pane = <PetSettings profile="work" connectionId="machine-a" />;
+    const first = render(pane);
+    const image = (): Element | null =>
+      document.querySelector(".pet-settings-card img");
+    await waitFor(() =>
+      expect(image()).toHaveAttribute("src", "data:image/png;base64,fox.png"),
+    );
+    first.unmount();
+    request.mockClear();
+
+    let finishMetadata!: (value: unknown) => void;
+    metadata = new Promise((resolve) => {
+      finishMetadata = resolve;
+    });
+    render(pane);
+    expect(screen.queryByText("settings.pet.loading")).not.toBeInTheDocument();
+    expect(image()).toHaveAttribute("src", "data:image/png;base64,fox.png");
+    const card = screen.getByRole("button", { name: /Fox/ });
+    const details = await openPet(/Fox/);
+    const toggle = within(details).getByRole("switch");
+    expect(toggle).toBeDisabled();
+    await act(async () => finishMetadata({ enabled: false }));
+    expect(toggle).toBeEnabled();
+    expect(request.mock.calls.map(([method]) => method)).toEqual([
+      "pet.gallery",
+      "pet.info.meta",
+    ]);
+
+    catalog = [{ ...pet, spritesheetUrl: "fox-new.png" }];
+    now += PET_CATALOG_REFRESH_MS;
+    fireEvent(window, new Event("focus"));
+    await waitFor(() =>
+      expect(image()).toHaveAttribute(
+        "src",
+        "data:image/png;base64,fox-new.png",
+      ),
+    );
+    expect(document.querySelector(".pet-settings-card")).toBe(card);
+    expect(request).toHaveBeenCalledWith("pet.gallery", { profile: "work" });
+  });
+
+  // @lat: [[shared-pets#Connection edit regressions#Closed settings cache]]
+  it("keeps cache entries scoped and clears them when a connection changes while closed", async () => {
+    request.mockImplementation(
+      async (
+        method: string,
+        params: { profile: string; localOnly?: boolean },
+      ) => {
+        if (method === "pet.gallery")
+          return {
+            enabled: false,
+            active: "",
+            pets: params.localOnly
+              ? [{ slug: "cat", displayName: params.profile, installed: true }]
+              : [],
+          };
+        if (method === "pet.thumb")
+          return { dataUri: "data:image/png;base64,cat" };
+        return { enabled: false };
+      },
+    );
+    const first = render(
+      <PetSettings profile="Work pet" connectionId="machine-a" />,
+    );
+    await screen.findByText("Work pet");
+    first.unmount();
+    openGateway.mockRejectedValue(new Error("offline"));
+
+    const otherProfile = render(
+      <PetSettings profile="Other profile" connectionId="machine-a" />,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("offline");
+    expect(screen.queryByText("Work pet")).not.toBeInTheDocument();
+    otherProfile.unmount();
+
+    const otherMachine = render(
+      <PetSettings profile="Work pet" connectionId="machine-b" />,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("offline");
+    expect(screen.queryByText("Work pet")).not.toBeInTheDocument();
+    otherMachine.unmount();
+
+    act(notifyConnectionChange);
+    render(<PetSettings profile="Work pet" connectionId="machine-a" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("offline");
+    expect(screen.queryByText("Work pet")).not.toBeInTheDocument();
+  });
+
   // @lat: [[shared-pets#Gallery interactions stay in place]]
   it("opens details without writing and keeps catalog cards mounted through adoption and resizing", async () => {
     const longName = "A catalog pet with a long name";
@@ -72,6 +193,8 @@ describe("PetSettings", () => {
     let active = "";
     let scale = 0.33;
     let initialCatalog = true;
+    let now = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => now);
     let resolveCatalog: (value: unknown) => void = () => undefined;
     request.mockImplementation(
       async (
@@ -121,6 +244,7 @@ describe("PetSettings", () => {
     const visibility = within(details).getByRole("switch");
     expect(visibility).not.toBeChecked();
     expect(within(details).queryByRole("slider")).not.toBeInTheDocument();
+    now += PET_CATALOG_REFRESH_MS;
     fireEvent.click(visibility);
     await waitFor(() => expect(visibility).toBeChecked());
     expect(

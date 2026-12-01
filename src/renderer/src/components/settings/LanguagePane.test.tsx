@@ -50,7 +50,7 @@ describe("Persian locale integration", () => {
         </I18nProvider>,
       );
     });
-    fireEvent.click(screen.getByRole("button", { name: "English" }));
+    fireEvent.click(screen.getByRole("button", { name: "Language (English)" }));
     fireEvent.click(screen.getByRole("option", { name: "فارسی" }));
     await waitFor(() => expect(setLocale).toHaveBeenLastCalledWith("fa"));
     expect(document.documentElement).toHaveAttribute("dir", "rtl");
@@ -59,7 +59,7 @@ describe("Persian locale integration", () => {
     expect(screen.getByTestId("translation-probe")).toHaveTextContent(
       "ذخیره / Welcome to Hermes One",
     );
-    fireEvent.click(screen.getByRole("button", { name: "فارسی" }));
+    fireEvent.click(screen.getByRole("button", { name: /\(فارسی\)/ }));
     fireEvent.click(screen.getByRole("option", { name: "English" }));
     await waitFor(() => expect(setLocale).toHaveBeenLastCalledWith("en"));
     expect(document.documentElement).toHaveAttribute("dir", "ltr");

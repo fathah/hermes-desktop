@@ -12193,61 +12193,77 @@ body:has(.shell-vibrant),
   margin-bottom: 3px;
 }
 
-.settings-spellcheck-mode {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 0;
-  color: var(--text-primary);
-  cursor: pointer;
+.settings-language-group {
+  /* The picker opens over the rows below it. */
+  overflow: visible;
 }
 
-.settings-spellcheck-mode > input {
-  margin-top: 3px;
+.settings-language-group .settings-language-select {
+  inline-size: 168px;
+  max-inline-size: 100%;
 }
 
-.settings-spellcheck-mode > span {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+.settings-language-group
+  :is(.settings-language-trigger, .settings-language-option) {
+  gap: 8px;
+  text-align: start;
+  overflow-wrap: anywhere;
 }
 
-.settings-spellcheck-mode strong {
-  font-size: 13px;
+.settings-language-group .settings-language-trigger {
+  padding-block: 7px;
+  padding-inline: 10px;
 }
 
-.settings-spellcheck-mode small {
-  color: var(--text-muted);
-  font-size: 12px;
+.settings-language-group .settings-language-select svg {
+  flex: none;
 }
 
-.settings-spellcheck-mode code {
+.settings-spellcheck-system {
+  display: block;
+  margin-block-start: 2px;
   color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-size: 11px;
+}
+
+.settings-spellcheck-dictionaries {
+  grid-column: 1 / -1;
 }
 
 .settings-spellcheck-languages {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 96px), 1fr));
   gap: 6px;
-  max-height: 220px;
-  margin-top: 8px;
-  padding: 10px;
-  overflow-y: auto;
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  max-block-size: 220px;
+  margin-block-start: 10px;
+  overflow: auto;
 }
 
 .settings-spellcheck-languages label {
   display: flex;
   align-items: center;
-  gap: 7px;
-  min-width: 0;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
   color: var(--text-secondary);
-  font-family: var(--font-mono);
   font-size: 12px;
+  overflow-wrap: anywhere;
   cursor: pointer;
+}
+
+.settings-spellcheck-languages label:is(:hover, :has(:checked)) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.settings-spellcheck-languages label:has(:disabled) {
+  cursor: default;
+}
+
+.settings-spellcheck-languages input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
 }
 
 @keyframes settings-spin {
@@ -16094,8 +16110,9 @@ body:has(.shell-vibrant),
    prevents the off animation from playing during initial settings hydration. */
 .app-toggle {
   --toggle-duration: 350ms;
-  --toggle-travel: 18px;
-  --toggle-overshoot: 1px;
+  --toggle-direction: 1;
+  --toggle-travel: calc(18px * var(--toggle-direction));
+  --toggle-overshoot: calc(1px * var(--toggle-direction));
   --toggle-settle: 0px;
   --toggle-track-duration: 0ms;
   --toggle-ease: cubic-bezier(0.34, 1.35, 0.64, 1);
@@ -16113,6 +16130,10 @@ body:has(.shell-vibrant),
   background: color-mix(in srgb, var(--text-primary) 16%, transparent);
   cursor: pointer;
   transition: background var(--toggle-track-duration) var(--toggle-ease);
+}
+
+.app-toggle:dir(rtl) {
+  --toggle-direction: -1;
 }
 
 .app-toggle:hover:not(:disabled) {

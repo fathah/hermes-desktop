@@ -19,16 +19,19 @@ import {
 } from "./petGateway";
 import type { DashboardGatewayClient } from "../../screens/Chat/dashboardGatewayClient";
 import { useConnectionTargetRevision } from "../../hooks/useConnectionTargetRevision";
+import {
+  PET_CATALOG_REFRESH_MS,
+  PET_THUMBNAIL_CACHE_LIMIT,
+  petThumbnailKey,
+  readPetGalleryCache,
+  retainPetGalleryCache,
+  type PetGallerySnapshot,
+  type PetMeta,
+} from "./petGalleryCache";
 
 interface PetSettingsProps {
   profile: string;
   connectionId: string;
-}
-
-interface PetMeta {
-  enabled: boolean;
-  slug?: string;
-  scale?: number;
 }
 
 type PetSelection = Pick<PetGalleryEntry, "slug" | "displayName">;
@@ -39,17 +42,31 @@ type MutatePet = (
 
 /** Backend-owned pets: selecting here changes the same profile's config and
  * installed gallery that CLI, TUI, and the official desktop use. */
-export default function PetSettings({
+export default function PetSettings(
+  props: PetSettingsProps,
+): React.JSX.Element {
+  const connectionRevision = useConnectionTargetRevision();
+  const cacheKey = JSON.stringify([props.connectionId, props.profile]);
+  return (
+    <PetSettingsPane
+      key={`${connectionRevision}:${cacheKey}`}
+      {...props}
+      cacheKey={cacheKey}
+    />
+  );
+}
+
+function PetSettingsPane({
   profile,
   connectionId,
-}: PetSettingsProps): React.JSX.Element {
+  cacheKey,
+}: PetSettingsProps & { cacheKey: string }): React.JSX.Element {
   const { t } = useI18n();
-  const connectionRevision = useConnectionTargetRevision();
+  const [cache] = useState(() => readPetGalleryCache(cacheKey));
+  const [{ gallery, catalog, meta, thumbs }, setSnapshot] = useState(
+    cache.snapshot,
+  );
   const [client, setClient] = useState<DashboardGatewayClient | null>(null);
-  const [gallery, setGallery] = useState<PetGallery | null>(null);
-  const [catalog, setCatalog] = useState<PetGalleryEntry[]>([]);
-  const [meta, setMeta] = useState<PetMeta | null>(null);
-  const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -62,9 +79,17 @@ export default function PetSettings({
   const galleryReading = useRef(0);
   const scopeGeneration = useRef(0);
   const thumbScope = useRef<{
-    attempted: Map<string, number>;
+    attempted: Map<string, { retryAt: number }>;
     disposed: boolean;
   } | null>(null);
+
+  const updateSnapshot = useCallback(
+    (patch: Partial<PetGallerySnapshot>): void => {
+      cache.snapshot = { ...cache.snapshot, ...patch };
+      setSnapshot(cache.snapshot);
+    },
+    [cache],
+  );
 
   const refreshGallery = useCallback(
     async (
@@ -72,10 +97,11 @@ export default function PetSettings({
       scope: number,
       includeCatalog = true,
     ): Promise<void> => {
-      if (scopeGeneration.current !== scope) return;
+      if (cache.invalidated || scopeGeneration.current !== scope) return;
       const revision = ++galleryRevision.current;
       galleryReading.current = revision;
       const isCurrent = (): boolean =>
+        !cache.invalidated &&
         scopeGeneration.current === scope &&
         galleryRevision.current === revision;
       const finish = (): void => {
@@ -93,15 +119,29 @@ export default function PetSettings({
           return;
         }
         setError("");
-        setGallery(installed);
-        setMeta(current);
+        const installedSlugs = new Set(installed.pets.map((pet) => pet.slug));
+        const nextThumbs = new Map(cache.snapshot.thumbs);
+        for (const pet of cache.snapshot.gallery?.pets ?? []) {
+          if (installedSlugs.has(pet.slug)) continue;
+          const key = petThumbnailKey(pet);
+          nextThumbs.delete(key);
+          thumbScope.current?.attempted.delete(key);
+        }
+        updateSnapshot({
+          gallery: installed,
+          meta: current,
+          thumbs: nextThumbs,
+        });
+        // Cached cards can be browsed immediately. Writes wait for a fresh
+        // installed-state read from this socket.
+        setClient(socket);
       } catch (cause) {
         finish();
         if (isCurrent()) throw cause;
         return;
       }
 
-      if (!includeCatalog) {
+      if (!includeCatalog || Date.now() < cache.catalogExpiresAt) {
         finish();
         return;
       }
@@ -114,31 +154,24 @@ export default function PetSettings({
             (pet) => pet.spritesheetUrl || !pet.installed,
           );
           // The gateway falls back to an installed-only response while offline.
-          if (entries.length) setCatalog(entries);
+          if (entries.length) {
+            cache.catalogExpiresAt = Date.now() + PET_CATALOG_REFRESH_MS;
+            updateSnapshot({ catalog: entries });
+          }
         })
         .catch(() => {})
         .finally(finish);
     },
-    [profile],
+    [cache, profile, updateSnapshot],
   );
 
   useEffect(() => {
     if (!connectionId) return;
+    retainPetGalleryCache(cacheKey, cache);
     const scope = ++scopeGeneration.current;
     let disposed = false;
     let socket: DashboardGatewayClient | null = null;
     let connecting = false;
-    galleryRevision.current++;
-    galleryReading.current = 0;
-    setClient(null);
-    setGallery(null);
-    setCatalog([]);
-    setMeta(null);
-    setThumbs({});
-    operationPending.current = false;
-    setBusy(false);
-    setError("");
-    setSelection(null);
     const refresh = (force = false): void => {
       if (!socket?.connected || disposed) return;
       // Polls must not repeatedly supersede a request that is still within
@@ -156,8 +189,11 @@ export default function PetSettings({
         return;
       }
       connecting = true;
+      galleryRevision.current++;
+      galleryReading.current = 0;
       socket?.close();
       socket = null;
+      setClient(null);
       try {
         const connected = await openPetGateway(
           profile,
@@ -166,12 +202,11 @@ export default function PetSettings({
             if (event.type === "pet.changed") refresh(true);
           },
         );
-        if (disposed) {
+        if (disposed || cache.invalidated) {
           connected.close();
           return;
         }
         socket = connected;
-        setClient(connected);
         setError("");
         refresh();
       } catch (cause) {
@@ -198,7 +233,7 @@ export default function PetSettings({
       window.removeEventListener("focus", focus);
       socket?.close();
     };
-  }, [profile, connectionId, connectionRevision, refreshGallery]);
+  }, [cache, cacheKey, profile, connectionId, refreshGallery]);
 
   const pets = useMemo(() => {
     const installed = new Map(gallery?.pets.map((pet) => [pet.slug, pet]));
@@ -228,8 +263,8 @@ export default function PetSettings({
 
   useEffect(() => {
     if (!client) return;
-    const scope = { attempted: new Map<string, number>(), disposed: false };
-    thumbScope.current = scope;
+    thumbScope.current = { attempted: new Map(), disposed: false };
+    const scope = thumbScope.current;
     return () => {
       scope.disposed = true;
     };
@@ -240,31 +275,45 @@ export default function PetSettings({
     const scope = thumbScope.current;
     if (!scope || scope.disposed) return;
     for (const pet of visible) {
-      const retryAt = scope.attempted.get(pet.slug);
-      if (thumbs[pet.slug] || (retryAt !== undefined && Date.now() < retryAt))
+      const key = petThumbnailKey(pet);
+      const previous = scope.attempted.get(key);
+      if (thumbs.has(key) || (previous && Date.now() < previous.retryAt))
         continue;
-      // Infinity marks a request in flight or a successful result.
-      scope.attempted.set(pet.slug, Infinity);
+      const pending = { retryAt: Infinity };
+      scope.attempted.set(key, pending);
+      const isCurrent = (): boolean =>
+        !cache.invalidated &&
+        !scope.disposed &&
+        scope.attempted.get(key) === pending;
+      const retryLater = (): void => {
+        if (isCurrent()) pending.retryAt = Date.now() + 10000;
+      };
       void petRequest<{ dataUri?: string }>(client, profile, "pet.thumb", {
         slug: pet.slug,
         ...(pet.spritesheetUrl ? { url: pet.spritesheetUrl } : {}),
       })
         .then((thumb) => {
-          if (scope.disposed) return;
-          if (thumb.dataUri)
-            setThumbs((old) => ({ ...old, [pet.slug]: thumb.dataUri! }));
-          else scope.attempted.set(pet.slug, Date.now() + 10000);
+          if (!isCurrent()) return;
+          if (!thumb.dataUri) {
+            retryLater();
+            return;
+          }
+          scope.attempted.delete(key);
+          const next = new Map(cache.snapshot.thumbs);
+          next.set(key, thumb.dataUri);
+          if (next.size > PET_THUMBNAIL_CACHE_LIMIT) {
+            const oldest = next.keys().next().value;
+            if (oldest !== undefined) next.delete(oldest);
+          }
+          updateSnapshot({ thumbs: next });
         })
-        .catch(() => {
-          if (!scope.disposed)
-            scope.attempted.set(pet.slug, Date.now() + 10000);
-        });
+        .catch(retryLater);
     }
-  }, [client, profile, visible, thumbs]);
+  }, [cache, client, profile, visible, thumbs, updateSnapshot]);
 
   const mutate = useCallback<MutatePet>(
     async (method, params = {}) => {
-      if (!client || operationPending.current) return null;
+      if (cache.invalidated || !client || operationPending.current) return null;
       const scope = scopeGeneration.current;
       // A read that started before this mutation is no longer authoritative.
       galleryRevision.current++;
@@ -278,7 +327,7 @@ export default function PetSettings({
           method,
           params,
         );
-        if (scopeGeneration.current !== scope) return null;
+        if (cache.invalidated || scopeGeneration.current !== scope) return null;
         window.dispatchEvent(
           new CustomEvent("hermes-pet-changed", {
             detail: { profile, connectionId },
@@ -301,12 +350,12 @@ export default function PetSettings({
         }
       }
     },
-    [catalog.length, client, connectionId, profile, refreshGallery],
+    [cache, catalog.length, client, connectionId, profile, refreshGallery],
   );
 
   const download = useCallback(
     async (slug: string): Promise<void> => {
-      if (!client || operationPending.current) return;
+      if (cache.invalidated || !client || operationPending.current) return;
       const scope = scopeGeneration.current;
       operationPending.current = true;
       setBusy(true);
@@ -315,7 +364,7 @@ export default function PetSettings({
           filename: string;
           zipBase64: string;
         }>(client, profile, "pet.export", { slug });
-        if (scopeGeneration.current !== scope) return;
+        if (cache.invalidated || scopeGeneration.current !== scope) return;
         const bytes = Uint8Array.from(atob(exported.zipBase64), (char) =>
           char.charCodeAt(0),
         );
@@ -337,7 +386,7 @@ export default function PetSettings({
         }
       }
     },
-    [client, profile],
+    [cache, client, profile],
   );
 
   const openPet = useCallback(
@@ -387,7 +436,7 @@ export default function PetSettings({
                   name={pet.displayName}
                   installed={pet.installed}
                   active={activeSlug === pet.slug}
-                  thumb={thumbs[pet.slug]}
+                  thumb={thumbs.get(petThumbnailKey(pet))}
                   onOpen={openPet}
                 />
               ))}
@@ -418,7 +467,7 @@ export default function PetSettings({
           <PetDetails
             titleId={detailTitleId}
             pet={selectedPet ?? selection}
-            thumb={thumbs[selection.slug]}
+            thumb={selectedPet && thumbs.get(petThumbnailKey(selectedPet))}
             active={activeSlug === selection.slug}
             scale={meta?.scale ?? 0.33}
             disabled={busy || !client || !selectedPet}

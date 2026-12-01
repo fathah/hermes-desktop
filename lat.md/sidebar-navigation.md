@@ -310,6 +310,8 @@ Settings boolean preferences use one accessible controlled switch with consisten
 
 [[src/renderer/src/components/common/Toggle.tsx#Toggle]] exposes `role="switch"` and `aria-checked`, gates the bounce until interaction so initial hydration stays still, and disables keyframes for reduced-motion users. Settings panes pass their existing localized labels and state mutations through `onCheckedChange`.
 
+The thumb starts at the logical leading edge when off. Its travel and overshoot reverse in right-to-left layouts so the thumb stays inside the track.
+
 ## Provisional fresh sessions
 
 Fresh chat session ids are provisional until a turn produces output or completes successfully, so provider errors do not create visible recent-session rows.
