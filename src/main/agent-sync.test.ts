@@ -225,6 +225,7 @@ async function engine(): Promise<typeof import("./agent-sync")> {
 }
 
 beforeEach(() => {
+  vi.stubEnv("DEV", false);
   mockState.home = mkdtempSync(join(tmpdir(), "hermes-sync-"));
   mockState.profiles = [];
   mockState.deletedProfiles = [];
@@ -246,7 +247,36 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   rmSync(mockState.home, { recursive: true, force: true });
+});
+
+// @lat: [[agent-sync#Tests#Debug profiles link separately]]
+it("syncs debug profiles without replacing a hosted or unscoped link", async () => {
+  vi.stubEnv("DEV", true);
+  vi.stubEnv("HERMES_API_URL", undefined);
+  mockState.account = { apiUrl: "http://localhost:3010", token: "tok" };
+  mockState.profiles = [fakeProfile("default")];
+  const previous = JSON.stringify({
+    version: 1,
+    agentId: "previous-id",
+    accountId: "previous-account",
+    base: {},
+  });
+  const releaseFile = join(mockState.home, "cloud-sync.json");
+  writeFileSync(releaseFile, previous);
+  const calls = stubFetch([]);
+
+  const { syncAgents, getLinkedAgentId } = await engine();
+  expect(getLinkedAgentId("default")).toBeNull();
+  const result = await syncAgents();
+  expect(result.outcomes).toEqual([
+    expect.objectContaining({ profile: "default", action: "created-remote" }),
+  ]);
+  expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+  expect(getLinkedAgentId("default")).toBe("new-id");
+  expect(existsSync(join(mockState.home, "cloud-sync.dev.json"))).toBe(true);
+  expect(readFileSync(releaseFile, "utf-8")).toBe(previous);
 });
 
 describe("decidePartAction", () => {
@@ -535,6 +565,17 @@ describe("syncAgents", () => {
     // uploaded to the current account.
     expect(existsSync(stateFile)).toBe(true);
     expect(calls.every((c) => c.method === "GET")).toBe(true);
+
+    calls.length = 0;
+    const { worldProfileSettings } = await import("./world");
+    expect(
+      await worldProfileSettings("beta", { action: "pet", petId: "fox" }),
+    ).toEqual({
+      state: "account-mismatch",
+    });
+    expect(calls).toEqual([
+      { method: "GET", path: "/api/auth/me", body: undefined },
+    ]);
   });
 
   // @lat: [[agent-sync#Tests#Leaves ambiguous legacy links alone]]
@@ -568,6 +609,9 @@ describe("syncAgents", () => {
     });
     expect(existsSync(stateFile)).toBe(true);
     expect(calls.every((c) => c.method === "GET")).toBe(true);
+
+    const { worldProfileSettings } = await import("./world");
+    expect(await worldProfileSettings("beta")).toEqual({ state: "unlinked" });
   });
 
   // @lat: [[agent-sync#Tests#Records the owning account]]

@@ -1,0 +1,293 @@
+.world-agent-popup {
+  z-index: 3;
+}
+
+.world-agent-popup .maplibregl-popup-content {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+.world-agent-popup .maplibregl-popup-tip {
+  display: none;
+}
+
+.world-agent-bubble {
+  --world-agent-card-bg: var(--bg-secondary);
+  inline-size: min(330px, calc(100cqi - 36px));
+  position: relative;
+  pointer-events: auto;
+}
+
+.world-agent-bubble[inert] {
+  pointer-events: none;
+}
+
+.world-agent-bubble::before {
+  position: absolute;
+  z-index: -1;
+  inline-size: 10px;
+  block-size: 10px;
+  border: 1px solid var(--border-bright);
+  border-radius: 2px;
+  background: var(--world-agent-card-bg);
+  content: "";
+  rotate: 45deg;
+}
+
+:is(
+    .maplibregl-popup-anchor-top,
+    .maplibregl-popup-anchor-top-left,
+    .maplibregl-popup-anchor-top-right
+  )
+  .world-agent-bubble {
+  transform-origin: center top;
+}
+
+:is(
+    .maplibregl-popup-anchor-bottom,
+    .maplibregl-popup-anchor-bottom-left,
+    .maplibregl-popup-anchor-bottom-right
+  )
+  .world-agent-bubble {
+  transform-origin: center bottom;
+}
+
+:is(
+    .maplibregl-popup-anchor-top,
+    .maplibregl-popup-anchor-top-left,
+    .maplibregl-popup-anchor-top-right
+  )
+  .world-agent-bubble::before {
+  top: -5px;
+  left: calc(50% - 5px);
+}
+
+:is(
+    .maplibregl-popup-anchor-bottom,
+    .maplibregl-popup-anchor-bottom-left,
+    .maplibregl-popup-anchor-bottom-right
+  )
+  .world-agent-bubble::before {
+  bottom: -5px;
+  left: calc(50% - 5px);
+}
+
+:is(
+    .maplibregl-popup-anchor-left,
+    .maplibregl-popup-anchor-top-left,
+    .maplibregl-popup-anchor-bottom-left
+  )
+  .world-agent-bubble::before {
+  left: 13px;
+}
+
+:is(
+    .maplibregl-popup-anchor-right,
+    .maplibregl-popup-anchor-top-right,
+    .maplibregl-popup-anchor-bottom-right
+  )
+  .world-agent-bubble::before {
+  right: 13px;
+  left: auto;
+}
+
+.maplibregl-popup-anchor-left .world-agent-bubble {
+  transform-origin: left center;
+}
+
+.maplibregl-popup-anchor-right .world-agent-bubble {
+  transform-origin: right center;
+}
+
+.maplibregl-popup-anchor-left .world-agent-bubble::before {
+  top: calc(50% - 5px);
+  left: -5px;
+}
+
+.maplibregl-popup-anchor-right .world-agent-bubble::before {
+  top: calc(50% - 5px);
+  right: -5px;
+}
+
+.world-agent-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  max-block-size: min(410px, 68vh);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px;
+  border: 1px solid var(--border-bright);
+  border-radius: 16px;
+  background: var(--world-agent-card-bg);
+  color: var(--text-primary);
+  box-shadow: 0 12px 35px rgb(0 0 0 / 35%);
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.world-agent-card-header,
+.world-agent-card-error,
+.world-agent-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.world-agent-card-identity {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.world-agent-card-identity h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.world-agent-card h2,
+.world-agent-card p {
+  margin: 0;
+}
+
+.world-agent-card h2 {
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.world-agent-card-status,
+.world-agent-card p {
+  color: var(--text-secondary);
+}
+
+.world-agent-card-status::before {
+  display: inline-block;
+  inline-size: 6px;
+  block-size: 6px;
+  margin-inline-end: 5px;
+  border-radius: 50%;
+  background: var(--success);
+  content: "";
+}
+
+.world-agent-card-status[data-relationship="incoming"]::before,
+.world-agent-card-status[data-relationship="outgoing"]::before {
+  background: var(--warning);
+}
+
+.world-agent-card-close {
+  display: grid;
+  flex: none;
+  align-self: start;
+  place-items: center;
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: 7px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.world-agent-card-close:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.world-agent-card-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.world-agent-card-stats > div {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-bright);
+  border-radius: 9px;
+  color: var(--text-secondary);
+}
+
+.world-agent-card-stats strong {
+  color: var(--text-primary);
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.world-agent-card-select {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.world-agent-card-actions button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-inline-size: 0;
+  min-block-size: 37px;
+  padding: 4px 9px;
+  border: 1px solid var(--border-bright);
+  border-radius: 8px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.world-agent-card-actions button > svg {
+  flex: none;
+}
+
+.world-agent-card-actions button[data-primary="true"] {
+  background: var(--text-primary);
+  color: var(--bg-secondary);
+}
+
+.world-agent-card-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.world-agent-card-select {
+  gap: 4px;
+  color: var(--text-secondary);
+}
+
+.world-agent-card .settings-language-dropdown {
+  position: static;
+  max-block-size: min(160px, 24vh);
+  margin-block-start: 4px;
+}
+
+.world-agent-card :is(.settings-language-trigger, .settings-language-option) {
+  gap: 8px;
+  text-align: start;
+}
+
+.world-agent-card
+  :is(.settings-language-trigger, .settings-language-option)
+  > span {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.world-agent-card
+  :is(.settings-language-trigger, .settings-language-option)
+  > svg {
+  flex: none;
+}
+
+.world-agent-card :focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 1px;
+}

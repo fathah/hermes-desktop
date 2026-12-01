@@ -75,7 +75,7 @@ import FloatingPet from "../../components/pet/FloatingPet";
 const Office = lazy(() => import("../Office/Office"));
 const World =
   import.meta.env.DEV || import.meta.env.VITE_WORLD_PREVIEW === "true"
-    ? lazy(() => import("../World/World"))
+    ? lazy(() => import("../World/WorldAccess"))
     : null;
 
 type View =

@@ -26,6 +26,8 @@ Cloud-only agents are materialized locally by [[src/main/profiles.ts#createProfi
 
 Each linked profile stores its mapping in `cloud-sync.json` under the profile home: the cloud `agentId`, the owning account's user id, the cloud-side name, and a per-part content hash from the last successful sync (the conflict-detection base).
 
+Debug builds keep new links in `cloud-sync.dev.json`. They can reuse an older link when the recorded backend explicitly matches the configured debug backend. A hosted or unscoped legacy link remains separate, and local profile deletion retains exclusions for both links.
+
 Parts that failed to push (or were skipped as oversize) keep their old base, so they stay pending rather than being silently marked clean. Deleting the file unlinks the profile — which is exactly what a pass does when the cloud agent was deleted in the console, leaving the local profile untouched.
 
 ## Local deletion exclusions
@@ -48,7 +50,7 @@ The main process exposes `agent-sync-run`, `agent-sync-status`, and `agent-sync-
 
 The preload bridge surfaces these as `syncAgents`, `getAgentSyncStatus`, `getLinkedAgentId`, and `onAgentSyncUpdated` on `window.hermesAPI`, typed by the shared shapes in [[src/shared/agent-sync.ts]].
 
-[[src/renderer/src/screens/Agents/Agents.tsx]] (sync controls in Local mode only; Remote/SSH profile management has no desktop/cloud sync controls) renders the sync affordance in the header: a signed-out hint pointing at the Providers account card, or a Sync button with the last pass's summary (warnings in the tooltip). It auto-runs one pass per visit when signed in, and reloads the profile list when a pass pull-created profiles. [[src/renderer/src/components/HermesAccountModal.tsx]] kicks off the first sync right after a successful sign-in.
+[[src/renderer/src/screens/Agents/Agents.tsx]] (sync controls in Local mode only; Remote/SSH profile management has no desktop/cloud sync controls) renders the sync affordance in the header: a signed-out hint pointing at the Providers account card, or a Sync button whose tooltip contains the last pass's summary and warnings. The header describes each agent as having its own workspace. The screen auto-runs one pass per visit when signed in, and reloads the profile list when a pass pull-created profiles. [[src/renderer/src/components/HermesAccountModal.tsx]] kicks off the first sync right after a successful sign-in.
 
 Main rejects non-Local sync admission, including stale UI calls. Captured profile authority and Remote capability rules are documented in [[remote-profiles#Remote profiles#Local cloud sync boundary]].
 
@@ -153,3 +155,7 @@ Empty model/provider strings remain accepted because the backend permits them; a
 ### Waits for ownership adoption already in progress
 
 A wallet resolver encountering a legacy link during an active sync waits for that same pass to persist its backend ownership. The real resolver and sync engine must produce one list request and a valid link, not an early foreign classification.
+
+### Debug profiles link separately
+
+A profile with an older cloud mapping can sync to the debug backend. The debug pass records its own cloud agent ID and preserves the previous link.

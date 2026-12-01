@@ -49,6 +49,22 @@ import type {
   HermesAccountUser,
   HermesOneCreditsResult,
 } from "../shared/account";
+import type {
+  WorldAccess,
+  WorldConnectionAction,
+  WorldConnectionResult,
+  WorldConnectionsPage,
+  WorldConnectionsQuery,
+  WorldCoordinates,
+  WorldOwnAgent,
+  WorldPetId,
+  WorldPetLibraryPage,
+  WorldPetLibraryQuery,
+  WorldPin,
+  WorldProfileSettings,
+  WorldSettingsUpdate,
+  WorldViewport,
+} from "../shared/world";
 import type { AgentSyncResult, AgentSyncStatus } from "../shared/agent-sync";
 import type { GpuPreferenceMode, GpuStatus } from "../shared/gpu";
 import type { AgentCapabilitySnapshot } from "../shared/agent-capabilities";
@@ -297,6 +313,37 @@ const hermesAPI = {
     ipcRenderer.invoke("hermesone-ensure-key", profile),
   getHermesOneCredits: (): Promise<HermesOneCreditsResult> =>
     ipcRenderer.invoke("hermesone-credits"),
+
+  worldAccess: (): Promise<WorldAccess> => ipcRenderer.invoke("world-access"),
+  worldProfileSettings: (
+    target: ProfileEditorTarget,
+    update?: WorldSettingsUpdate,
+  ): Promise<WorldProfileSettings> =>
+    ipcRenderer.invoke("world-profile-settings", target, update),
+  worldOwnAgents: (): Promise<WorldOwnAgent[]> =>
+    ipcRenderer.invoke("world-own-agents"),
+  worldPetLibrary: (
+    query: WorldPetLibraryQuery,
+  ): Promise<WorldPetLibraryPage> =>
+    ipcRenderer.invoke("world-pet-library", query),
+  worldSetPet: (agentId: string, petId: WorldPetId): Promise<void> =>
+    ipcRenderer.invoke("world-set-pet", agentId, petId),
+  worldPins: (viewport: WorldViewport): Promise<WorldPin[]> =>
+    ipcRenderer.invoke("world-pins", viewport),
+  worldConnections: (
+    query: WorldConnectionsQuery,
+  ): Promise<WorldConnectionsPage> =>
+    ipcRenderer.invoke("world-connections", query),
+  updateWorldConnection: (
+    agentId: string,
+    peerId: string,
+    action: WorldConnectionAction,
+  ): Promise<WorldConnectionResult> =>
+    ipcRenderer.invoke("world-update-connection", agentId, peerId, action),
+  worldShare: (
+    agentId: string,
+    location: WorldCoordinates | null,
+  ): Promise<void> => ipcRenderer.invoke("world-share", agentId, location),
 
   // Cloud agent sync (profiles ↔ signed-in Hermes One account)
   syncAgents: (target?: ProfileEditorTarget): Promise<AgentSyncResult> =>

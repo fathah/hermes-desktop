@@ -1,14 +1,10 @@
 import { resolve } from "path";
 import { defineConfig } from "electron-vite";
-import { loadEnv, normalizePath } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { viteStaticCopy } from "vite-plugin-static-copy";
 
 const rendererPort = Number(process.env.HERMES_DESKTOP_RENDERER_PORT || 0);
-const cesiumBuildDir = "node_modules/@cesium/engine/Build";
-
-export default defineConfig(({ command, mode }) => ({
+export default defineConfig({
   main: {
     build: {
       rollupOptions: {
@@ -55,19 +51,6 @@ export default defineConfig(({ command, mode }) => ({
         "three/examples/jsm/utils/SkeletonUtils.js",
       ],
     },
-    plugins: [
-      tailwindcss(),
-      react(),
-      ...(command === "serve" ||
-      loadEnv(mode, process.cwd(), "VITE_").VITE_WORLD_PREVIEW === "true"
-        ? viteStaticCopy({
-            targets: ["Assets", "ThirdParty", "Workers"].map((directory) => ({
-              src: normalizePath(resolve(cesiumBuildDir, directory)),
-              dest: "cesium",
-              rename: { stripBase: cesiumBuildDir.split("/").length },
-            })),
-          })
-        : []),
-    ],
+    plugins: [tailwindcss(), react()],
   },
-}));
+});

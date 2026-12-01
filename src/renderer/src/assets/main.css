@@ -12459,6 +12459,164 @@ body:has(.shell-vibrant),
   font-weight: 600;
 }
 
+.profile-world-pane {
+  gap: 20px;
+  max-inline-size: 600px;
+}
+
+.profile-world-header,
+.profile-world-connect {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.profile-world-header {
+  align-items: center;
+}
+
+.profile-world-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: 10px;
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.profile-world-pane h2,
+.profile-world-pane h3 {
+  margin: 0;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.profile-world-pane h2 {
+  font-size: 18px;
+}
+
+.profile-world-pane h3 {
+  font-size: 14px;
+}
+
+.profile-world-header p,
+.profile-world-connect p,
+.profile-world-notice {
+  margin: 3px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.profile-world-card {
+  padding: 16px;
+  border: 1px solid var(--border-bright);
+  border-radius: var(--radius-lg);
+  background: var(--bg-primary);
+}
+
+.profile-world-connect-details {
+  min-inline-size: 0;
+}
+
+.profile-world-connect-details .btn {
+  margin-block-start: 12px;
+}
+
+.profile-world-visibility {
+  margin-block-end: 14px;
+}
+
+.profile-world-visibility button {
+  flex-shrink: 0;
+}
+
+.profile-world-coordinates {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-world-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: var(--radius-md);
+  background: var(--bg-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.profile-world-notice p {
+  margin: 0;
+}
+
+.profile-world-notice p + p {
+  margin-block-start: 4px;
+}
+
+.profile-world-notice[data-error="true"] {
+  background: var(--error-bg);
+  color: var(--text-primary);
+}
+
+.profile-world-syncing {
+  animation: profile-world-syncing 800ms linear infinite;
+}
+
+@keyframes profile-world-syncing {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .profile-world-syncing {
+    animation: none;
+  }
+}
+
+.profile-world-pets {
+  display: grid;
+  gap: 8px;
+  margin-block-end: 16px;
+}
+
+.profile-world-location,
+.profile-world-picker {
+  display: grid;
+  gap: 10px;
+}
+
+.profile-world-location p {
+  margin: 0;
+}
+
+.profile-world-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.profile-world-map {
+  position: relative;
+  min-height: 210px;
+  height: clamp(210px, 32vh, 360px);
+  overflow: hidden;
+  border: 1px solid var(--border-bright);
+  border-radius: var(--radius-md);
+}
+
+.profile-world-pane .models-modal-overlay {
+  position: absolute;
+  padding: 16px;
+}
+
 .profile-sync-linked {
   display: inline-flex;
   align-items: center;

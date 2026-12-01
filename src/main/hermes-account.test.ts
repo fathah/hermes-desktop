@@ -18,11 +18,8 @@ vi.mock("electron", () => ({
   },
 }));
 
-import {
-  apiHeaders,
-  getApiUrl,
-  interpretTokenResponse,
-} from "./hermes-account";
+import { getApiUrl } from "./api-url";
+import { apiHeaders, interpretTokenResponse } from "./hermes-account";
 
 describe("interpretTokenResponse", () => {
   it("returns success with a normalized user when a token is present", () => {
@@ -73,9 +70,11 @@ describe("getApiUrl", () => {
     vi.unstubAllEnvs();
   });
 
-  it("defaults to the local Nitro dev server", () => {
-    delete process.env.HERMES_API_URL;
-    expect(getApiUrl()).toBe("http://localhost:3002");
+  it("uses the local debug backend even when a release endpoint is configured", () => {
+    vi.stubEnv("DEV", true);
+    vi.stubEnv("HERMES_API_URL", undefined);
+    vi.stubEnv("MAIN_VITE_HERMES_API_URL", "https://api.hermesone.org");
+    expect(getApiUrl()).toBe("http://localhost:3010");
   });
 
   it("uses HERMES_API_URL when set, trimming trailing slashes", () => {
@@ -83,7 +82,8 @@ describe("getApiUrl", () => {
     expect(getApiUrl()).toBe("https://api.hermes.example");
   });
 
-  it("reads MAIN_VITE_HERMES_API_URL from the environment, trimming slashes", () => {
+  it("uses the configured backend in release mode, trimming slashes", () => {
+    vi.stubEnv("DEV", false);
     delete process.env.HERMES_API_URL;
     // stubEnv sets both process.env (dev/.env) and import.meta.env (baked).
     vi.stubEnv("MAIN_VITE_HERMES_API_URL", "https://api.hermesone.org/");

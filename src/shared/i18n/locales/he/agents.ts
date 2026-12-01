@@ -1,7 +1,6 @@
 export default {
   title: "פרופילים",
-  subtitle:
-    "כל פרופיל הוא סביבת עבודה מבודדת של Hermes עם הגדרות, זיכרון ומיומנויות משלו",
+  subtitle: "לכל סוכן יש סביבת עבודה משלו.",
   newAgent: "סוכן חדש",
   namePlaceholder: "שם הסוכן (לדוגמה: coder)",
   createTitle: "פרופיל חדש",

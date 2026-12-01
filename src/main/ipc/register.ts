@@ -122,6 +122,26 @@ import {
 } from "../hermes-auth";
 import { startDeviceLogin, cancelDeviceLogin } from "../hermes-account";
 import {
+  updateWorldConnection,
+  worldAccess,
+  worldConnections,
+  worldOwnAgents,
+  worldPetLibrary,
+  worldPins,
+  worldProfileSettings,
+  worldSetPet,
+  worldShare,
+} from "../world";
+import type {
+  WorldConnectionAction,
+  WorldConnectionsQuery,
+  WorldSettingsUpdate,
+  WorldCoordinates,
+  WorldPetId,
+  WorldPetLibraryQuery,
+  WorldViewport,
+} from "../../shared/world";
+import {
   ensureHermesOneApiKey,
   fetchHermesOneCredits,
 } from "../hermesone-provision";
@@ -1128,6 +1148,45 @@ export function registerIpcHandlers(context: IpcContext): void {
   });
   // The signed-in account's AI-credit balance, shown on the account card.
   ipcMain.handle("hermesone-credits", () => fetchHermesOneCredits());
+
+  ipcMain.handle("world-access", () => worldAccess());
+  ipcMain.handle(
+    "world-profile-settings",
+    (_event, target: ProfileEditorTarget, update?: WorldSettingsUpdate) => {
+      const { connection, profile } = resolveProfileEditorTarget(
+        target?.profile,
+        target,
+      );
+      if (connection.mode !== "local" || !profile) {
+        throw new Error("World profile settings require a local profile.");
+      }
+      return worldProfileSettings(profile, update);
+    },
+  );
+  ipcMain.handle("world-own-agents", () => worldOwnAgents());
+  ipcMain.handle("world-pet-library", (_event, query: WorldPetLibraryQuery) =>
+    worldPetLibrary(query),
+  );
+  ipcMain.handle(
+    "world-set-pet",
+    (_event, agentId: string, petId: WorldPetId) => worldSetPet(agentId, petId),
+  );
+  ipcMain.handle("world-connections", (_event, query: WorldConnectionsQuery) =>
+    worldConnections(query),
+  );
+  ipcMain.handle(
+    "world-update-connection",
+    (_event, agentId: string, peerId: string, action: WorldConnectionAction) =>
+      updateWorldConnection(agentId, peerId, action),
+  );
+  ipcMain.handle("world-pins", (_event, viewport: WorldViewport) =>
+    worldPins(viewport),
+  );
+  ipcMain.handle(
+    "world-share",
+    (_event, id: string, center: WorldCoordinates | null) =>
+      worldShare(id, center),
+  );
 
   // Cloud agent sync — reconciles local profiles with the signed-in Hermes One
   // account's cloud agents. `agent-sync-updated` tells the renderer to reload

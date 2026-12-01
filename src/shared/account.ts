@@ -1,6 +1,9 @@
 // Shared shapes for the Hermes account (device-login) surface, used across the
 // main process, preload bridge, and renderer.
 
+export const HERMES_ONE_DEV_API_URL = "http://localhost:3010";
+export const HERMES_ONE_DEV_CONSOLE_URL = "http://localhost:3000";
+
 export interface HermesAccountUser {
   id: string;
   email: string | null;

@@ -1,7 +1,6 @@
 export default {
   title: "Agent 檔案",
-  subtitle:
-    "每個 Agent 檔案都是獨立的 Hermes 工作區，擁有自己的設定、記憶和技能",
+  subtitle: "每個代理程式都有自己的工作區。",
   newAgent: "新增 Agent",
   namePlaceholder: "Agent 名稱（例如 coder）",
   createTitle: "新增檔案",

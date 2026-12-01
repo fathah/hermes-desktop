@@ -4,14 +4,14 @@ import { existsSync, readdirSync, readFileSync, unlinkSync } from "fs";
 import { join } from "path";
 import { isValidProfileName, profileHome, safeWriteFile } from "./utils";
 import { HERMES_HOME } from "./installer";
-import { normalizeApiUrl } from "./api-url";
+import { getApiUrl, normalizeApiUrl } from "./api-url";
 
 // Persists the Hermes account session obtained via device login (see
 // hermes-account.ts). The bearer access token is encrypted at rest with the OS
 // keychain via Electron safeStorage — same approach as wallet-store.ts — and
 // never leaves the main process. The renderer only ever sees the public profile.
 
-const ACCOUNT_FILE = "account.json";
+const ACCOUNT_FILE = import.meta.env.DEV ? "account.dev.json" : "account.json";
 
 export interface AccountUser {
   id: string;
@@ -52,7 +52,8 @@ function readAccountFile(profile?: string): StoredAccount | null {
       typeof parsed.apiUrl === "string" &&
       typeof parsed.encryptedAccessToken === "string" &&
       parsed.user &&
-      typeof parsed.user.id === "string"
+      typeof parsed.user.id === "string" &&
+      (!import.meta.env.DEV || normalizeApiUrl(parsed.apiUrl) === getApiUrl())
     ) {
       return parsed as StoredAccount;
     }
@@ -105,7 +106,7 @@ export function saveAccount(
 
 /**
  * Find which profile home holds a stored account, app-wide. The device login
- * saves `account.json` under whichever profile was active, but features like
+ * saves an account file under whichever profile was active, but features like
  * agent sync act on all profiles at once — they need the account wherever it
  * lives. Checks the default home first, then each named profile (plain fs
  * scan; deliberately avoids listProfiles(), which shells out to the CLI).
@@ -147,7 +148,7 @@ export function clearAccount(profile?: string): void {
 
 /**
  * Sign out everywhere: the account is device-wide, so logout must remove
- * `account.json` from whichever profile home(s) hold one — signing in on
+ * the current build's account files from the profile homes that hold them — signing in on
  * profile A and again on profile B leaves two files, and clearing only the
  * active profile's would keep the device signed in. The seen-guard stops the
  * sweep if a file can't be unlinked (clearAccount is best-effort).
