@@ -106,9 +106,9 @@ export function saveAccount(
 
 /**
  * Find which profile home holds a stored account, app-wide. The device login
- * saves an account file under whichever profile was active, but features like
- * agent sync act on all profiles at once — they need the account wherever it
- * lives. Checks the default home first, then each named profile (plain fs
+ * can save an account file under a named profile. Features like agent sync
+ * act on all profiles at once and need the account wherever it lives. Checks
+ * the default home first, then each named profile (plain fs
  * scan; deliberately avoids listProfiles(), which shells out to the CLI).
  * Returns the profile name to pass to getAccount()/getAccessToken(), or null
  * when signed out everywhere.
@@ -148,9 +148,9 @@ export function clearAccount(profile?: string): void {
 
 /**
  * Sign out everywhere: the account is device-wide, so logout must remove
- * the current build's account files from the profile homes that hold them — signing in on
- * profile A and again on profile B leaves two files, and clearing only the
- * active profile's would keep the device signed in. The seen-guard stops the
+ * the current build's account files from the profile homes that hold them.
+ * Older versions could leave multiple files when signing in from different
+ * profiles, and any one can keep the device signed in. The seen-guard stops the
  * sweep if a file can't be unlinked (clearAccount is best-effort).
  */
 export function clearAllAccounts(): void {

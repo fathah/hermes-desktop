@@ -34,7 +34,7 @@ Parts that failed to push (or were skipped as oversize) keep their old base, so 
 
 Deleting a linked local profile keeps its cloud copy but prevents sync from recreating it on this device. The exclusion follows the cloud id, so renaming either side does not undo deletion.
 
-[[src/main/agent-sync.ts#deleteProfileWithSync]] saves the recorded cloud identity in `cloud-sync-deleted.json` under the default Hermes home before invoking the Agent CLI. The file survives deletion of the named profile and of any account session stored there. It uses atomic file replacement and contains no credentials or profile content. An unreadable or invalid link blocks deletion; an invalid exclusion history blocks sync and linked deletion rather than silently restoring removed profiles.
+[[src/main/agent-sync.ts#deleteProfileWithSync]] saves the recorded cloud identities in `cloud-sync-deleted.json` under the default Hermes home before invoking the Agent CLI. The file survives deletion of the named profile and of any account session stored there. It uses atomic file replacement and contains no credentials or profile content. Deletion validates both the release and debug link files. A missing link file is allowed. An unreadable or invalid file blocks deletion so the retained cloud copy cannot return without an exclusion. An invalid exclusion history blocks sync and linked deletion.
 
 New link records carry the backend URL and account id, and exclusions honor both. Older links preserve whatever scope they actually recorded: account-only records match that user and exact cloud id; legacy ownerless records exclude only that exact cloud id on this device. No signed-in account is guessed during deletion, which also works offline or while a different account is active. A new cloud id with the same name remains eligible for import. A freshly created local profile cannot automatically relink by name to an excluded cloud copy.
 
@@ -118,6 +118,10 @@ Exclusions respect recorded account and backend boundaries without borrowing the
 ### Fails safely when deletion persistence fails
 
 Failed exclusion writes leave the profile intact and allow retry. Corrupt history or link state blocks unsafe operations; a CLI failure retains the exclusion for a later retry. Invalid and default profile targets never reach deletion.
+
+### Validates both links before deleting
+
+A damaged secondary link leaves the profile and exclusion history intact. After the link is repaired, retrying deletion records exclusions for both cloud identities.
 
 ### Serializes deletion with in-flight sync
 

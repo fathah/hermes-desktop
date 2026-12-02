@@ -14,6 +14,7 @@ export default {
     resetView: "Globe view",
     attribution: "Map attribution",
     unavailable: "The 3D map is unavailable.",
+    pinsUnavailable: "Couldn’t load agents in this area.",
     deviceDenied: "Location access was denied.",
     deviceUnavailable: "Device location is unavailable.",
     useApproximate: "Use approximate location",

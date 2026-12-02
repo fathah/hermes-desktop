@@ -315,6 +315,11 @@ const hermesAPI = {
     ipcRenderer.invoke("hermesone-credits"),
 
   worldAccess: (): Promise<WorldAccess> => ipcRenderer.invoke("world-access"),
+  onWorldSessionRequired: (callback: () => void): (() => void) => {
+    const handler = (): void => callback();
+    ipcRenderer.on("world-session-required", handler);
+    return () => ipcRenderer.removeListener("world-session-required", handler);
+  },
   worldProfileSettings: (
     target: ProfileEditorTarget,
     update?: WorldSettingsUpdate,

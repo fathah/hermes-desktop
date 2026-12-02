@@ -1,6 +1,10 @@
 // @lat: [[hermes-account-login#Device login client]]
 import { hostname } from "os";
-import { saveAccount, type AccountUser } from "./account-store";
+import {
+  findAccountProfile,
+  saveAccount,
+  type AccountUser,
+} from "./account-store";
 import { getApiUrl } from "./api-url";
 
 // Signs the desktop app into a Hermes account using the OAuth 2.0 Device
@@ -218,7 +222,7 @@ export async function startDeviceLogin(
       }
 
       if (action.kind === "success") {
-        saveAccount(profile, {
+        saveAccount(findAccountProfile() ?? profile, {
           apiUrl,
           accessToken: action.accessToken,
           user: action.user,

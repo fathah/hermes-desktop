@@ -13,7 +13,7 @@ The stored token's first consumer is [[agent-sync|cloud agent sync]].
 
 ## Device login client
 
-[[src/main/hermes-account.ts#startDeviceLogin]] runs the whole flow for a profile.
+[[src/main/hermes-account.ts#startDeviceLogin]] runs the whole flow for the device-wide account.
 
 It POSTs `/api/device/code` (sending the machine hostname as `device_name`, which
 the approval page shows), hands the code to the caller (`onCode`) so the browser
@@ -71,9 +71,10 @@ returns only the public profile (`apiUrl` + user), while
 [[src/main/account-store.ts#getAccessToken]] decrypts the token for authenticated
 backend calls, and [[src/main/account-store.ts#clearAccount]] signs out.
 
-Because the file lives under whichever profile was active at sign-in, app-wide
-consumers locate it with [[src/main/account-store.ts#findAccountProfile]]
-(default home first, then named profiles) — see [[agent-sync#Sync engine]].
+App-wide consumers locate the session with [[src/main/account-store.ts#findAccountProfile]],
+which checks the default home first and then named profiles. A first sign-in saves
+under the requested profile. Signing in again replaces the session at the location
+that app-wide consumers already use. See [[agent-sync#Sync engine]].
 
 ## IPC and UI
 
@@ -145,6 +146,10 @@ and both profiles read as signed out.
 ### Separates debug and release sessions
 
 The debug store accepts sessions from the configured debug backend. Switching backends invalidates the debug session for lookup, and signing out in debug leaves the release session available.
+
+### Refreshes the device-wide session
+
+Reauthenticating from a named profile replaces an expired session that app-wide consumers resolve from the default home.
 
 ### Opens the local console in debug
 

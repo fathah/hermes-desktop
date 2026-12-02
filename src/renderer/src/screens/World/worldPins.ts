@@ -44,6 +44,7 @@ export interface WorldPinSelection {
 export interface WorldPresenceOptions {
   load: (viewport: WorldViewport) => Promise<WorldPin[]>;
   select: (selection: WorldPinSelection | null) => void;
+  setLoadError?: (failed: boolean) => void;
 }
 
 function getViewport(map: MapLibre): WorldViewport | null {
@@ -89,42 +90,50 @@ export function attachWorldPins(
   let inFlight = false;
   let pending = false;
   let rendered = "";
+  let libraryLoad: AbortController | undefined;
 
   const libraryImages = new Set<WorldLibraryPetId>();
 
   function replacePins(pins: WorldPin[]): void {
     const signature = JSON.stringify(pins);
-    if (rendered === signature) return;
-    rendered = signature;
-
     const visiblePets = new Set(
       pins.map(({ petId }) => petId).filter(isWorldLibraryPetId),
     );
-    for (const id of libraryImages) {
-      if (visiblePets.has(id)) continue;
-      map.removeImage(id);
-      libraryImages.delete(id);
+    if (rendered !== signature) {
+      rendered = signature;
+      libraryLoad?.abort();
+      libraryLoad = undefined;
+      for (const id of libraryImages) {
+        if (visiblePets.has(id)) continue;
+        map.removeImage(id);
+        libraryImages.delete(id);
+      }
+      drawPins(pins);
     }
-    drawPins(pins);
 
+    if (libraryLoad) return;
     const missing = [...visiblePets].filter((id) => !libraryImages.has(id));
-    if (missing.length) void loadLibraryImages(missing, pins, signature);
+    if (!missing.length) return;
+    const controller = new AbortController();
+    libraryLoad = controller;
+    void loadLibraryImages(missing, pins, controller.signal).finally(() => {
+      if (libraryLoad === controller) libraryLoad = undefined;
+    });
   }
 
   async function loadLibraryImages(
     ids: WorldLibraryPetId[],
     pins: WorldPin[],
-    signature: string,
+    signal: AbortSignal,
   ): Promise<void> {
     if (!window.hermesAPI.worldPetLibrary) return;
-    const current = (): boolean => !disposed && rendered === signature;
-    for (let start = 0; current() && start < ids.length; start += 32) {
+    for (let start = 0; !signal.aborted && start < ids.length; start += 32) {
       const { pets } = await window.hermesAPI
         .worldPetLibrary({
           ids: ids.slice(start, start + 32),
         })
         .catch(() => ({ pets: [] }));
-      for (let index = 0; current() && index < pets.length; index += 4) {
+      for (let index = 0; !signal.aborted && index < pets.length; index += 4) {
         const images = await Promise.allSettled(
           pets.slice(index, index + 4).map(async (pet) => {
             const frame = await loadWorldPetFrame(pet);
@@ -134,7 +143,7 @@ export function attachWorldPins(
             return { id: pet.id, image };
           }),
         );
-        if (!current()) return;
+        if (signal.aborted) return;
         let updated = false;
         for (const result of images) {
           if (result.status !== "fulfilled") continue;
@@ -159,11 +168,7 @@ export function attachWorldPins(
         properties: {
           name,
           agentId: id,
-          petId:
-            isWorldPetId(petId) &&
-            (!isWorldLibraryPetId(petId) || libraryImages.has(petId))
-              ? petId
-              : DEFAULT_WORLD_PET,
+          petId: isWorldPetId(petId) ? petId : DEFAULT_WORLD_PET,
           color:
             typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color)
               ? color
@@ -185,6 +190,7 @@ export function attachWorldPins(
     clearTimeout(timer);
     const next = getViewport(map);
     if (!next) {
+      options.setLoadError?.(false);
       if (map.getZoom() < WORLD_PIN_MIN_ZOOM && rendered !== "[]")
         options.select(null);
       generation++;
@@ -203,6 +209,7 @@ export function attachWorldPins(
       requested = key;
       inFlight = true;
       const id = generation;
+      options.setLoadError?.(false);
       void options
         .load(next)
         .then((pins) => {
@@ -210,6 +217,8 @@ export function attachWorldPins(
         })
         .catch(() => {
           if (requested === key) requested = "";
+          if (!disposed && id === generation && !pending)
+            options.setLoadError?.(true);
         })
         .finally(() => {
           inFlight = false;
@@ -291,6 +300,7 @@ export function attachWorldPins(
   map.once("load", () => void initialize());
   map.on("movestart", () => {
     clearTimeout(timer);
+    options.setLoadError?.(false);
     generation++;
     pending = false;
     if (inFlight) requested = "";
@@ -336,6 +346,7 @@ export function attachWorldPins(
     dispose() {
       disposed = true;
       clearTimeout(timer);
+      libraryLoad?.abort();
     },
   };
 }

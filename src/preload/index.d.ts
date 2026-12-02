@@ -291,6 +291,7 @@ interface KanbanCreateTaskInput {
 
 interface HermesAPI {
   worldAccess: () => Promise<WorldAccess>;
+  onWorldSessionRequired: (callback: () => void) => () => void;
   worldProfileSettings: (
     target: ProfileEditorTarget,
     update?: WorldSettingsUpdate,

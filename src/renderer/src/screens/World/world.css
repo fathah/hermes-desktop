@@ -20,7 +20,8 @@
   container-type: inline-size;
 }
 
-.world-location-status {
+.world-location-status,
+.world-pin-status {
   display: flex;
   gap: 4px;
   padding: 4px;
@@ -142,10 +143,9 @@
   block-size: 26px;
 }
 
-.world-location-status {
+.world-location-status,
+.world-pin-status {
   position: absolute;
-  right: 0;
-  bottom: calc(100% + 8px);
   inline-size: max-content;
   max-inline-size: min(300px, calc(100cqi - 24px));
   flex-wrap: wrap;
@@ -154,7 +154,22 @@
   font-size: 12px;
 }
 
-.world-location-status button {
+.world-location-status {
+  right: 0;
+  bottom: calc(100% + 8px);
+}
+
+.world-pin-status {
+  inset-block-end: var(--world-map-panel-edge);
+  inset-inline-start: var(--world-map-inset);
+  max-inline-size: min(
+    300px,
+    calc(100cqi - var(--world-map-panel-edge) - var(--world-map-inset))
+  );
+}
+
+.world-location-status button,
+.world-pin-status button {
   padding: 3px 4px;
   color: var(--text-primary);
   text-decoration: underline;

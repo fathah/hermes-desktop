@@ -63,6 +63,7 @@ const World = memo(function World({
   const [panel, setPanel] = useState<WorldPanel | null>(null);
   const connectionsOpen = panel?.type === "connections";
   const [selection, setSelection] = useState<WorldPinSelection | null>(null);
+  const [pinLoadFailed, setPinLoadFailed] = useState(false);
   const [locationState, setLocationState] = useState<LocationState>("idle");
   const refreshPins = useCallback((): void => map.current?.refreshPins(), []);
   const { agents, agent, rosterState, selectAgent, reloadAgents, updateAgent } =
@@ -125,6 +126,7 @@ const World = memo(function World({
         map.current?.setVisible(false);
         setPanel(null);
         setSelection(null);
+        setPinLoadFailed(false);
         if (lookup.current) {
           lookup.current.abort();
           lookup.current = null;
@@ -143,6 +145,7 @@ const World = memo(function World({
                   setSelection(pins);
                   if (pins) setPanel(null);
                 },
+                setLoadError: setPinLoadFailed,
               }
             : undefined,
           { appearance: getMapAppearance() },
@@ -240,6 +243,16 @@ const World = memo(function World({
         </p>
       ) : (
         <>
+          {pinLoadFailed && (
+            <div className="world-pin-status">
+              <span role="status">
+                {t("navigation.worldMap.pinsUnavailable")}
+              </span>
+              <button type="button" onClick={refreshPins}>
+                {t("common.retry")}
+              </button>
+            </div>
+          )}
           {agents && agent && (
             <div className="world-agent-switcher">
               <SelectMenu

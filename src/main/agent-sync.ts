@@ -444,7 +444,7 @@ export async function deleteProfileWithSync(
         profileHome(name),
         activePath.endsWith(DEBUG_STATE_FILE) ? STATE_FILE : DEBUG_STATE_FILE,
       );
-      const other = readSyncState(name, false, otherPath);
+      const other = readSyncState(name, true, otherPath);
       if (active || other) {
         const links = readDeletedLinks();
         const previousLength = links.length;

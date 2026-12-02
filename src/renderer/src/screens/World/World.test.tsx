@@ -35,6 +35,15 @@ vi.mock("maplibre-gl", () => ({
     on = mapEngine.on;
     once = mapEngine.once;
     setPaintProperty = mapEngine.setPaintProperty;
+    addImage = vi.fn();
+    addSource = vi.fn();
+    addLayer = vi.fn();
+    getSource = vi.fn(() => ({ setData: vi.fn() }));
+    isMoving = (): boolean => false;
+    getBounds = vi.fn(() => ({
+      getSouthWest: () => ({ lng: 76, lat: 12 }),
+      getNorthEast: () => ({ lng: 78, lat: 14 }),
+    }));
     getCenter = (): { wrap: () => typeof mapEngine.center } => ({
       wrap: () => mapEngine.center,
     });
@@ -124,6 +133,39 @@ function clickLocation(): void {
     screen.getByRole("button", { name: "navigation.worldMap.myLocation" }),
   );
 }
+
+// @lat: [[world-preview#Verification#Failed pin requests can retry]]
+it("offers a retry after a pin request fails and reloads the same viewport", async () => {
+  vi.stubGlobal(
+    "Image",
+    class {
+      decode = vi.fn().mockResolvedValue(undefined);
+    },
+  );
+  const worldPins = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Request timed out"))
+    .mockResolvedValueOnce([]);
+  vi.stubGlobal("hermesAPI", {
+    worldPins,
+    worldOwnAgents: vi.fn().mockResolvedValue([]),
+  });
+  render(<World visible manageAgents />);
+  await act(async () => {
+    for (const [type, callback] of mapEngine.once.mock.calls) {
+      if (type === "load") callback();
+    }
+  });
+
+  const retry = await screen.findByRole("button", { name: "common.retry" });
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "navigation.worldMap.pinsUnavailable",
+  );
+  fireEvent.click(retry);
+  await waitFor(() => expect(worldPins).toHaveBeenCalledTimes(2));
+  expect(worldPins).toHaveBeenNthCalledWith(2, worldPins.mock.calls[0][0]);
+  expect(retry).not.toBeInTheDocument();
+});
 
 // @lat: [[world-preview#Verification#Appearance updates the active map]]
 it("applies the desktop theme without replacing the active map", () => {

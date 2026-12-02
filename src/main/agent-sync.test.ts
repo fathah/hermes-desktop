@@ -789,6 +789,39 @@ describe("local deletion and cloud sync", () => {
     expect(mockState.deletedProfiles).toEqual([]);
   });
 
+  // @lat: [[agent-sync#Tests#Validates both links before deleting]]
+  it("blocks deletion until the secondary cloud link can be recorded", async () => {
+    const activeLink = linkedProfile();
+    const secondaryLink = join(dirname(activeLink), "cloud-sync.dev.json");
+    const history = join(mockState.home, "cloud-sync-deleted.json");
+    writeFileSync(secondaryLink, "{");
+    const { deleteProfileWithSync } = await engine();
+
+    expect(await deleteProfileWithSync("alpha")).toMatchObject({
+      success: false,
+      error: expect.stringContaining("cloud link"),
+    });
+    expect(mockState.deletedProfiles).toEqual([]);
+    expect(existsSync(activeLink)).toBe(true);
+    expect(existsSync(history)).toBe(false);
+
+    const debugIdentity = {
+      agentId: "debug-id",
+      accountId: "debug-user",
+      apiUrl: "http://localhost:3010",
+    };
+    writeFileSync(
+      secondaryLink,
+      JSON.stringify({ ...debugIdentity, version: 1, base: {} }),
+    );
+
+    expect(await deleteProfileWithSync("alpha")).toEqual({ success: true });
+    expect(JSON.parse(readFileSync(history, "utf-8")).links).toEqual([
+      { agentId: "a1", accountId: "u1", apiUrl: "http://localhost:3002" },
+      debugIdentity,
+    ]);
+  });
+
   it("retains the exclusion on CLI failure and a subsequent retry succeeds", async () => {
     linkedProfile();
     mockState.deleteFailure = true;

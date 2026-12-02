@@ -15,11 +15,13 @@ export default function WorldAccess({
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState(false);
   const [signIn, setSignIn] = useState(false);
-  const request = useRef(0);
+  const request = useRef<symbol | null>(null);
 
-  const load = useCallback(async (): Promise<void> => {
-    const id = ++request.current;
-    setBusy(true);
+  const load = useCallback(async (showLoading = true): Promise<void> => {
+    if (request.current !== null) return;
+    const id = Symbol();
+    request.current = id;
+    if (showLoading) setBusy(true);
     setError(false);
     try {
       const next = await window.hermesAPI.worldAccess();
@@ -29,12 +31,11 @@ export default function WorldAccess({
       setAccess(null);
       setError(true);
     } finally {
-      if (id === request.current) setBusy(false);
+      if (id === request.current) {
+        request.current = null;
+        setBusy(false);
+      }
     }
-  }, []);
-
-  const invalidateRequests = useCallback(() => {
-    request.current++;
   }, []);
 
   useEffect(() => {
@@ -44,8 +45,15 @@ export default function WorldAccess({
       return;
     }
     void load();
-    return invalidateRequests;
-  }, [invalidateRequests, load, visible]);
+    return () => {
+      request.current = null;
+    };
+  }, [load, visible]);
+
+  useEffect(() => {
+    if (!visible || access?.state !== "signed-in") return;
+    return window.hermesAPI.onWorldSessionRequired(() => void load(false));
+  }, [access?.state, load, visible]);
 
   if (access?.state === "signed-in") {
     return <World visible={visible && !busy} manageAgents />;

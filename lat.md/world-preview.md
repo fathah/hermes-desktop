@@ -38,6 +38,8 @@ World reuses the device-wide [[hermes-account-login]] and the stable cloud agent
 
 [[src/renderer/src/screens/World/WorldAccess.tsx]] rechecks the Hermes One session when the tab opens. The centered **Hermes One World** card groups the heading and message together above the sign-in action. Main handles authenticated backend calls through [[src/main/world.ts]].
 
+When a World request loses its account session, main notifies the open tab to confirm access again. Concurrent notifications share one access check. A confirmed expired or missing session returns the user to the sign-in card. Signing in reopens the map.
+
 [[src/renderer/src/screens/World/WorldAgents.tsx]] shows the edited agent's map visibility and pet. Choosing a different pet updates that agent's avatar and refreshes the map. Map-center mode shows a crosshair while the user pans and reads the center only when they share. Device location shows a rounded preview. The main process rounds coordinates to 0.01° before sending them. The private My location action can still use a network estimate.
 
 ### Current World agent
@@ -62,7 +64,9 @@ At city zoom, World shows the agent's chosen static pet sprite with its name abo
 
 [[src/renderer/src/screens/World/worldPins.ts#attachWorldPins]] updates one MapLibre GeoJSON source after the camera settles. It coalesces viewport changes, skips identical bounds and responses, and has at most one request in flight per active map. Hiding World releases map resources and drops stale responses. Sharing or removing a location refreshes the current viewport.
 
-MapLibre reuses bundled and Petdex pet sprites in one symbol layer and draws the profile color dots from the same GeoJSON source. Missing or unavailable sprites use Hermes. Names respect map collisions. Light and dark themes set contrast for the labels and dots. A saved pet or pushed cloud profile change refreshes an open map.
+A failed request for the current viewport displays a Retry action. Retrying queries the same area without moving the camera. Moving the map dismisses errors for the previous area, and hiding World drops outstanding results.
+
+MapLibre reuses bundled and Petdex pet sprites in one symbol layer and draws the profile color dots from the same GeoJSON source. Missing or unavailable sprites use Hermes in the symbol layer and retain the selected pet's identity for the marker bubble. Names respect map collisions. Light and dark themes set contrast for the labels and dots. A saved pet or pushed cloud profile change refreshes an open map.
 
 ## Pet library
 
@@ -70,7 +74,7 @@ The **Browse pets** control in My agents and profile World settings offers the b
 
 [[src/renderer/src/screens/World/WorldPetPicker.tsx]] shows each page of the approved catalog as cards with the pet's first idle frame, name, and creator when available. A paw icon fills the preview while artwork loads or when it is unavailable. Selecting a card opens its source link and confirmation action. The desktop mascot and private installed pets remain in [[shared-pets]].
 
-The picker and map share a renderer cache of idle frames cropped from Petdex CDN artwork. The map looks up library pets in its current viewport and drops images from MapLibre when those pets leave the viewport. Map pins use Hermes while an image loads.
+The picker and map share a renderer cache of idle frames cropped from Petdex CDN artwork. The map looks up library pets in its current viewport and drops images from MapLibre when those pets leave the viewport. A completed pin refresh retries any missing artwork even when the returned pins are identical.
 
 ## Agent connections
 
@@ -146,9 +150,25 @@ Choosing a location source leaves the location private until the owner confirms 
 
 A signed-out user is offered Hermes One sign-in. The map opens as soon as an authenticated account session is confirmed.
 
+### Expired sessions return to World sign-in
+
+Concurrent session-expiry notifications trigger one access check while World is open. If the check confirms sign-out, the card replaces the map and restores access after sign-in.
+
+### Community requests identify lost sessions
+
+Each community operation distinguishes a missing or expired session from service failures. The access check returns a signed-out state when the backend rejects the session.
+
 ### Viewport reads pause when zoomed out
 
 The pin layer queries only after a settled city viewport, skips the same region on repeat moves, and drops stale responses after zooming out or hiding.
+
+### Failed pin requests can retry
+
+A failed pin request shows a retry action on the map. Retrying reloads the same viewport and clears the error.
+
+### Missing artwork keeps the selected pet identity
+
+A pin with missing Petdex artwork keeps its pet ID in the marker selection. Refreshing identical pins retries missing artwork and avoids redrawing when every image is already available.
 
 ### Overlapping agents keep separate identities
 

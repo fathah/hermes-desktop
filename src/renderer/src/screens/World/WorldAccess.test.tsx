@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -60,7 +61,10 @@ function AgentPanel({
 }
 
 function setWorldAPI(api: object): void {
-  vi.stubGlobal("hermesAPI", api);
+  vi.stubGlobal("hermesAPI", {
+    onWorldSessionRequired: () => () => {},
+    ...api,
+  });
 }
 
 function click(name: string): void {
@@ -82,6 +86,35 @@ it("prompts signed-out users and opens the map immediately after sign-in", async
   click("Finish sign-in");
   await screen.findByText("Community map");
   expect(worldAccess).toHaveBeenCalledTimes(2);
+});
+
+// @lat: [[world-preview#Verification#Expired sessions return to World sign-in]]
+it("rechecks an expired session and lets the user sign in while World stays open", async () => {
+  const worldAccess = vi
+    .fn()
+    .mockResolvedValueOnce({ state: "signed-in" })
+    .mockResolvedValueOnce({ state: "signed-out" })
+    .mockResolvedValueOnce({ state: "signed-in" });
+  const unsubscribe = vi.fn();
+  const onWorldSessionRequired = vi.fn((_notify: () => void) => unsubscribe);
+  setWorldAPI({ worldAccess, onWorldSessionRequired });
+  render(<WorldAccess visible />);
+  await screen.findByText("Community map");
+
+  const [[notify]] = onWorldSessionRequired.mock.calls;
+  act(() => {
+    notify();
+    notify();
+  });
+  await screen.findByRole("button", { name: "navigation.worldAccess.signIn" });
+  expect(worldAccess).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText("Community map")).toBeNull();
+  expect(unsubscribe).toHaveBeenCalledOnce();
+
+  click("navigation.worldAccess.signIn");
+  click("Finish sign-in");
+  await screen.findByText("Community map");
+  expect(worldAccess).toHaveBeenCalledTimes(3);
 });
 
 // @lat: [[world-preview#Verification#Agent locations need confirmation]]

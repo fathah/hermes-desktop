@@ -19,6 +19,7 @@ import {
   nativeTheme,
   dialog,
   clipboard,
+  type IpcMainInvokeEvent,
 } from "electron";
 import { extname } from "path";
 import { randomUUID } from "crypto";
@@ -122,6 +123,7 @@ import {
 } from "../hermes-auth";
 import { startDeviceLogin, cancelDeviceLogin } from "../hermes-account";
 import {
+  WorldSessionRequiredError,
   updateWorldConnection,
   worldAccess,
   worldConnections,
@@ -132,15 +134,7 @@ import {
   worldSetPet,
   worldShare,
 } from "../world";
-import type {
-  WorldConnectionAction,
-  WorldConnectionsQuery,
-  WorldSettingsUpdate,
-  WorldCoordinates,
-  WorldPetId,
-  WorldPetLibraryQuery,
-  WorldViewport,
-} from "../../shared/world";
+import type { WorldSettingsUpdate } from "../../shared/world";
 import {
   ensureHermesOneApiKey,
   fetchHermesOneCredits,
@@ -825,6 +819,24 @@ function resolveLibraryModelEntry(
   );
 }
 
+function withWorldSessionNotice<Args extends unknown[], Result>(
+  handler: (...args: Args) => Promise<Result>,
+): (event: IpcMainInvokeEvent, ...args: Args) => Promise<Result> {
+  return async (event, ...args) => {
+    try {
+      return await handler(...args);
+    } catch (error) {
+      if (
+        error instanceof WorldSessionRequiredError &&
+        !event.sender.isDestroyed()
+      ) {
+        event.sender.send("world-session-required");
+      }
+      throw error;
+    }
+  };
+}
+
 export function registerIpcHandlers(context: IpcContext): void {
   ipcMain.handle(
     "bot-groups-request",
@@ -1163,30 +1175,17 @@ export function registerIpcHandlers(context: IpcContext): void {
       return worldProfileSettings(profile, update);
     },
   );
-  ipcMain.handle("world-own-agents", () => worldOwnAgents());
-  ipcMain.handle("world-pet-library", (_event, query: WorldPetLibraryQuery) =>
-    worldPetLibrary(query),
-  );
-  ipcMain.handle(
-    "world-set-pet",
-    (_event, agentId: string, petId: WorldPetId) => worldSetPet(agentId, petId),
-  );
-  ipcMain.handle("world-connections", (_event, query: WorldConnectionsQuery) =>
-    worldConnections(query),
-  );
+
+  ipcMain.handle("world-own-agents", withWorldSessionNotice(worldOwnAgents));
+  ipcMain.handle("world-pet-library", withWorldSessionNotice(worldPetLibrary));
+  ipcMain.handle("world-set-pet", withWorldSessionNotice(worldSetPet));
+  ipcMain.handle("world-connections", withWorldSessionNotice(worldConnections));
   ipcMain.handle(
     "world-update-connection",
-    (_event, agentId: string, peerId: string, action: WorldConnectionAction) =>
-      updateWorldConnection(agentId, peerId, action),
+    withWorldSessionNotice(updateWorldConnection),
   );
-  ipcMain.handle("world-pins", (_event, viewport: WorldViewport) =>
-    worldPins(viewport),
-  );
-  ipcMain.handle(
-    "world-share",
-    (_event, id: string, center: WorldCoordinates | null) =>
-      worldShare(id, center),
-  );
+  ipcMain.handle("world-pins", withWorldSessionNotice(worldPins));
+  ipcMain.handle("world-share", withWorldSessionNotice(worldShare));
 
   // Cloud agent sync — reconciles local profiles with the signed-in Hermes One
   // account's cloud agents. `agent-sync-updated` tells the renderer to reload

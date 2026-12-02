@@ -29,6 +29,12 @@ type WorldResource =
   | "/api/auth/me"
   | `/api/world/${"agents" | "presence" | "settings" | "connections" | "pets"}`;
 
+export class WorldSessionRequiredError extends Error {
+  constructor() {
+    super("Sign in to Hermes One to use World.");
+  }
+}
+
 function worldConnection(): WorldConnection | null {
   const profile = findAccountProfile();
   if (!profile) return null;
@@ -58,6 +64,16 @@ async function fetchWorld(
   });
 }
 
+function requireWorldResponse(
+  response: Response | null,
+  errorMessage: string,
+): asserts response is Response {
+  if (!response || response.status === 401) {
+    throw new WorldSessionRequiredError();
+  }
+  if (!response.ok) throw new Error(errorMessage);
+}
+
 function requestWorldSettings(
   agentId: string,
   body?: object,
@@ -81,7 +97,7 @@ export async function worldAccess(): Promise<WorldAccess> {
 
 export async function worldOwnAgents(): Promise<WorldOwnAgent[]> {
   const response = await fetchWorld("/api/world/agents", "GET");
-  if (!response?.ok) throw new Error("World agents are unavailable.");
+  requireWorldResponse(response, "World agents are unavailable.");
   const result = (await response.json()) as { agents: WorldOwnAgent[] };
   return result.agents;
 }
@@ -105,7 +121,7 @@ export async function worldPins({
       zoom: String(zoom),
     }),
   );
-  if (!response?.ok) throw new Error("Nearby agents are unavailable.");
+  requireWorldResponse(response, "Nearby agents are unavailable.");
   const result = (await response.json()) as { agents: WorldPin[] };
   return result.agents;
 }
@@ -124,7 +140,7 @@ export async function worldShare(
     new URLSearchParams({ agentId }),
     body,
   );
-  if (!response?.ok) throw new Error("Could not save World location.");
+  requireWorldResponse(response, "Could not save World location.");
 }
 
 export async function worldPetLibrary(
@@ -136,7 +152,7 @@ export async function worldPetLibrary(
       : { query: query.query, page: String(query.page) },
   );
   const response = await fetchWorld("/api/world/pets", "GET", params);
-  if (!response?.ok) throw new Error("The World pet library is unavailable.");
+  requireWorldResponse(response, "The World pet library is unavailable.");
   return response.json() as Promise<WorldPetLibraryPage>;
 }
 
@@ -156,7 +172,7 @@ export async function worldSetPet(
     action: "pet",
     petId,
   });
-  if (!response?.ok) throw new Error("Could not save the World pet.");
+  requireWorldResponse(response, "Could not save the World pet.");
 }
 
 function coordinatesBody(center: WorldCoordinates): {
@@ -230,7 +246,7 @@ export async function worldConnections(
   if (query.page !== undefined) params.set("page", String(query.page));
   if (query.relationship) params.set("relationship", query.relationship);
   const response = await fetchWorld("/api/world/connections", "GET", params);
-  if (!response?.ok) throw new Error("World connections are unavailable.");
+  requireWorldResponse(response, "World connections are unavailable.");
   return response.json() as Promise<WorldConnectionsPage>;
 }
 
@@ -247,6 +263,6 @@ export async function updateWorldConnection(
   );
   if (response?.status === 409) return "changed";
   if (response?.status === 404) return "unavailable";
-  if (!response?.ok) throw new Error("Could not update the World connection.");
+  requireWorldResponse(response, "Could not update the World connection.");
   return "updated";
 }
