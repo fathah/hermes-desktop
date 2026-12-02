@@ -353,3 +353,34 @@ describe("AgentMarkdown", () => {
     expect(declared.container.querySelector(".chat-code-plain")).not.toBeNull();
   });
 });
+
+describe("AgentMarkdown math", () => {
+  // @lat: [[chat-math-rendering#Double-dollar math renders through KaTeX]]
+  it("renders a $$ block as display math", () => {
+    const { container } = render(
+      <AgentMarkdown>{"$$\nE = mc^2\n$$"}</AgentMarkdown>,
+    );
+    expect(container.querySelector(".katex-display")).not.toBeNull();
+  });
+
+  it("renders a single-line $$ formula inline", () => {
+    // micromark files `$$x$$` on one line under inlineMath, so it must not
+    // take the centred display treatment.
+    const { container } = render(
+      <AgentMarkdown>{"$$E = mc^2$$"}</AgentMarkdown>,
+    );
+    expect(container.querySelector(".katex")).not.toBeNull();
+    expect(container.querySelector(".katex-display")).toBeNull();
+  });
+
+  // @lat: [[chat-math-rendering#Single dollar signs stay literal]]
+  it("leaves single-dollar prose literal", () => {
+    const { container } = render(
+      <AgentMarkdown>{"pay $50, get $20 and $HOME and $x^2$"}</AgentMarkdown>,
+    );
+    expect(container.querySelector(".katex")).toBeNull();
+    expect(container.textContent).toContain(
+      "pay $50, get $20 and $HOME and $x^2$",
+    );
+  });
+});
