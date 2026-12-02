@@ -47,7 +47,7 @@
     "highlight.js": "^11.11.1",
     "i18next": "^25.6.0",
     "js-yaml": "^4.3.2",
-    "katex": "^0.16.47",
+    "katex": "^0.19.1",
     "lucide-react": "^1.7.0",
     "motion": "^12.40.0",
     "react-hot-toast": "^2.6.0",
