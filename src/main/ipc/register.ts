@@ -19,6 +19,7 @@ import {
   nativeTheme,
   dialog,
   clipboard,
+  type IpcMainInvokeEvent,
 } from "electron";
 import { extname } from "path";
 import { randomUUID } from "crypto";
@@ -121,6 +122,19 @@ import {
   OAUTH_LOGIN_PROVIDERS,
 } from "../hermes-auth";
 import { startDeviceLogin, cancelDeviceLogin } from "../hermes-account";
+import {
+  WorldSessionRequiredError,
+  updateWorldConnection,
+  worldAccess,
+  worldConnections,
+  worldOwnAgents,
+  worldPetLibrary,
+  worldPins,
+  worldProfileSettings,
+  worldSetPet,
+  worldShare,
+} from "../world";
+import type { WorldSettingsUpdate } from "../../shared/world";
 import {
   ensureHermesOneApiKey,
   fetchHermesOneCredits,
@@ -805,6 +819,24 @@ function resolveLibraryModelEntry(
   );
 }
 
+function withWorldSessionNotice<Args extends unknown[], Result>(
+  handler: (...args: Args) => Promise<Result>,
+): (event: IpcMainInvokeEvent, ...args: Args) => Promise<Result> {
+  return async (event, ...args) => {
+    try {
+      return await handler(...args);
+    } catch (error) {
+      if (
+        error instanceof WorldSessionRequiredError &&
+        !event.sender.isDestroyed()
+      ) {
+        event.sender.send("world-session-required");
+      }
+      throw error;
+    }
+  };
+}
+
 export function registerIpcHandlers(context: IpcContext): void {
   ipcMain.handle(
     "bot-groups-request",
@@ -1128,6 +1160,32 @@ export function registerIpcHandlers(context: IpcContext): void {
   });
   // The signed-in account's AI-credit balance, shown on the account card.
   ipcMain.handle("hermesone-credits", () => fetchHermesOneCredits());
+
+  ipcMain.handle("world-access", () => worldAccess());
+  ipcMain.handle(
+    "world-profile-settings",
+    (_event, target: ProfileEditorTarget, update?: WorldSettingsUpdate) => {
+      const { connection, profile } = resolveProfileEditorTarget(
+        target?.profile,
+        target,
+      );
+      if (connection.mode !== "local" || !profile) {
+        throw new Error("World profile settings require a local profile.");
+      }
+      return worldProfileSettings(profile, update);
+    },
+  );
+
+  ipcMain.handle("world-own-agents", withWorldSessionNotice(worldOwnAgents));
+  ipcMain.handle("world-pet-library", withWorldSessionNotice(worldPetLibrary));
+  ipcMain.handle("world-set-pet", withWorldSessionNotice(worldSetPet));
+  ipcMain.handle("world-connections", withWorldSessionNotice(worldConnections));
+  ipcMain.handle(
+    "world-update-connection",
+    withWorldSessionNotice(updateWorldConnection),
+  );
+  ipcMain.handle("world-pins", withWorldSessionNotice(worldPins));
+  ipcMain.handle("world-share", withWorldSessionNotice(worldShare));
 
   // Cloud agent sync — reconciles local profiles with the signed-in Hermes One
   // account's cloud agents. `agent-sync-updated` tells the renderer to reload

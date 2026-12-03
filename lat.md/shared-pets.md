@@ -1,6 +1,6 @@
 # Shared Pets
 
-Hermes One reads and changes each profile's pet through the same gateway RPCs as the official desktop, so installation and selection are never duplicated in client-owned storage.
+Hermes One shares the official desktop's gateway RPCs for pets. The gateway is authoritative for each profile's installed pets and selection.
 
 ## Profile and connection authority
 
@@ -11,6 +11,26 @@ Every request carries an explicit profile and uses the selected machine's authen
 Settings → Pets lists installed pets immediately, merges the online gallery when reachable, and asks the backend for thumbnails.
 
 Selecting, disabling, scaling, renaming, exporting and removing call the upstream `pet.*` RPCs; changes are visible to CLI/TUI/official desktop in the same profile. [[src/renderer/src/components/pet/PetSettings.tsx#PetSettings]] owns this UI, refreshes while open, retries failed thumbnails on later refreshes, and reconnects after a dropped gateway. Generated pets use their existing manifests rather than a new Hermes One format.
+
+The gallery puts the active pet first among search results before limiting the list. Cards show a preview, a single-line name with an ellipsis, and the pet’s status.
+
+The pane reads installed state first and stores the online catalog separately. Installed metadata overlays the last available catalog so local refreshes and offline responses can update status without unmounting online cards. Resizing leaves the loaded catalog in place.
+
+### Session cache
+
+Reopening Pets renders the last gallery and successful thumbnails immediately for the same machine and profile. A fresh gateway read verifies installed state before controls can write.
+
+The [[src/renderer/src/components/pet/petGalleryCache.ts#readPetGalleryCache|renderer cache]] holds up to eight connection and profile galleries, with up to 128 thumbnails per gallery. The online catalog is fresh for five minutes. Later refreshes retain the previous catalog until a usable response arrives. Thumbnail keys distinguish installed artwork from catalog URLs. Removing an installed pet drops its cached thumbnail when the next installed-state read confirms the removal.
+
+### Pet details dialog
+
+A gallery card opens the full name and preview in a nested [[sidebar-navigation#Settings modal|Settings]] dialog. Show pet installs or activates the selected pet. The size slider appears only while that pet is shown.
+
+Dragging the slider updates the preview locally and saves the profile size when the interaction finishes. Installed pets can be removed from details, and generated pets also support rename and export. The dialog uses the shared preference rows and switch. Closing it focuses the originating card or the search field if the card has disappeared, while leaving Settings open.
+
+## Gallery interactions stay in place
+
+Opening a pet preview never writes to the gateway, and only the displayed pet has a size slider. Activating and resizing keep the catalog cards mounted through delayed reads and offline fallback. Covered by [[src/renderer/src/components/pet/PetSettings.test.tsx]].
 
 ## Live mascot
 
@@ -32,6 +52,10 @@ A config change while Dashboard startup or ticket issuance is pending aborts the
 
 The settings gallery reconnects on a config revision even when the connection ID is unchanged, and discards a delayed previous gallery read. Covered by [[src/renderer/src/components/pet/PetSettings.test.tsx]].
 
+### Closed settings cache
+
+Gallery snapshots and previews stay scoped to their machine and profile. A connection change invalidates the session cache even while Settings is closed.
+
 ### Mascot refresh
 
 The floating pet closes the old socket and ignores its pending sprite after an endpoint edit. Covered by [[src/renderer/src/components/pet/FloatingPet.test.tsx]].
@@ -47,8 +71,6 @@ Pet controls use desktop-compatible forms, preserve slow authoritative gallery r
 ### Generated pet rename
 
 Generated pets are renamed with an in-app form; failed RPCs preserve the entered name for retry. Covered by [[src/renderer/src/components/pet/PetSettings.test.tsx]].
-
-Pet control rows use their own flex layout outside the settings subgrid, keeping labels, switches and sliders readable in a short window. Actual Chromium settings-dialog acceptance covers rename errors, retries, and composer-independent scrolling.
 
 ### Slow online gallery
 

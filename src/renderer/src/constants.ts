@@ -1,3 +1,5 @@
+import { HERMES_ONE_DEV_CONSOLE_URL } from "../../shared/account";
+
 // ── Shared Types ────────────────────────────────────────
 
 export interface FieldDef {
@@ -148,7 +150,9 @@ export const PROVIDERS = {
       desc: "Hermes One Inference — pay-per-token with AI Credits",
       tag: "Recommended",
       envKey: "HERMESONE_API_KEY",
-      url: "https://console.hermesone.org/credits",
+      url: import.meta.env.DEV
+        ? `${HERMES_ONE_DEV_CONSOLE_URL}/credits`
+        : "https://console.hermesone.org/credits",
       placeholder: "hs-live-...",
       configProvider: "custom",
       baseUrl: "https://inference.hermesone.org/v1",

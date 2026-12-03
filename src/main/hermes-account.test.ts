@@ -1,13 +1,15 @@
 // @vitest-environment node
 // @lat: [[hermes-account-login#Tests]]
 
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// account-store (imported transitively) pulls in electron + installer; stub them
-// so this suite can focus on the pure polling logic.
+const testStore = vi.hoisted(() => ({ home: "/tmp/hermes-noop" }));
 vi.mock("./installer", () => ({
   get HERMES_HOME() {
-    return "/tmp/hermes-noop";
+    return testStore.home;
   },
 }));
 vi.mock("electron", () => ({
@@ -19,9 +21,15 @@ vi.mock("electron", () => ({
 }));
 
 import {
+  findAccountProfile,
+  getAccessToken,
+  saveAccount,
+} from "./account-store";
+import { getApiUrl } from "./api-url";
+import {
   apiHeaders,
-  getApiUrl,
   interpretTokenResponse,
+  startDeviceLogin,
 } from "./hermes-account";
 
 describe("interpretTokenResponse", () => {
@@ -73,9 +81,11 @@ describe("getApiUrl", () => {
     vi.unstubAllEnvs();
   });
 
-  it("defaults to the local Nitro dev server", () => {
-    delete process.env.HERMES_API_URL;
-    expect(getApiUrl()).toBe("http://localhost:3002");
+  it("uses the local debug backend even when a release endpoint is configured", () => {
+    vi.stubEnv("DEV", true);
+    vi.stubEnv("HERMES_API_URL", undefined);
+    vi.stubEnv("MAIN_VITE_HERMES_API_URL", "https://api.hermesone.org");
+    expect(getApiUrl()).toBe("http://localhost:3010");
   });
 
   it("uses HERMES_API_URL when set, trimming trailing slashes", () => {
@@ -83,7 +93,8 @@ describe("getApiUrl", () => {
     expect(getApiUrl()).toBe("https://api.hermes.example");
   });
 
-  it("reads MAIN_VITE_HERMES_API_URL from the environment, trimming slashes", () => {
+  it("uses the configured backend in release mode, trimming slashes", () => {
+    vi.stubEnv("DEV", false);
     delete process.env.HERMES_API_URL;
     // stubEnv sets both process.env (dev/.env) and import.meta.env (baked).
     vi.stubEnv("MAIN_VITE_HERMES_API_URL", "https://api.hermesone.org/");
@@ -120,4 +131,46 @@ describe("apiHeaders", () => {
     vi.stubEnv("MAIN_VITE_HERMES_API_KEY", "client-key");
     expect(apiHeaders(false)).toEqual({ "x-api-key": "client-key" });
   });
+});
+
+// @lat: [[hermes-account-login#Tests#Refreshes the device-wide session]]
+it("replaces the device-wide session when signing in from another profile", async () => {
+  const home = mkdtempSync(join(tmpdir(), "hermes-device-login-"));
+  testStore.home = home;
+  vi.useFakeTimers();
+  try {
+    const apiUrl = "https://api.hermesone.org";
+    const user = { id: "u1", email: null, name: null, avatarUrl: null };
+    vi.stubEnv("HERMES_API_URL", apiUrl);
+    saveAccount("default", { apiUrl, accessToken: "expired", user });
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({
+            device_code: "code",
+            user_code: "USER-CODE",
+            verification_uri: "https://hermesone.org/activate",
+            verification_uri_complete:
+              "https://hermesone.org/activate?code=USER-CODE",
+            expires_in: 600,
+            interval: 1,
+          }),
+        )
+        .mockResolvedValueOnce(Response.json({ access_token: "fresh", user })),
+    );
+
+    const signIn = startDeviceLogin("work", { onCode: vi.fn(), emit: vi.fn() });
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(await signIn).toEqual({ success: true, user });
+    expect(getAccessToken(findAccountProfile() ?? undefined)).toBe("fresh");
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    testStore.home = "/tmp/hermes-noop";
+    rmSync(home, { recursive: true, force: true });
+  }
 });

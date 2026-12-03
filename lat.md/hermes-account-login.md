@@ -13,7 +13,7 @@ The stored token's first consumer is [[agent-sync|cloud agent sync]].
 
 ## Device login client
 
-[[src/main/hermes-account.ts#startDeviceLogin]] runs the whole flow for a profile.
+[[src/main/hermes-account.ts#startDeviceLogin]] runs the whole flow for the device-wide account.
 
 It POSTs `/api/device/code` (sending the machine hostname as `device_name`, which
 the approval page shows), hands the code to the caller (`onCode`) so the browser
@@ -21,16 +21,20 @@ can open and the modal can show it, then polls `/api/device/token` until the gra
 resolves. [[src/main/hermes-account.ts#cancelDeviceLogin]] stops an abandoned flow
 (single-flight, mirroring [[src/main/hermes-auth.ts#runHermesAuthLogin]]).
 
-The backend base URL is resolved fresh on every call by
-[[src/main/hermes-account.ts#getApiUrl]], **runtime env first** so switching
-backends is an env edit + relaunch (no rebuild): `HERMES_API_URL` (explicit
-override) → `MAIN_VITE_HERMES_API_URL` from `process.env` → the build-time
-baked `import.meta.env.MAIN_VITE_HERMES_API_URL` → `http://localhost:3002`.
-Because Vite inlines `import.meta.env` at *build* time, the `process.env` reads
-are what make it truly env-driven in dev — [[src/main/load-env.ts#loadDotEnvForDev]]
-copies the project `.env` into `process.env` at startup (dev only; called from
-[[src/main/index.ts]]), and packaged/CI builds carry the value baked in by the
-release workflow. The resolved value is normalized by
+[[src/main/api-url.ts#getApiUrl]] resolves the backend at runtime. Debug runs
+use `http://localhost:3010` and the Credits link opens
+`http://localhost:3000/credits`. The local backend's console configuration
+supplies the browser approval URL. `HERMES_API_URL` remains an explicit
+backend override.
+
+The shared `../dev.sh` launcher applies backend schema updates before it
+starts the local consoles.
+
+Release builds resolve `MAIN_VITE_HERMES_API_URL` from the runtime environment,
+then from the value baked into the build. The unconfigured release fallback is
+`http://localhost:3002`. [[src/main/load-env.ts#loadDotEnvForDev]] loads project
+`.env` values into `process.env` for unpackaged desktop launches.
+The resolved value is normalized by
 [[src/main/api-url.ts#normalizeApiUrl]] — a remote `http://` origin is upgraded
 to `https://` (localhost stays http), because remote backends 301-redirect
 http→https and Node's fetch drops the `Authorization` header across that
@@ -53,19 +57,24 @@ live server.
 
 ## Account store
 
-[[src/main/account-store.ts#saveAccount]] persists the redeemed session to
-`account.json` under the profile home, encrypting the bearer token at rest with
+[[src/main/account-store.ts#saveAccount]] persists the redeemed session under
+the profile home and encrypts the bearer token at rest with
 the OS keychain via Electron `safeStorage` — the same approach as
 [[wallet-token-balances#Wallet Store]].
+
+Debug runs store their account in `account.dev.json` and read it only when it
+matches the current backend. Release builds use `account.json`. This keeps
+device login and account-backed calls scoped to the intended server.
 
 The token never leaves the main process: [[src/main/account-store.ts#getAccount]]
 returns only the public profile (`apiUrl` + user), while
 [[src/main/account-store.ts#getAccessToken]] decrypts the token for authenticated
 backend calls, and [[src/main/account-store.ts#clearAccount]] signs out.
 
-Because the file lives under whichever profile was active at sign-in, app-wide
-consumers locate it with [[src/main/account-store.ts#findAccountProfile]]
-(default home first, then named profiles) — see [[agent-sync#Sync engine]].
+App-wide consumers locate the session with [[src/main/account-store.ts#findAccountProfile]],
+which checks the default home first and then named profiles. A first sign-in saves
+under the requested profile. Signing in again replaces the session at the location
+that app-wide consumers already use. See [[agent-sync#Sync engine]].
 
 ## IPC and UI
 
@@ -126,11 +135,22 @@ Unit tests cover the two pieces that can break silently.
 public shape never leaks it, and checks logout and the "secure storage
 unavailable" guard. [[src/main/hermes-account.test.ts]] exercises
 [[src/main/hermes-account.ts#interpretTokenResponse]] across every RFC branch,
-the base-URL resolution order (runtime env → baked build-time value →
-localhost default), and the conditional `x-api-key` header.
+the backend URL resolution in debug and release builds, and the conditional `x-api-key` header.
 
 ### Signs out everywhere
 
 With accounts saved under both the default home and a named profile,
 `clearAllAccounts` removes every one — afterwards `findAccountProfile` is null
 and both profiles read as signed out.
+
+### Separates debug and release sessions
+
+The debug store accepts sessions from the configured debug backend. Switching backends invalidates the debug session for lookup, and signing out in debug leaves the release session available.
+
+### Refreshes the device-wide session
+
+Reauthenticating from a named profile replaces an expired session that app-wide consumers resolve from the default home.
+
+### Opens the local console in debug
+
+The Hermes One setup link opens the Credits page served on the local user console port.

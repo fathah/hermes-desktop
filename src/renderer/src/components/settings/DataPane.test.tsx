@@ -38,7 +38,7 @@ describe.each(APP_LOCALES)("DataPane migration banner (%s)", (locale) => {
     settings.openclawPath = path;
     const i18n = sharedI18n.cloneInstance({
       lng: locale,
-      initImmediate: false,
+      initAsync: false,
     });
     const { container } = render(
       <I18nextProvider i18n={i18n}>

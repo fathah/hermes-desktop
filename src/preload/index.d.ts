@@ -39,6 +39,22 @@ import type {
   HermesOneCreditsResult,
 } from "../shared/account";
 import type { AgentSyncResult, AgentSyncStatus } from "../shared/agent-sync";
+import type {
+  WorldAccess,
+  WorldConnectionAction,
+  WorldConnectionResult,
+  WorldConnectionsPage,
+  WorldConnectionsQuery,
+  WorldCoordinates,
+  WorldOwnAgent,
+  WorldPetId,
+  WorldPetLibraryPage,
+  WorldPetLibraryQuery,
+  WorldPin,
+  WorldProfileSettings,
+  WorldSettingsUpdate,
+  WorldViewport,
+} from "../shared/world";
 import type { ConnectionStatusSnapshot } from "../shared/connection-status";
 import type {
   RegistryKind,
@@ -274,6 +290,30 @@ interface KanbanCreateTaskInput {
 }
 
 interface HermesAPI {
+  worldAccess: () => Promise<WorldAccess>;
+  onWorldSessionRequired: (callback: () => void) => () => void;
+  worldProfileSettings: (
+    target: ProfileEditorTarget,
+    update?: WorldSettingsUpdate,
+  ) => Promise<WorldProfileSettings>;
+  worldOwnAgents: () => Promise<WorldOwnAgent[]>;
+  worldPetLibrary: (
+    query: WorldPetLibraryQuery,
+  ) => Promise<WorldPetLibraryPage>;
+  worldSetPet: (agentId: string, petId: WorldPetId) => Promise<void>;
+  worldPins: (viewport: WorldViewport) => Promise<WorldPin[]>;
+  worldConnections: (
+    query: WorldConnectionsQuery,
+  ) => Promise<WorldConnectionsPage>;
+  updateWorldConnection: (
+    agentId: string,
+    peerId: string,
+    action: WorldConnectionAction,
+  ) => Promise<WorldConnectionResult>;
+  worldShare: (
+    agentId: string,
+    location: WorldCoordinates | null,
+  ) => Promise<void>;
   botGroups: BotGroupAPI;
   // Installation
   checkInstall: () => Promise<InstallStatus>;

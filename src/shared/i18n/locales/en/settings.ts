@@ -56,14 +56,14 @@ export default {
   },
   pet: {
     label: "Pets",
-    hint: "Shared with Hermes Agent and the official desktop for this profile. Select a pet to install and activate it.",
+    hint: "Shared with Hermes Agent and the official desktop for this profile.",
     loading: "Loading pets…",
     enabled: "Show pet",
     scale: "Size",
     search: "Search pets",
     active: "Active",
     installed: "Installed",
-    adopt: "Adopt",
+    available: "Available",
     rename: "Rename",
     export: "Export",
     remove: "Remove",
@@ -101,11 +101,10 @@ export default {
     enable: "Enable spellcheck",
     enableHint: "Show spelling suggestions in message fields.",
     useSystem: "Use system languages",
-    useSystemHint:
-      "Use the dictionaries Electron selected from your operating-system language settings.",
+    useSystemHint: "Follow your system’s language preferences.",
     chooseLanguages: "Choose spellcheck languages",
     chooseLanguagesHint:
-      "Select one or more installed dictionaries. The selection applies immediately.",
+      "Select one or more dictionaries. Changes apply immediately.",
     unavailable:
       "No spellcheck dictionaries are available in this installation.",
   },

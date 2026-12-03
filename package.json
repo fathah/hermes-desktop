@@ -45,19 +45,19 @@
     "electron-updater": "^6.8.9",
     "ethers": "^6.17.0",
     "highlight.js": "^11.11.1",
-    "i18next": "^25.6.0",
+    "i18next": "^27.2.10",
     "js-yaml": "^4.3.2",
     "lucide-react": "^1.7.0",
     "motion": "^12.40.0",
     "react-hot-toast": "^2.6.0",
-    "react-i18next": "^15.7.3",
+    "react-i18next": "^17.1.13",
     "react-markdown": "^10.1.0",
     "react-syntax-highlighter": "^16.1.1",
     "remark-gfm": "^4.0.1",
     "thinking-orbs": "^0.1.1",
     "three": "^0.183.2",
     "troika-three-text": "^0.52.4",
-    "ws": "^8.20.0"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@electron-toolkit/eslint-config-prettier": "^3.0.0",
@@ -83,6 +83,7 @@
     "eslint-plugin-react-refresh": "^0.4.24",
     "fast-check": "^4.8.0",
     "jsdom": "^26.1.0",
+    "maplibre-gl": "^5.24.1",
     "playwright": "^1.60.0",
     "prettier": "^3.7.4",
     "react": "^19.2.1",
@@ -95,6 +96,9 @@
   "overrides": {
     "@electron/get": {
       "undici": "7.30.2"
+    },
+    "ethers": {
+      "ws": "$ws"
     }
   }
 }

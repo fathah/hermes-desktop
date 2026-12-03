@@ -4,7 +4,6 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
 const rendererPort = Number(process.env.HERMES_DESKTOP_RENDERER_PORT || 0);
-
 export default defineConfig({
   main: {
     build: {

@@ -56,6 +56,7 @@ import {
   Workflow,
   Signal,
   Building,
+  Globe,
   KeyRound,
   Timer,
   Kanban as KanbanIcon,
@@ -72,6 +73,10 @@ import FloatingPet from "../../components/pet/FloatingPet";
 
 // @lat: [[main-process#Deferred Office loading]]
 const Office = lazy(() => import("../Office/Office"));
+const World =
+  import.meta.env.DEV || import.meta.env.VITE_WORLD_PREVIEW === "true"
+    ? lazy(() => import("../World/WorldAccess"))
+    : null;
 
 type View =
   | "chat"
@@ -79,6 +84,7 @@ type View =
   | "discover"
   | "agents"
   | "office"
+  | "world"
   | "providers"
   | "skills"
   | "memory"
@@ -93,6 +99,7 @@ const PINNED_NAV_ITEMS: { view: View; icon: LucideIcon; labelKey: string }[] = [
   // "agents" (Profiles) is reached from the sidebar-footer ProfileSwitcher's
   // "Manage profiles" action rather than a top-level nav item.
   { view: "office", icon: Building, labelKey: "navigation.office" },
+  { view: "world", icon: Globe, labelKey: "navigation.world" },
   { view: "kanban", icon: KanbanIcon, labelKey: "navigation.kanban" },
   // "skills" lives under the Discover tab (installed + community), so it's no
   // longer a top-level nav item.
@@ -882,7 +889,9 @@ function Layout({
               </span>
             </button>
             {PINNED_NAV_ITEMS.filter(
-              (item) => item.view !== "botGroups" || botGroupsEnabled,
+              ({ view }) =>
+                (view !== "botGroups" || botGroupsEnabled) &&
+                (view !== "world" || World !== null),
             ).map(({ view: v, icon: Icon, labelKey }) => {
               return (
                 <button
@@ -1134,6 +1143,14 @@ function Layout({
             <div style={paneStyle("office")}>
               <Suspense fallback={null}>
                 <Office profile={activeProfile} visible={view === "office"} />
+              </Suspense>
+            </div>
+          )}
+
+          {World && visitedViews.has("world") && (
+            <div style={paneStyle("world")}>
+              <Suspense fallback={null}>
+                <World visible={view === "world"} />
               </Suspense>
             </div>
           )}

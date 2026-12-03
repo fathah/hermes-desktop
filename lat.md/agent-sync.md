@@ -26,13 +26,15 @@ Cloud-only agents are materialized locally by [[src/main/profiles.ts#createProfi
 
 Each linked profile stores its mapping in `cloud-sync.json` under the profile home: the cloud `agentId`, the owning account's user id, the cloud-side name, and a per-part content hash from the last successful sync (the conflict-detection base).
 
+Debug builds keep new links in `cloud-sync.dev.json`. They can reuse an older link when the recorded backend explicitly matches the configured debug backend. A hosted or unscoped legacy link remains separate, and local profile deletion retains exclusions for both links.
+
 Parts that failed to push (or were skipped as oversize) keep their old base, so they stay pending rather than being silently marked clean. Deleting the file unlinks the profile — which is exactly what a pass does when the cloud agent was deleted in the console, leaving the local profile untouched.
 
 ## Local deletion exclusions
 
 Deleting a linked local profile keeps its cloud copy but prevents sync from recreating it on this device. The exclusion follows the cloud id, so renaming either side does not undo deletion.
 
-[[src/main/agent-sync.ts#deleteProfileWithSync]] saves the recorded cloud identity in `cloud-sync-deleted.json` under the default Hermes home before invoking the Agent CLI. The file survives deletion of the named profile and of any account session stored there. It uses atomic file replacement and contains no credentials or profile content. An unreadable or invalid link blocks deletion; an invalid exclusion history blocks sync and linked deletion rather than silently restoring removed profiles.
+[[src/main/agent-sync.ts#deleteProfileWithSync]] saves the recorded cloud identities in `cloud-sync-deleted.json` under the default Hermes home before invoking the Agent CLI. The file survives deletion of the named profile and of any account session stored there. It uses atomic file replacement and contains no credentials or profile content. Deletion validates both the release and debug link files. A missing link file is allowed. An unreadable or invalid file blocks deletion so the retained cloud copy cannot return without an exclusion. An invalid exclusion history blocks sync and linked deletion.
 
 New link records carry the backend URL and account id, and exclusions honor both. Older links preserve whatever scope they actually recorded: account-only records match that user and exact cloud id; legacy ownerless records exclude only that exact cloud id on this device. No signed-in account is guessed during deletion, which also works offline or while a different account is active. A new cloud id with the same name remains eligible for import. A freshly created local profile cannot automatically relink by name to an excluded cloud copy.
 
@@ -48,7 +50,7 @@ The main process exposes `agent-sync-run`, `agent-sync-status`, and `agent-sync-
 
 The preload bridge surfaces these as `syncAgents`, `getAgentSyncStatus`, `getLinkedAgentId`, and `onAgentSyncUpdated` on `window.hermesAPI`, typed by the shared shapes in [[src/shared/agent-sync.ts]].
 
-[[src/renderer/src/screens/Agents/Agents.tsx]] (sync controls in Local mode only; Remote/SSH profile management has no desktop/cloud sync controls) renders the sync affordance in the header: a signed-out hint pointing at the Providers account card, or a Sync button with the last pass's summary (warnings in the tooltip). It auto-runs one pass per visit when signed in, and reloads the profile list when a pass pull-created profiles. [[src/renderer/src/components/HermesAccountModal.tsx]] kicks off the first sync right after a successful sign-in.
+[[src/renderer/src/screens/Agents/Agents.tsx]] (sync controls in Local mode only; Remote/SSH profile management has no desktop/cloud sync controls) renders the sync affordance in the header: a signed-out hint pointing at the Providers account card, or a Sync button whose tooltip contains the last pass's summary and warnings. The header describes each agent as having its own workspace. The screen auto-runs one pass per visit when signed in, and reloads the profile list when a pass pull-created profiles. [[src/renderer/src/components/HermesAccountModal.tsx]] kicks off the first sync right after a successful sign-in.
 
 Main rejects non-Local sync admission, including stale UI calls. Captured profile authority and Remote capability rules are documented in [[remote-profiles#Remote profiles#Local cloud sync boundary]].
 
@@ -117,6 +119,10 @@ Exclusions respect recorded account and backend boundaries without borrowing the
 
 Failed exclusion writes leave the profile intact and allow retry. Corrupt history or link state blocks unsafe operations; a CLI failure retains the exclusion for a later retry. Invalid and default profile targets never reach deletion.
 
+### Validates both links before deleting
+
+A damaged secondary link leaves the profile and exclusion history intact. After the link is repaired, retrying deletion records exclusions for both cloud identities.
+
 ### Serializes deletion with in-flight sync
 
 A pending asynchronous metadata pull finishes before deletion, and a later sync cannot recreate the deleted profile. Concurrent deletion requests preserve both cloud-id exclusions.
@@ -153,3 +159,7 @@ Empty model/provider strings remain accepted because the backend permits them; a
 ### Waits for ownership adoption already in progress
 
 A wallet resolver encountering a legacy link during an active sync waits for that same pass to persist its backend ownership. The real resolver and sync engine must produce one list request and a valid link, not an early foreign classification.
+
+### Debug profiles link separately
+
+A profile with an older cloud mapping can sync to the debug backend. The debug pass records its own cloud agent ID and preserves the previous link.

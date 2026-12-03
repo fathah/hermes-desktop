@@ -23,6 +23,7 @@ vi.mock("../../components/VerifyWarningBanner", () => ({
 function installHermesAPI(): {
   setEnv: ReturnType<typeof vi.fn>;
   setModelConfig: ReturnType<typeof vi.fn>;
+  openExternal: ReturnType<typeof vi.fn>;
 } {
   const api = {
     setEnv: vi.fn().mockResolvedValue(true),
@@ -37,6 +38,19 @@ function installHermesAPI(): {
 }
 
 describe("Setup", () => {
+  // @lat: [[hermes-account-login#Tests#Opens the local console in debug]]
+  it("opens local Hermes One Credits in debug", () => {
+    const api = installHermesAPI();
+    render(<Setup profile="default" onComplete={vi.fn()} />);
+
+    fireEvent.click(screen.getByText("Hermes One"));
+    fireEvent.click(screen.getByText("setup.noKeyHint"));
+
+    expect(api.openExternal).toHaveBeenCalledWith(
+      "http://localhost:3000/credits",
+    );
+  });
+
   // @lat: [[provider-setup#Provider setup#Setup profile credentials]]
   it.each(["work", "default"])(
     "saves DashScope credentials to setup profile %s",
