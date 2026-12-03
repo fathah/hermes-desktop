@@ -75,6 +75,7 @@ export const PROVIDERS = {
     // generic custom-provider path first.
     { value: "lmstudio", label: "constants.lmstudio" },
     { value: "atomicchat", label: "constants.atomicchat" },
+    { value: "rapidmlx", label: "constants.rapidmlx" },
     { value: "ollama", label: "constants.ollama" },
     { value: "vllm", label: "constants.vllm" },
     { value: "llamacpp", label: "constants.llamacpp" },
@@ -129,6 +130,7 @@ export const PROVIDERS = {
     nous: "constants.nousName",
     lmstudio: "constants.lmstudio",
     atomicchat: "constants.atomicchat",
+    rapidmlx: "constants.rapidmlx",
     ollama: "constants.ollama",
     vllm: "constants.vllm",
     llamacpp: "constants.llamacpp",
@@ -437,6 +439,7 @@ export const OPENAI_COMPATIBLE_BASE_URLS: Record<string, string> = {
   perplexity: "https://api.perplexity.ai",
   lmstudio: "http://localhost:1234/v1",
   atomicchat: "http://localhost:1337/v1",
+  rapidmlx: "http://127.0.0.1:8000/v1",
   ollama: "http://localhost:11434/v1",
   vllm: "http://localhost:8000/v1",
   llamacpp: "http://localhost:8080/v1",
@@ -483,6 +486,12 @@ export const LOCAL_PRESETS: LocalPreset[] = [
     id: "atomicchat",
     name: "constants.atomicchat",
     baseUrl: "http://localhost:1337/v1",
+    group: "local",
+  },
+  {
+    id: "rapidmlx",
+    name: "constants.rapidmlx",
+    baseUrl: "http://127.0.0.1:8000/v1",
     group: "local",
   },
   {

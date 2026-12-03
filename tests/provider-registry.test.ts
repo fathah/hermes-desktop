@@ -60,6 +60,9 @@ describe("provider-registry", () => {
       expect(canonicalProviderBaseUrl("atomicchat")).toBe(
         "http://localhost:1337/v1",
       );
+      expect(canonicalProviderBaseUrl("rapidmlx")).toBe(
+        "http://127.0.0.1:8000/v1",
+      );
       expect(canonicalProviderBaseUrl("ollama")).toBe(
         "http://localhost:11434/v1",
       );
