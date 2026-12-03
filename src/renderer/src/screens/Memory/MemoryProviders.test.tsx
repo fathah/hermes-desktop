@@ -12,7 +12,7 @@ describe.each(APP_LOCALES)("Memory provider hint (%s)", (locale) => {
     (provider) => {
       const i18n = sharedI18n.cloneInstance({
         lng: locale,
-        initImmediate: false,
+        initAsync: false,
       });
       const { container } = render(
         <I18nextProvider i18n={i18n}>

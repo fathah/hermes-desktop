@@ -715,6 +715,7 @@ export const sharedI18n = i18next.createInstance();
 void sharedI18n.init({
   lng: locale,
   fallbackLng: FALLBACK_LOCALE,
+  returnEmptyString: true,
   supportedLngs: APP_LOCALES,
   defaultNS: "translation",
   ns: ["translation"],
@@ -722,7 +723,7 @@ void sharedI18n.init({
     escapeValue: false,
   },
   resources,
-  initImmediate: false,
+  initAsync: false,
 });
 
 export function getLocale(): AppLocale {
