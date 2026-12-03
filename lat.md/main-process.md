@@ -58,6 +58,14 @@ The main process rebuilds the application menu after a locale change is saved. S
 
 The startup menu callback is shared with the locale IPC handler. The menu test changes the saved locale from English to Belarusian and back and verifies the translated label at each step.
 
+### Application menu zoom shortcuts
+
+The View menu maps `CmdOrCtrl+=` to zoom in, `CmdOrCtrl+-` to zoom out, and `CmdOrCtrl+0` to reset zoom, using Command on macOS and Control elsewhere.
+
+[[src/main/app/start.ts#startMainProcess]] enables zoom in the window shortcut watcher; otherwise the watcher cancels `CmdOrCtrl+-` before it reaches the menu.
+
+The menu test verifies each accelerator remains paired with its native Electron zoom role.
+
 ### Standalone translation fallback
 
 Renderer components outside the app i18n provider reuse the shared translation function across renders so dependent effects stay stable. The fallback supports the same interpolation arguments.

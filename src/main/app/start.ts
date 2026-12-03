@@ -58,7 +58,7 @@ export function startMainProcess(): void {
     electronApp.setAppUserModelId("com.hermes.desktop");
 
     app.on("browser-window-created", (_, window) => {
-      optimizer.watchWindowShortcuts(window);
+      optimizer.watchWindowShortcuts(window, { zoom: true });
     });
 
     app.on("web-contents-created", (_event, contents) => {
