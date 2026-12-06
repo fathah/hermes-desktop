@@ -38,6 +38,7 @@ export default {
     novita: "NovitaAI",
     requesty: "Requesty",
     api_route: "API Route",
+    impactrelay: "Impact Relay",
     cheaperinference: "Cheaper Inference",
     mistral: "Mistral",
     aimlapi: "AIML API",

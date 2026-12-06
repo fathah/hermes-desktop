@@ -54,6 +54,11 @@ export const URL_KEY_MAP: ReadonlyArray<UrlKeyMapping> = [
     matchHostname: true,
   },
   {
+    pattern: /^api\.impact-relay\.com$/i,
+    envKey: "IMPACT_RELAY_API_KEY",
+    matchHostname: true,
+  },
+  {
     pattern: /^api\.stdcmpt\.com$/i,
     envKey: "STDCMPT_API_KEY",
     matchHostname: true,
@@ -194,6 +199,7 @@ export const OPENAI_COMPAT_PROVIDERS: ReadonlySet<string> = new Set([
   "requesty",
   "api_route",
   "martllm",
+  "impactrelay",
   "standardcompute",
   "runcrate",
   "cheaperinference",
