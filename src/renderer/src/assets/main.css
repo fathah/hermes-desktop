@@ -5224,6 +5224,10 @@ body:has(.shell-vibrant),
   overflow-y: hidden;
 }
 
+.chat-markdown .katex-error {
+  background: var(--error-bg);
+}
+
 .chat-bubble-agent {
   background: var(--agent-bubble);
   color: var(--agent-bubble-text);

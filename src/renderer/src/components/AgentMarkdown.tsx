@@ -310,7 +310,7 @@ const AgentMarkdown = memo(function AgentMarkdown({
     <div className="chat-markdown">
       <Markdown
         remarkPlugins={[remarkGfm, ...MATH_REMARK_PLUGINS]}
-        rehypePlugins={[rehypeKatex]}
+        rehypePlugins={[[rehypeKatex, { errorColor: "var(--error)" }]]}
         components={{
           ...DIRECTION_COMPONENTS,
           a: ({ href, children, node: _node, ...props }) => (
