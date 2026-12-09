@@ -196,14 +196,18 @@ export async function fetchModelRegistry(
           ) {
             return provider;
           }
+          const models = miniMaxRegistryModels(provider.id === "minimax-oauth");
           return {
             ...provider,
             models: [
-              ...miniMaxRegistryModels(provider.id === "minimax-oauth"),
+              ...models,
               ...provider.models.filter(
                 ({ name }) =>
                   !isLegacyMiniMaxTextModel(name) &&
-                  !/^MiniMax-M3(?:\.1-Flash)?$/i.test(name),
+                  !/^MiniMax-M3(?:\.1-Flash)?$/i.test(name) &&
+                  !models.some(
+                    (model) => model.name.toLowerCase() === name.toLowerCase(),
+                  ),
               ),
             ],
           };

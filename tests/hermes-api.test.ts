@@ -140,6 +140,8 @@ describe("sendMessageViaApi forwards resumeSessionId", () => {
     ["minimax", "MiniMax-M3.1-Flash"],
     ["minimax", "MiniMax-M3"],
     ["minimax-cn", "MiniMax-M3.1-Flash"],
+    ["minimax", "MiniMax-M4"],
+    ["minimax-cn", "MiniMax-M4"],
     ["openrouter", "minimax/minimax-m3.1-flash:free"],
     ["opencode-zen", "minimax-m3.1-flash-free"],
     ["minimax-oauth", "MiniMax-M2.7"],

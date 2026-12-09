@@ -36,6 +36,7 @@ describe("MiniMax registry choices", () => {
       name: id,
       models: [
         ...legacy,
+        ...(id === "minimax-oauth" ? [] : ["MiniMax-M4"]),
         "speech-2.6-hd",
         "image-01",
         "music-2.6",
@@ -81,7 +82,7 @@ describe("MiniMax registry choices", () => {
       const current =
         provider.id === "minimax-oauth"
           ? ["MiniMax-M3"]
-          : ["MiniMax-M3.1-Flash", "MiniMax-M3"];
+          : ["MiniMax-M3.1-Flash", "MiniMax-M4", "MiniMax-M3"];
       expect(provider.models.map((model) => model.name)).toEqual([
         ...current,
         "speech-2.6-hd",
@@ -95,7 +96,7 @@ describe("MiniMax registry choices", () => {
     }
     expect(result.providers[3].models).toEqual(gatewayModels);
     expect(result.providers[4].models).toEqual(opencodeModels);
-    expect(result.modelCount).toBe(27);
+    expect(result.modelCount).toBe(29);
     // The source fixture (and, separately, the saved library) is not migrated.
     expect(snapshot.providers[0].models[0].name).toBe("MiniMax-M1");
   });
