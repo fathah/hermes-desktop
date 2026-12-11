@@ -493,6 +493,44 @@ The real Setup form saves Standard Compute credentials and the chosen custom mod
 
 An isolated fixture selects the preset and enters a model ID and fake key. Actual config writers persist `custom`, the unchanged model ID, the endpoint and `STDCMPT_API_KEY`; fresh readers recover them and reverse branding remains Standard Compute.
 
+## AtmoRouter provider preset
+
+AtmoRouter is an optional prepaid OpenAI-compatible gateway preset, with a dedicated API-key field and authenticated model discovery.
+
+Select **Local / OpenAI-Compatible** during setup, then **AtmoRouter** under remote APIs. Create an inference key as described at https://atmorouter.dev/docs/quickstart, paste it, fetch models and select a chat model available to your account. The preset uses https://atmorouter.dev/v1 and stores models as `custom` with that base URL. Model IDs are preserved with their family prefix, for example `zai/glm-5.3`. Setup is documented at https://atmorouter.dev/docs.
+
+The key is stored as `ATMOROUTER_API_KEY`, matching Hermes Agent's hostname-derived variable for `atmorouter.dev`. The existing CLI path forwards the selected endpoint's resolved key to this variable and the legacy `OPENAI_API_KEY` slot; no native agent provider id is required.
+
+### Credential host boundary
+
+AtmoRouter key lookup uses the parsed HTTP(S) hostname and accepts only atmorouter.dev. URL credentials, paths, lookalike hosts and unrelated subdomains cannot identify the provider.
+
+[[src/shared/url-key-map.ts#matchesProviderUrl]] applies this boundary to shared key lookup and runtime hydration. Tests preserve valid ports, credentials and trailing DNS dots while rejecting userinfo spoofs and misleading paths.
+
+### Installer readiness
+
+AtmoRouter configurations stored as custom or auto resolve to their dedicated key at the configured endpoint, so a saved key is recognized on restart.
+
+[[src/main/installer.ts#expectedEnvKeyForModel]] uses the same strict hostname boundary. Tests cover the supported endpoint and reject misleading paths and lookalike hosts.
+
+### Setup persistence
+
+The AtmoRouter preset keeps its endpoint, credential field, discovery URL and display identity consistent after a model is saved as custom.
+
+Registry tests verify the preset against both endpoint registries, the compatible runtime provider set, the dedicated settings field and reverse branding.
+
+### Vault credentials reach CLI
+
+AtmoRouter CLI fallback forwards the selected profile's resolved key from its vault, profile or process environment using the existing compatible-provider path.
+
+[[src/main/hermes.ts#sendMessageViaCli]] supplies ATMOROUTER_API_KEY and the legacy OPENAI_API_KEY slot. Tests verify credential precedence, URL credentials and paths, and a single vault enumeration.
+
+### Rendered setup save and reload
+
+The real Setup form saves AtmoRouter credentials and the chosen custom model to its selected profile, then real config readers reopen the files without changing another profile.
+
+An isolated fixture selects the preset and enters a model ID and fake key. Actual config writers persist `custom`, the unchanged model ID, the endpoint and `ATMOROUTER_API_KEY`; fresh readers recover them and reverse branding remains AtmoRouter.
+
 ## Runcrate provider preset
 
 Runcrate is an optional OpenAI-compatible preset for a GPU cloud that serves open models, with a dedicated API-key field and authenticated model discovery.

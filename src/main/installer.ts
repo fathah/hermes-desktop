@@ -412,6 +412,7 @@ const URL_TO_ENV_KEY: Array<[RegExp, string, boolean?]> = [
   [/^global\.api-route\.com$/i, "API_ROUTE_API_KEY", true],
   [/^api\.martllm\.com$/i, "MARTLLM_API_KEY", true],
   [/^api\.stdcmpt\.com$/i, "STDCMPT_API_KEY", true],
+  [/^atmorouter\.dev$/i, "ATMOROUTER_API_KEY", true],
   [/^api\.runcrate\.ai$/i, "RUNCRATE_API_KEY", true],
   [/^api\.cheaperinference\.com$/i, "CHEAPERINFERENCE_API_KEY", true],
   [/^api\.opper\.ai$/i, "OPPER_API_KEY", true],

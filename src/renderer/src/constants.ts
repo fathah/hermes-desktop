@@ -98,6 +98,7 @@ export const PROVIDERS = {
     api_route: "API Route",
     martllm: "MartLLM",
     standardcompute: "Standard Compute",
+    atmorouter: "AtmoRouter",
     runcrate: "Runcrate",
     cheaperinference: "Cheaper Inference",
     opper: "Opper",
@@ -430,6 +431,7 @@ export const OPENAI_COMPATIBLE_BASE_URLS: Record<string, string> = {
   api_route: "https://global.api-route.com/v1",
   martllm: "https://api.martllm.com/v1",
   standardcompute: "https://api.stdcmpt.com/v1",
+  atmorouter: "https://atmorouter.dev/v1",
   runcrate: "https://api.runcrate.ai/v1",
   cheaperinference: "https://api.cheaperinference.com/v1",
   opper: "https://api.opper.ai/v3/compat",
@@ -573,6 +575,13 @@ export const LOCAL_PRESETS: LocalPreset[] = [
     baseUrl: "https://api.stdcmpt.com/v1",
     group: "remote",
     envKey: "STDCMPT_API_KEY",
+  },
+  {
+    id: "atmorouter",
+    name: "constants.atmorouter",
+    baseUrl: "https://atmorouter.dev/v1",
+    group: "remote",
+    envKey: "ATMOROUTER_API_KEY",
   },
   {
     id: "runcrate",
@@ -1000,6 +1009,12 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
         label: "constants.standardcomputeApiKey",
         type: "password",
         hint: "constants.standardcomputeHint",
+      },
+      {
+        key: "ATMOROUTER_API_KEY",
+        label: "constants.atmorouterApiKey",
+        type: "password",
+        hint: "constants.atmorouterHint",
       },
       {
         key: "RUNCRATE_API_KEY",

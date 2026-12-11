@@ -90,6 +90,31 @@ describe("URL_KEY_MAP", () => {
       );
     },
   );
+  // @lat: [[provider-setup#AtmoRouter provider preset#Credential host boundary]]
+  it.each([
+    ["https://atmorouter.dev/v1", true],
+    ["https://ATMOROUTER.DEV:443/v1", true],
+    ["atmorouter.dev/v1", true],
+    ["https://atmorouter.dev.:443/v1", true],
+    ["https://openai.com:password@atmorouter.dev/v1", true],
+    ["https://atmorouter.dev/v1/api.openai.com", true],
+    ["https://atmorouter.dev:443@evil.example/v1", false],
+    ["https://atmorouter.dev.attacker.example/v1", false],
+    ["https://evil.example/atmorouter.dev/v1", false],
+    ["https://www.atmorouter.dev/v1", false],
+    ["ftp://atmorouter.dev/v1", false],
+  ])(
+    "resolves AtmoRouter credentials only for its HTTP host %s",
+    (url, known) => {
+      expect(expectedEnvKeyForUrl(url)).toBe(
+        known ? "ATMOROUTER_API_KEY" : CUSTOM_API_KEY_ENV,
+      );
+      expect(isKnownProviderUrl(url)).toBe(known);
+      expect(hostDerivedEnvKeyForUrl(url)).toBe(
+        known ? "ATMOROUTER_API_KEY" : null,
+      );
+    },
+  );
   // @lat: [[provider-setup#Runcrate provider preset#Credential host boundary]]
   it.each([
     ["https://api.runcrate.ai/v1", true],
@@ -236,6 +261,7 @@ describe("URL_KEY_MAP", () => {
       "https://global.api-route.com/v1": "API_ROUTE_API_KEY",
       "https://api.martllm.com/v1": "MARTLLM_API_KEY",
       "https://api.stdcmpt.com/v1": "STDCMPT_API_KEY",
+      "https://atmorouter.dev/v1": "ATMOROUTER_API_KEY",
       "https://api.runcrate.ai/v1": "RUNCRATE_API_KEY",
       "https://router.eu.requesty.ai/v1": "REQUESTY_API_KEY",
       "https://api.cheaperinference.com/v1": "CHEAPERINFERENCE_API_KEY",
