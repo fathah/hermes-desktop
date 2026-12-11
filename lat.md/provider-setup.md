@@ -497,7 +497,7 @@ An isolated fixture selects the preset and enters a model ID and fake key. Actua
 
 AtmoRouter is an optional prepaid OpenAI-compatible gateway preset, with a dedicated API-key field and authenticated model discovery.
 
-Select **Local / OpenAI-Compatible** during setup, then **AtmoRouter** under remote APIs. Create an inference key as described at https://atmorouter.dev/docs/quickstart, paste it, fetch models and select a chat model available to your account. The preset uses https://atmorouter.dev/v1 and stores models as `custom` with that base URL. Model IDs are preserved with their family prefix, for example `zai/glm-5.3`. Setup is documented at https://atmorouter.dev/docs.
+Select **Local / OpenAI-Compatible** during setup, then **AtmoRouter** under remote APIs. Create an inference key as described at https://atmorouter.dev/docs/quickstart, paste it and enter a chat model ID available to your account. To fetch the model catalog, finish setup and open the model picker under Providers. The preset uses https://atmorouter.dev/v1 and stores models as `custom` with that base URL. Model IDs are preserved with their family prefix, for example `zai/glm-5.3`. Setup is documented at https://atmorouter.dev/docs.
 
 The key is stored as `ATMOROUTER_API_KEY`, matching Hermes Agent's hostname-derived variable for `atmorouter.dev`. The existing CLI path forwards the selected endpoint's resolved key to this variable and the legacy `OPENAI_API_KEY` slot; no native agent provider id is required.
 
