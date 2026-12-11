@@ -2935,16 +2935,18 @@ async function ensureDashboardInner(
   }
   const token = await sshEnsureDashboardToken(config);
   let port = await sshResolveDashboardPort(config);
+  let replacementPort = false;
   if (await sshDashboardRunning(config, port)) {
     if (await sshDashboardAuthenticated(config, port, token)) {
       return { port, token };
     }
     // The preferred/persisted port belongs to a stale dashboard with another
     // token (or a different HTTP service). Do not kill an externally managed
-    // process. Move this desktop-managed dashboard to a free remote port and
-    // persist it so every later IPC call and app restart reuses the same target.
+    // process. Move this desktop-managed dashboard to a free remote port; it is
+    // persisted only once a dashboard there is ready and authenticated, so a
+    // failed start never leaves later connections targeting a dead port.
     port = await sshAllocateDashboardPort(config);
-    await sshPersistDashboardPort(config, undefined, port);
+    replacementPort = true;
   }
   // Build the web dist if it isn't there yet (first connect to a fresh install
   // that ran the installer but never built the dashboard UI). Without a dist,
@@ -2956,6 +2958,9 @@ async function ensureDashboardInner(
     (await sshWaitDashboardReady(config, port)) &&
     (await sshDashboardAuthenticated(config, port, token))
   ) {
+    if (replacementPort) {
+      await sshPersistDashboardPort(config, undefined, port);
+    }
     return { port, token };
   }
   return null;
