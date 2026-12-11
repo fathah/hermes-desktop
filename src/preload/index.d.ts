@@ -703,12 +703,17 @@ interface HermesAPI {
   freshDashboardWsUrl: (
     profile?: string,
     connectionId?: string,
+    existingOnly?: boolean,
   ) => Promise<string>;
   startDashboard: (
     profile?: string,
     connectionId?: string,
   ) => Promise<DashboardStatus>;
   stopDashboard: (profile?: string) => Promise<boolean>;
+  delegationAutoResume: (
+    target: ProfileEditorTarget,
+    enabled?: boolean,
+  ) => Promise<boolean>;
 
   // Platform toggles
   getPlatformEnabled: (profile?: string) => Promise<Record<string, boolean>>;
@@ -1464,6 +1469,7 @@ interface HermesAPI {
       env: Record<string, string>;
       auth?: string;
       tools?: unknown;
+      plugin?: string;
     }>
   >;
   addMcpServer: (

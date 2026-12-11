@@ -838,6 +838,13 @@ function Chat({
     onPetEvent: handlePetEvent,
     onPetFailure: notifyPetFailure,
   });
+  const {
+    agentQueue,
+    agentQueueHeld,
+    enqueueOnAgent,
+    cancelAgentInput,
+    resumeAgentQueue,
+  } = dashboardTransport;
 
   const respondDashboardClarify = dashboardTransport.respondClarify;
   const handleClarifyRespond = useCallback(
@@ -1014,7 +1021,7 @@ function Chat({
 
   // Drain queued messages one at a time when the agent finishes.
   useEffect(() => {
-    if (isLoading) return;
+    if (isLoading || agentQueue.length > 0) return;
     const queue = queueRef.current;
     const owner = queueOwnerRef.current;
     const next = queue.shift();
@@ -1035,7 +1042,7 @@ function Chat({
         `error: ${error instanceof Error ? error.message : String(error)}`,
       );
     });
-  }, [isLoading, addAgentMessage]);
+  }, [isLoading, agentQueue.length, addAgentMessage]);
 
   const handleRemoveQueued = useCallback((index: number) => {
     queueRef.current.splice(index, 1);
@@ -1062,13 +1069,14 @@ function Chat({
         return;
       }
       if (isLoading) {
+        if (attachments.length === 0 && (await enqueueOnAgent(text))) return;
         queueRef.current.push({ text, attachments });
         setQueuedMessages([...queueRef.current]);
         return;
       }
       await handleSendRef.current(text, attachments);
     },
-    [isLoading],
+    [isLoading, enqueueOnAgent],
   );
 
   const handleSuggestion = useCallback((text: string) => {
@@ -1398,6 +1406,35 @@ function Chat({
           messages={queuedMessages}
           onRemove={handleRemoveQueued}
         />
+        <QueuedMessages
+          messages={agentQueue.map((input) => ({
+            id: input.admission_id,
+            text: input.text ?? "",
+            attachments: [],
+          }))}
+          onRemove={(index) => {
+            const id = agentQueue[index]?.admission_id;
+            if (id)
+              void cancelAgentInput(id).catch((error: Error) =>
+                addAgentMessage(error.message),
+              );
+          }}
+        />
+        {agentQueueHeld && agentQueue.length > 0 && (
+          <div className="chat-queue-indicator">
+            <button
+              type="button"
+              className="chat-queue-toggle"
+              onClick={() =>
+                void resumeAgentQueue().catch((error: Error) =>
+                  addAgentMessage(error.message),
+                )
+              }
+            >
+              {t("chat.queuedResume")}
+            </button>
+          </div>
+        )}
         <ChatInput
           ref={chatInputRef}
           isLoading={isLoading}

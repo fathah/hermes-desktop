@@ -26,6 +26,32 @@ Before runtime adoption, requests may wait for a create/resume handoff. Once the
 
 If the last pending handoff fails or times out, buffered requests are reconciled against the retained owner immediately; requests without an adopted owner are declined instead of waiting indefinitely.
 
+## Gateway reconnect
+
+When a replay-capable gateway socket closes, chat reconnects to the same stored session and restores its run state without submitting the prompt again.
+
+[[src/renderer/src/screens/Chat/hooks/useDashboardChatTransport.ts#useDashboardChatTransport]] requests `session.events.since` with the last replay epoch and sequence. When the Agent requires a fresh snapshot, chat fetches the stored transcript and resets its replay cursor. Otherwise it applies replay events for the adopted session. The resumed session snapshot supplies open approvals and clarifications and determines whether the chat should still show a running turn.
+
+Recovery checks the client generation, conversation generation, and stored session across asynchronous steps so a late reconnect cannot update a different conversation.
+
+Standalone deployments advertise a process replay epoch. When that epoch is unchanged, they accept the prior runtime ID and `last_seen`. If it changed, chat reconciles stored history and uses any retained in-flight text on resume. Shared owners use the stored session ID and a per-session replay epoch.
+
+## Shared gateway session lifecycle
+
+Chat negotiates the shared gateway from its ready event and keeps the correct session subscription, revision, and execution identity on that socket.
+
+[[src/renderer/src/screens/Chat/dashboardGatewayClient.ts#DashboardGatewayClient]] releases a shared viewer with `session.detach` using its subscription ID. A detach leaves the owner's work running. Standalone dashboards continue to close their private runtime with `session.close`. Shared viewer creation uses source `gui`; shared model and workspace edits use the owner's revision and execution generation. Standalone calls retain their existing wire shape.
+
+A gateway prompt snapshot or live event binds the prompt ID to its execution generation. Canonical approval and clarification replies include both IDs; actual Agent JSON-RPC server requests still receive a response with the original request ID.
+
+When Agent requires confirmation for a model change, chat presents the returned explanation and sends the owner token only after the user confirms. A second confirmation request stops submission and requires a fresh selection.
+
+## Shared gateway input queue
+
+Busy text input uses the connected Agent's durable submit queue and displays the Agent's pending admissions.
+
+Accepted prompts have unique submission IDs. The pending snapshot drives queue display, cancellation and resumption. Stop can hold the Agent queue when the peer advertises that capability. Drafts with attachments and standalone transport keep their existing Desktop queue.
+
 ## Unsupported requests
 
 Unsupported request methods receive an explicit error instead of silently leaving the Agent waiting; unavailable window-owned bridges decline with the Agent's not-shown code.

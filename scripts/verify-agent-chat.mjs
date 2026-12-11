@@ -3,7 +3,7 @@
 /** Actual AIAgent/tool-loop acceptance with a scripted loopback provider, not ML inference. */
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import { createRequire, Module } from "node:module";
@@ -26,7 +26,7 @@ const args = Object.fromEntries(
 );
 if (typeof args["agent-repo"] !== "string" || typeof args.python !== "string") {
   throw new Error(
-    "Usage: node scripts/verify-agent-chat.mjs --agent-repo=/path/to/isolated/Agent --python=/path/to/python3.14 [--agent-ref=v0.23.1] [--ssh] [--output=/path/to/report.json]",
+    "Usage: node scripts/verify-agent-chat.mjs --agent-repo=/path/to/isolated/Agent --python=/path/to/python3.14 [--agent-ref=v0.23.1] [--shared-gateway] [--ssh] [--output=/path/to/report.json]",
   );
 }
 const agentRepo = path.resolve(args["agent-repo"]);
@@ -34,11 +34,16 @@ const python = path.resolve(args.python);
 const trial = fs.mkdtempSync(path.join(os.tmpdir(), "hermes-agent-chat-"));
 const home = path.join(trial, "home");
 fs.mkdirSync(home);
+const sharedGateway = args["shared-gateway"] === true;
+const namedProfile = "compat-ssh";
+const approvalMarker = "compat-approval-canary";
+const alternateModel = "compat-local-alternate";
 const env = {
   PATH: process.env.PATH,
   LANG: "en_US.UTF-8",
   HOME: home,
   HERMES_HOME: home,
+  HERMES_GATEWAY_LOCK_DIR: path.join(trial, "gateway-locks"),
   PYTHONDONTWRITEBYTECODE: "1",
 };
 const children = [];
@@ -47,6 +52,7 @@ const providerRequests = [];
 const report = {
   agentRef: args["agent-ref"] || "explicit source checkout",
   agentRepo,
+  backend: sharedGateway ? "shared gateway" : "standalone dashboard",
   checks: [],
   limitations: [
     "Provider responses are scripted on localhost: no actual ML inference or paid provider is used.",
@@ -141,6 +147,11 @@ const provider = http.createServer(async (request, response) => {
             object: "model",
             owned_by: "local-fixture",
           },
+          {
+            id: alternateModel,
+            object: "model",
+            owned_by: "local-fixture",
+          },
         ],
       }),
     );
@@ -158,6 +169,9 @@ const provider = http.createServer(async (request, response) => {
   const toolResults = (body.messages || [])
     .filter((message) => message.role === "tool")
     .map((message) => message.content);
+  const userText = (body.messages || []).findLast(
+    (message) => message.role === "user",
+  )?.content;
   providerRequests.push({
     path: request.url,
     model: body.model,
@@ -179,8 +193,14 @@ const provider = http.createServer(async (request, response) => {
       final = "COMPAT_INVALID_TOOL_RESULT";
     }
   }
-  const callTool = tools.includes("clarify") && !toolResults.length;
-  const toolCall = {
+  const queuedFollowup = String(userText).includes("compat queued followup");
+  const approvalTurn = String(userText).includes("compat approval check");
+  if (queuedFollowup) final = "COMPAT_QUEUED_OK";
+  if (approvalTurn)
+    final = toolResults.some((result) => /denied|blocked/i.test(String(result)))
+      ? "COMPAT_APPROVAL_DENIED"
+      : "COMPAT_INVALID_APPROVAL_RESULT";
+  const clarifyCall = {
     id: "call_local_clarify",
     type: "function",
     function: {
@@ -193,10 +213,28 @@ const provider = http.createServer(async (request, response) => {
       }),
     },
   };
+  const terminalCall = {
+    id: "call_local_approval",
+    type: "function",
+    function: {
+      name: "terminal",
+      // The runner creates this ordinary file in the disposable profile's cwd.
+      // Its exact pending approval is always denied.
+      arguments: JSON.stringify({ command: `chmod 777 ${approvalMarker}` }),
+    },
+  };
+  const toolCall =
+    !queuedFollowup && !toolResults.length
+      ? approvalTurn && tools.includes("terminal")
+        ? terminalCall
+        : !approvalTurn && tools.includes("clarify")
+          ? clarifyCall
+          : null
+      : null;
   const common = {
     id: "chatcmpl-local-fixture",
     created: Math.floor(Date.now() / 1000),
-    model: "compat-local-model",
+    model: body.model || "compat-local-model",
   };
   if (body.stream) {
     response.writeHead(200, {
@@ -211,11 +249,11 @@ const provider = http.createServer(async (request, response) => {
     for (const chunk of [
       frame({ role: "assistant" }),
       frame(
-        callTool
+        toolCall
           ? { tool_calls: [{ index: 0, ...toolCall }] }
           : { content: final },
       ),
-      frame({}, callTool ? "tool_calls" : "stop"),
+      frame({}, toolCall ? "tool_calls" : "stop"),
     ])
       response.write(`data: ${JSON.stringify(chunk)}\n\n`);
     response.end("data: [DONE]\n\n");
@@ -228,10 +266,10 @@ const provider = http.createServer(async (request, response) => {
         choices: [
           {
             index: 0,
-            message: callTool
+            message: toolCall
               ? { role: "assistant", content: null, tool_calls: [toolCall] }
               : { role: "assistant", content: final },
-            finish_reason: callTool ? "tool_calls" : "stop",
+            finish_reason: toolCall ? "tool_calls" : "stop",
           },
         ],
         usage: { prompt_tokens: 50, completion_tokens: 20, total_tokens: 70 },
@@ -299,38 +337,268 @@ async function sshTunnel(backendPort) {
   return tunnelPort;
 }
 
+async function connectClient(upstreamPort, token, onEvent, profile) {
+  const client = new DashboardGatewayClient({
+    requestTimeoutMs: 60000,
+    waitForGatewayReady: sharedGateway,
+    onEvent,
+    profile,
+  });
+  clients.push(client);
+  const target = new URL(`ws://127.0.0.1:${upstreamPort}/api/ws`);
+  target.searchParams.set("token", token);
+  if (profile) target.searchParams.set("profile", profile);
+  const relay = await createLoopbackWebSocketRelay(target.toString(), {
+    collectSensitiveRequest: async () => null,
+  });
+  await client.connect(relay);
+  return client;
+}
+
+function answerClarification(client, event) {
+  const values = Object.fromEntries(
+    event.payload.questions.map((question, index) => [
+      question.qid,
+      index === 0 ? "Local" : "Dubai",
+    ]),
+  );
+  return client.request("clarify.respond", {
+    request_id: event.payload.request_id,
+    answer: JSON.stringify({ answers: values }),
+  });
+}
+
+// @lat: [[compatibility-validation#Actual Agent chat loop#Shared gateway reconnect]]
+async function runSharedMode(mode, upstreamPort, token, profile) {
+  const initial = [];
+  const beforeRequests = providerRequests.length;
+  const first = await connectClient(
+    upstreamPort,
+    token,
+    (event) => initial.push(event),
+    profile,
+  );
+  assert.equal(
+    (
+      await until(
+        () => initial.find((event) => event.type === "gateway.ready"),
+        "shared gateway ready",
+      )
+    ).payload.session_authority,
+    true,
+  );
+  const session = await first.request("session.create", {
+    source: "gui",
+    request_id: randomUUID(),
+    title: `Actual Agent ${mode}`,
+    toolsets: ["clarify"],
+    ...(profile && { profile }),
+  });
+  assert.equal(typeof session.subscription_id, "string");
+  if (profile) assert.equal(session.info.profile_name, profile);
+  first.activateServerRequests(session.session_id);
+  await first.request("session.info", { session_id: session.session_id });
+  const modelPick = await first.request("session.model", {
+    session_id: session.session_id,
+    payload: { provider: "custom:fixture", model: alternateModel },
+  });
+  assert.notEqual(modelPick.status, "confirmation_required");
+  const submitted = await first.request("prompt.submit", {
+    session_id: session.session_id,
+    submission_id: randomUUID(),
+    clarify_batch: true,
+    text: "Exercise the clarification tool, then report the fixture result.",
+  });
+  const pending = await until(
+    () => initial.find((event) => event.type === "clarify.request"),
+    `${mode} pending clarification`,
+  );
+  const queued = await first.request("prompt.submit", {
+    session_id: session.session_id,
+    submission_id: randomUUID(),
+    queued: true,
+    text: "compat queued followup",
+  });
+  first.close();
+
+  const replayed = [];
+  const second = await connectClient(
+    upstreamPort,
+    token,
+    (event) => replayed.push(event),
+    profile,
+  );
+  const resumed = await second.request("session.resume", {
+    session_id: session.session_id,
+    ...(profile && { profile }),
+  });
+  assert.equal(resumed.session_id, session.session_id);
+  assert.notEqual(resumed.subscription_id, session.subscription_id);
+  assert.equal(resumed.running, true);
+  assert.ok(resumed.pending.length > 0, "Agent retained the queued follow-up");
+  second.activateServerRequests(session.session_id);
+  const recovered = await until(
+    () => replayed.find((event) => event.type === "clarify.request"),
+    `${mode} replayed clarification`,
+  );
+  assert.equal(recovered.payload.request_id, pending.payload.request_id);
+  assert.deepEqual(await answerClarification(second, recovered), {
+    status: "ok",
+  });
+
+  for (const reply of ["COMPAT_ACTUAL_AGENT_OK", "COMPAT_QUEUED_OK"])
+    await until(
+      () =>
+        replayed.find(
+          (event) =>
+            event.type === "message.complete" &&
+            event.payload.status === "complete" &&
+            event.payload.text === reply,
+        ),
+      `${mode} Agent completion ${reply}`,
+      90000,
+    );
+  const saved = await second.request("session.resume", {
+    session_id: session.session_id,
+    ...(profile && { profile }),
+  });
+  for (const reply of ["COMPAT_ACTUAL_AGENT_OK", "COMPAT_QUEUED_OK"]) {
+    assert.equal(
+      saved.messages.filter(
+        (message) => message.role === "assistant" && message.content === reply,
+      ).length,
+      1,
+    );
+  }
+  assert.ok(
+    providerRequests
+      .slice(beforeRequests)
+      .some(
+        (request) =>
+          request.model === alternateModel && request.toolResults.length,
+      ),
+    "Agent called the selected model with the clarification result",
+  );
+  const detached = await second.request("session.close", {
+    session_id: session.session_id,
+  });
+  assert.equal(detached.detached, true);
+  assert.equal(detached.subscription_id, saved.subscription_id);
+  second.close();
+  await verifyPendingApproval(mode, upstreamPort, token, profile);
+  report.checks.push({
+    mode,
+    profile: profile ?? "default",
+    submitted,
+    queued,
+    modelSwitched: true,
+    clarificationReplayed: true,
+    approvalReplayedAndDenied: true,
+    bothRepliesPersistedOnce: true,
+    detached: true,
+  });
+}
+
+async function verifyPendingApproval(mode, upstreamPort, token, profile) {
+  const initial = [];
+  const first = await connectClient(
+    upstreamPort,
+    token,
+    (event) => initial.push(event),
+    profile,
+  );
+  const session = await first.request("session.create", {
+    source: "gui",
+    request_id: randomUUID(),
+    toolsets: ["terminal"],
+    ...(profile && { profile }),
+  });
+  first.activateServerRequests(session.session_id);
+  await first.request("prompt.submit", {
+    session_id: session.session_id,
+    submission_id: randomUUID(),
+    text: "compat approval check",
+  });
+  const pending = await until(
+    () => initial.find((event) => event.type === "approval.request"),
+    `${mode} pending approval`,
+  );
+  first.close();
+  const replayed = [];
+  const second = await connectClient(
+    upstreamPort,
+    token,
+    (event) => replayed.push(event),
+    profile,
+  );
+  const resumed = await second.request("session.resume", {
+    session_id: session.session_id,
+    ...(profile && { profile }),
+  });
+  assert.equal(resumed.running, true);
+  second.activateServerRequests(session.session_id);
+  const recovered = await until(
+    () => replayed.find((event) => event.type === "approval.request"),
+    `${mode} replayed approval`,
+  );
+  assert.equal(recovered.payload.request_id, pending.payload.request_id);
+  const resolution = await second.request("approval.respond", {
+    session_id: session.session_id,
+    request_id: recovered.payload.request_id,
+    choice: "deny",
+  });
+  assert.equal(resolution.resolved, 1);
+  await until(
+    () =>
+      replayed.find(
+        (event) =>
+          event.type === "message.complete" &&
+          event.payload.text === "COMPAT_APPROVAL_DENIED",
+      ),
+    `${mode} Agent acknowledged denied approval`,
+  );
+  const marker = profile
+    ? path.join(home, "profiles", profile, approvalMarker)
+    : path.join(home, approvalMarker);
+  if (process.platform !== "win32")
+    assert.equal(fs.statSync(marker).mode & 0o777, 0o600);
+  await second.request("session.close", { session_id: session.session_id });
+  second.close();
+}
+
+async function waitForBackend(backend, port, token, requireProfiles) {
+  await until(
+    () => {
+      if (backend.fixtureError) throw backend.fixtureError;
+      if (backend.exitCode !== null)
+        throw new Error(`Agent exited ${backend.exitCode}; see ${trial}`);
+      if (!requireProfiles) return reachable(port);
+      return fetch(`http://127.0.0.1:${port}/api/profiles`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(2000),
+      }).then(
+        (response) => response.ok,
+        () => false,
+      );
+    },
+    "Agent backend startup",
+    90000,
+  );
+}
+
 // @lat: [[compatibility-validation#Actual Agent chat loop]]
 async function runMode(mode, upstreamPort, token) {
   const events = [],
     answers = [];
   let client;
   const beforeRequests = providerRequests.length;
-  const relay = await createLoopbackWebSocketRelay(
-    `ws://127.0.0.1:${upstreamPort}/api/ws?token=${token}`,
-    { collectSensitiveRequest: async () => null },
-  );
-  client = new DashboardGatewayClient({
-    requestTimeoutMs: 60000,
-    onEvent: (event) => {
-      events.push(event);
-      if (event.type !== "clarify.request") return;
-      const values = Object.fromEntries(
-        event.payload.questions.map((question, index) => [
-          question.qid,
-          index === 0 ? "Local" : "Dubai",
-        ]),
-      );
-      void client
-        .request("clarify.respond", {
-          request_id: event.payload.request_id,
-          answer: JSON.stringify({ answers: values }),
-        })
-        .then((result) => answers.push(result))
-        .catch((error) => answers.push({ error: String(error) }));
-    },
+  client = await connectClient(upstreamPort, token, (event) => {
+    events.push(event);
+    if (event.type !== "clarify.request") return;
+    void answerClarification(client, event)
+      .then((result) => answers.push(result))
+      .catch((error) => answers.push({ error: String(error) }));
   });
-  clients.push(client);
-  await client.connect(relay);
   const session = await client.request("session.create", {
     title: `Actual Agent ${mode}`,
   });
@@ -377,55 +645,118 @@ try {
     provider.once("error", reject).listen(0, "127.0.0.1", resolve),
   );
   const providerPort = provider.address().port;
+  const config = {
+    model: {
+      default: "compat-local-model",
+      provider: "custom:fixture",
+      context_length: 128000,
+    },
+    providers: {
+      fixture: {
+        name: "fixture",
+        base_url: `http://127.0.0.1:${providerPort}/v1`,
+        api_key: "local-fixture-not-a-credential",
+        api_mode: "chat_completions",
+      },
+    },
+    platform_toolsets: { cli: ["clarify"] },
+    security: { allow_lazy_installs: false },
+    nous: { guest: false },
+    approvals: { mode: "manual", timeout: 120 },
+    compression: { enabled: false },
+    memory: { memory_enabled: false, user_profile_enabled: false },
+    terminal: { backend: "local", cwd: home },
+    auxiliary: { title_generation: { enabled: false } },
+    updates: { check: false },
+    agent: { max_turns: 5 },
+  };
   fs.writeFileSync(
     path.join(home, "config.yaml"),
-    JSON.stringify(
-      {
-        model: {
-          default: "compat-local-model",
-          provider: "custom:fixture",
-          context_length: 128000,
-        },
-        providers: {
-          fixture: {
-            name: "fixture",
-            base_url: `http://127.0.0.1:${providerPort}/v1`,
-            api_key: "local-fixture-not-a-credential",
-            api_mode: "chat_completions",
-          },
-        },
-        platform_toolsets: { cli: ["clarify"] },
-        security: { allow_lazy_installs: false },
-        nous: { guest: false },
-        compression: { enabled: false },
-        terminal: { backend: "local", cwd: home },
-        agent: { max_turns: 5 },
-      },
-      null,
-      2,
-    ),
+    JSON.stringify({
+      ...config,
+      ...(sharedGateway && { gateway: { multiplex_profiles: true } }),
+    }),
   );
+  if (sharedGateway)
+    fs.writeFileSync(path.join(home, approvalMarker), "", { mode: 0o600 });
+  if (sharedGateway && args.ssh) {
+    const profileHome = path.join(home, "profiles", namedProfile);
+    fs.mkdirSync(profileHome, { recursive: true });
+    fs.writeFileSync(path.join(profileHome, approvalMarker), "", {
+      mode: 0o600,
+    });
+    fs.writeFileSync(
+      path.join(profileHome, "config.yaml"),
+      JSON.stringify({
+        ...config,
+        terminal: { backend: "local", cwd: profileHome },
+      }),
+    );
+  }
   const token = randomBytes(24).toString("hex");
   const port = await freePort();
-  const code = `import sys\nsys.path.insert(0, ${JSON.stringify(agentRepo)})\nfrom hermes_cli import web_server\nweb_server.start_server(host='127.0.0.1', port=${port}, open_browser=False, headless=True, isolated=True)\n`;
   // No _schedule_agent_build patch: session.create constructs the real AIAgent.
-  const backend = child(python, ["-u", "-c", code], {
-    HERMES_DASHBOARD_SESSION_TOKEN: token,
-    HERMES_SERVE_HEADLESS: "1",
-    HERMES_DESKTOP: "1",
-    HERMES_IGNORE_RULES: "1",
-    HERMES_TUI_TOOLSETS: "clarify",
-  });
-  await until(() => {
-    if (backend.fixtureError) throw backend.fixtureError;
-    if (backend.exitCode !== null)
-      throw new Error(`Agent exited ${backend.exitCode}; see ${trial}`);
-    return reachable(port);
-  }, "Agent backend startup");
-  await runMode("Local", port, token);
-  await runMode("Remote token", port, token);
-  if (args.ssh)
-    await runMode("SSH loopback tunnel", await sshTunnel(port), token);
+  const bootstrap = `import sys\nsys.path.insert(0, ${JSON.stringify(agentRepo)})\n`;
+  const standalone =
+    bootstrap +
+    `from hermes_cli import web_server\nweb_server.start_server(host='127.0.0.1', port=${port}, open_browser=False, headless=True, isolated=True)\n`;
+  const backend = child(
+    python,
+    sharedGateway
+      ? [
+          "-u",
+          "-m",
+          "hermes_cli.main",
+          "gateway",
+          "run",
+          "--quiet",
+          "--no-supervise",
+          "--listen",
+          `127.0.0.1:${port}`,
+        ]
+      : ["-u", "-c", standalone],
+    {
+      HERMES_DASHBOARD_SESSION_TOKEN: token,
+      HERMES_IGNORE_RULES: "1",
+      ...(sharedGateway
+        ? { HERMES_GATEWAY_MAX_STARTS: "0", HERMES_GATEWAY_NO_SUPERVISE: "1" }
+        : {
+            HERMES_SERVE_HEADLESS: "1",
+            HERMES_DESKTOP: "1",
+            HERMES_TUI_TOOLSETS: "clarify",
+          }),
+    },
+  );
+  await waitForBackend(backend, port, token, sharedGateway);
+  const run = sharedGateway ? runSharedMode : runMode;
+  await run("Local", port, token);
+  await run("Remote token", port, token);
+  if (args.ssh && sharedGateway) {
+    const dashboardPort = await freePort();
+    const dashboard = child(
+      python,
+      [
+        "-u",
+        "-m",
+        "hermes_cli.main",
+        "serve",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        String(dashboardPort),
+      ],
+      { HERMES_DASHBOARD_SESSION_TOKEN: token, HERMES_SERVE_HEADLESS: "1" },
+    );
+    await waitForBackend(dashboard, dashboardPort, token, true);
+    await run(
+      "SSH dashboard relay",
+      await sshTunnel(dashboardPort),
+      token,
+      namedProfile,
+    );
+  } else if (args.ssh) {
+    await run("SSH loopback tunnel", await sshTunnel(port), token);
+  }
   report.passed = true;
 } catch (error) {
   report.passed = false;

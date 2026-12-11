@@ -12,6 +12,8 @@ Approval correlation, batched clarification, cancellation, main-only secrets and
 
 The smoke also verifies explicit refusal of unsupported window interactions, native-only secret restoration after reconnect and rejection of an invalid Remote token. It keeps sensitive replay entries out of the renderer's `open_requests`; matching-ID replies still settle the original Agent request.
 
+The request fixture uses Agent's standalone Desktop dashboard mode. Its test-only methods are registered in that process, so a shared gateway relay would bypass them. The actual-Agent chat fixture separately exercises the shared owner's real methods.
+
 ## Acceptance failure handling
 
 Acceptance runners report startup and observed renderer failures as failed evidence and preserve their normal fixture teardown.
@@ -78,9 +80,19 @@ A second acceptance tier builds the real Agent and exercises its model/tool loop
 
 The [chat runner](../scripts/verify-agent-chat.mjs) uses the production desktop client and main-process relay for `session.create` and `prompt.submit`. A scripted OpenAI-compatible provider streams a clarification tool call, verifies the real tool's two answers, and returns a final completion. The runner requires four persisted transcript rows and runs separate Local and token Remote sessions, optionally through a disposable OpenSSH tunnel.
 
-The source checkout and Python interpreter are explicit inputs. The temporary home has no inherited provider credentials and only the clarification tool enabled. Agent construction and tool execution remain unmodified; the provider supplies deterministic data. Process, token, key and state ownership stays with the runner. The [acceptance record](../docs/compatibility-acceptance-2026-11-11.md) keeps this evidence distinct from the request-only smoke and packaged-platform acceptance.
+The source checkout and Python interpreter are explicit inputs. The temporary home has no inherited provider credentials. Agent construction and tool execution remain unmodified; the provider supplies deterministic data. Process, token, key and state ownership stays with the runner. The [acceptance record](../docs/compatibility-acceptance-2026-11-11.md) keeps this evidence distinct from the request-only smoke and packaged-platform acceptance.
 
 A supplemental managed-runtime probe used Agent's actual launcher publisher and Desktop's resolver, CLI prefix and raw helper. PM facts and the committed generation were explicitly staged around existing isolated dependencies; this demonstrates launcher/bootstrap integration rather than fresh-installer or PM provisioning acceptance.
+
+### Shared gateway reconnect
+
+The `--shared-gateway` chat fixture runs a real Agent gateway owner and tests reconnect recovery over the token endpoint and an optional named-profile SSH tunnel.
+
+The runner waits for an authenticated profiles read and verifies that `gateway.ready` advertises session authority. It changes models through the session mutation and checks which model receives the real clarification result. It disconnects a client while Agent is waiting for a batched clarification and holds a queued follow-up. A new subscriber recovers the original request, returns both answers, and verifies that each reply appears once in stored history. A separate turn disconnects with an approval pending, denies the recovered request, and checks that Agent received the denial and the fixture file permissions stayed the same. The renderer's existing close call must detach the current subscription on this gateway.
+
+Local and Remote are independent loopback sessions. The SSH case forwards through a real standalone `hermes serve` process with a profile query selector. The standalone relay reaches the shared owner for the selected profile home. These runs exercise the real Agent loop and Desktop wire code outside packaged Electron and exclude native control-socket ticket minting and external provisioning.
+
+The December 11 acceptance run passed eight live transport cases with exact Agent tags. Agent v0.23.1 passed standalone Local, token Remote, and loopback SSH. Agent v1.0.2 passed standalone Local and token Remote plus shared Local, token Remote, and named-profile SSH through the standalone relay. The shared cases also verified a model change against the scripted provider.
 
 ## Fresh POSIX provisioning
 

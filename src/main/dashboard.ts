@@ -32,8 +32,13 @@ import {
   remoteOAuthSessionState,
   requestRemoteOAuthJson,
 } from "./remote-oauth";
-import { ensureSshTunnel, getSshTunnelUrl } from "./ssh-tunnel";
+import {
+  ensureSshTunnel,
+  getSshTunnelGeneration,
+  getSshTunnelUrl,
+} from "./ssh-tunnel";
 import { sshEnsureDashboard } from "./ssh-remote";
+import { providerTargetRevision } from "./provider-request-target";
 import {
   getActiveProfileNameSync,
   normalizeProfileName,
@@ -79,6 +84,13 @@ const starting = new Map<
   }
 >();
 let shutdownStarted = false;
+let readySshDashboard:
+  | {
+      tunnelGeneration: number;
+      revision: string;
+      connection: DashboardConnection;
+    }
+  | undefined;
 
 /** App quit closes launch admission permanently for this process. */
 export function beginDashboardShutdown(): void {
@@ -140,10 +152,15 @@ function inactiveSshDashboardStatus(
   };
 }
 
-function dashboardWsUrl(baseUrl: string, token: string): string {
+function dashboardWsUrl(
+  baseUrl: string,
+  token: string,
+  profile?: string,
+): string {
   const url = new URL("/api/ws", baseUrl);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   url.searchParams.set("token", token);
+  if (profile) url.searchParams.set("profile", profile);
   return url.toString();
 }
 
@@ -171,15 +188,23 @@ export function remoteDashboardConnectionFromConfig(
   if (config.mode !== "remote") return null;
   const baseUrl = normalizeRemoteDashboardBaseUrl(config.remoteUrl);
   const token = config.apiKey.trim();
+  const selectedProfile = resolveProfile(profile);
   const authMode = config.remoteAuthMode === "oauth" ? "oauth" : "token";
   if (!baseUrl || (authMode === "token" && !token)) return null;
   return {
     baseUrl,
-    wsUrl: authMode === "oauth" ? "" : dashboardWsUrl(baseUrl, token),
+    wsUrl:
+      authMode === "oauth"
+        ? ""
+        : dashboardWsUrl(
+            baseUrl,
+            token,
+            profile === "default" ? profile : selectedProfile,
+          ),
     token: authMode === "oauth" ? "" : token,
     authMode,
     mode: "remote",
-    profile: resolveProfile(profile),
+    profile: selectedProfile,
   };
 }
 
@@ -192,14 +217,19 @@ export function sshDashboardConnectionFromTunnel(
   if (config.mode !== "ssh") return null;
   const normalizedBaseUrl = normalizeRemoteDashboardBaseUrl(baseUrl || "");
   const cleanToken = token.trim();
+  const selectedProfile = resolveProfile(profile);
   if (!normalizedBaseUrl || !cleanToken) return null;
   return {
     baseUrl: normalizedBaseUrl,
-    wsUrl: dashboardWsUrl(normalizedBaseUrl, cleanToken),
+    wsUrl: dashboardWsUrl(
+      normalizedBaseUrl,
+      cleanToken,
+      profile === "default" ? profile : selectedProfile,
+    ),
     token: cleanToken,
     authMode: "token",
     mode: "ssh",
-    profile: resolveProfile(profile),
+    profile: selectedProfile,
   };
 }
 
@@ -551,7 +581,7 @@ export async function getRemoteDashboardStatusForConfig(
       const ticket = await mintRemoteOAuthWsTicket(baseUrl);
       await probeDashboardWebSocket({
         ...connection,
-        wsUrl: buildRemoteOAuthWsUrl(baseUrl, ticket),
+        wsUrl: buildRemoteOAuthWsUrl(baseUrl, ticket, profile),
       });
       return { supported: true, running: true, connection };
     }
@@ -623,6 +653,7 @@ async function getSshDashboardStatusForConfig(
     };
   }
 
+  const generation = getSshTunnelGeneration();
   try {
     const status = await requestJson(
       `${connection.baseUrl}/api/status`,
@@ -643,6 +674,13 @@ async function getSshDashboardStatusForConfig(
     );
     await probeDashboardWebSocket(connection);
 
+    if (generation === getSshTunnelGeneration()) {
+      readySshDashboard = {
+        tunnelGeneration: generation,
+        revision: providerTargetRevision(config),
+        connection,
+      };
+    }
     return { supported: true, running: true, connection };
   } catch (err) {
     return {
@@ -695,8 +733,35 @@ export async function getDashboardStatus(
 export async function freshDashboardWebSocketUrl(
   profile?: string,
   connectionId?: unknown,
+  existingOnly = false,
 ): Promise<string> {
+  if (shutdownStarted) throw new Error("Hermes Desktop is shutting down.");
   const config = getConnectionConfig(connectionId);
+  if (
+    existingOnly &&
+    ((config.mode === "remote" && config.remoteChatTransport === "legacy") ||
+      (config.mode === "ssh" && config.sshChatTransport === "legacy"))
+  ) {
+    throw new Error("Dashboard transport is disabled.");
+  }
+  if (existingOnly && config.mode === "ssh") {
+    const cached = readySshDashboard;
+    if (
+      inactiveSshDashboardStatus(config, connectionId) ||
+      !cached ||
+      cached.tunnelGeneration !== getSshTunnelGeneration() ||
+      cached.connection.baseUrl !== getSshTunnelUrl() ||
+      cached.revision !== providerTargetRevision(config)
+    ) {
+      throw new Error("No active SSH dashboard.");
+    }
+    const url = dashboardWsUrl(
+      cached.connection.baseUrl,
+      cached.connection.token,
+      profile ?? cached.connection.profile,
+    );
+    return dashboardWebSocketUrlForRenderer(url);
+  }
   if (config.mode === "remote") {
     const baseUrl = normalizeRemoteDashboardBaseUrl(config.remoteUrl);
     if (!baseUrl) throw new Error("Remote dashboard URL is invalid.");
@@ -704,7 +769,7 @@ export async function freshDashboardWebSocketUrl(
     if (detected.authMode === "oauth") {
       const ticket = await mintRemoteOAuthWsTicket(baseUrl);
       return dashboardWebSocketUrlForRenderer(
-        buildRemoteOAuthWsUrl(baseUrl, ticket),
+        buildRemoteOAuthWsUrl(baseUrl, ticket, profile),
       );
     }
     const connection = remoteDashboardConnectionFromConfig(

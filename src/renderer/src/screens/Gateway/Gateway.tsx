@@ -17,6 +17,7 @@ import {
 import { useI18n, useLocalize } from "../../components/useI18n";
 import BrandLogo from "../../components/common/BrandLogo";
 import { useConnectionTargetRevision } from "../../hooks/useConnectionTargetRevision";
+import { DelegationAutoResume } from "./DelegationAutoResume";
 import type {
   RemoteGatewayAction,
   RemoteGatewayCommandStatus,
@@ -32,11 +33,18 @@ import type {
 type DraftValues = Record<string, Record<string, string>>;
 type PlatformMessage = Record<string, MessagingPlatformTestResponse | null>;
 
-type GatewayProps = { profile?: string; remoteMode?: boolean };
+type GatewayProps = {
+  profile?: string;
+  connectionId?: string;
+  remoteMode?: boolean;
+  delegationSettingsAvailable?: boolean;
+};
 
 function GatewayContent({
   profile,
+  connectionId,
   remoteMode = false,
+  delegationSettingsAvailable = false,
 }: GatewayProps): React.JSX.Element {
   const { t } = useI18n();
   const tr = useLocalize();
@@ -597,6 +605,9 @@ function GatewayContent({
           )}
           <div className="settings-field-hint">{t("gateway.configHint")}</div>
         </div>
+        {delegationSettingsAvailable && (
+          <DelegationAutoResume profile={profile} connectionId={connectionId} />
+        )}
         {catalog?.message && (
           <div className="gateway-inline-warning">{catalog.message}</div>
         )}

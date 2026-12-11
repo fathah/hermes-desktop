@@ -56,11 +56,13 @@ type FrequencyType = "minutes" | "hourly" | "daily" | "weekly" | "custom";
 interface SchedulesProps {
   connectionId?: string;
   profile?: string;
+  inboxAvailable?: boolean;
 }
 
 function Schedules({
   profile,
   connectionId,
+  inboxAvailable = false,
 }: SchedulesProps): React.JSX.Element {
   const { t } = useI18n();
   const [jobs, setJobs] = useState<CronJob[]>([]);
@@ -75,6 +77,8 @@ function Schedules({
   const [newName, setNewName] = useState("");
   const [newPrompt, setNewPrompt] = useState("");
   const [newDeliver, setNewDeliver] = useState("local");
+  const delivery =
+    !inboxAvailable && newDeliver === "inbox" ? "local" : newDeliver;
 
   // Schedule builder state
   const [frequency, setFrequency] = useState<FrequencyType>("daily");
@@ -169,7 +173,7 @@ function Schedules({
         buildSchedule(),
         newPrompt.trim() || undefined,
         newName.trim() || undefined,
-        newDeliver !== "local" ? newDeliver : undefined,
+        delivery !== "local" ? delivery : undefined,
         profile,
       );
       if (result.success) {
@@ -445,9 +449,12 @@ function Schedules({
                 </label>
                 <select
                   className="input"
-                  value={newDeliver}
+                  value={delivery}
                   onChange={(e) => setNewDeliver(e.target.value)}
                 >
+                  {inboxAvailable && (
+                    <option value="inbox">{t("navigation.inbox")}</option>
+                  )}
                   {DELIVER_TARGETS.map((t) => (
                     <option key={t.value} value={t.value}>
                       {t.label}
