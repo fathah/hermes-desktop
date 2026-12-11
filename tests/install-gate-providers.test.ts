@@ -98,6 +98,18 @@ describe("expectedEnvKeyForModel — URL fallback for custom/auto providers", ()
       expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
     },
   );
+  // @lat: [[provider-setup#AtmoRouter provider preset#Installer readiness]]
+  it.each([
+    ["https://atmorouter.dev/v1", "ATMOROUTER_API_KEY"],
+    ["https://openai.com:password@atmorouter.dev:443/v1", "ATMOROUTER_API_KEY"],
+    ["https://ATMOROUTER.DEV/v1", "ATMOROUTER_API_KEY"],
+    ["https://atmorouter.dev.attacker.example/v1", null],
+    ["https://atmorouter.dev@evil.example/v1", null],
+    ["https://evil.example/atmorouter.dev/v1", null],
+  ])("resolves AtmoRouter installer credentials for %s", (url, expected) => {
+    expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
+    expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
+  });
   // @lat: [[provider-setup#Runcrate provider preset#Installer readiness]]
   it.each([
     ["https://api.runcrate.ai/v1", "RUNCRATE_API_KEY"],

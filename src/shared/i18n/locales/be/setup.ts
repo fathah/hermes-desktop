@@ -33,6 +33,7 @@ export default {
     api_route: "API Route",
     martllm: "MartLLM",
     standardcompute: "Standard Compute",
+    atmorouter: "AtmoRouter",
     runcrate: "Runcrate",
     cheaperinference: "Cheaper Inference",
     aistupidlevel: "AI Stupid Level",
