@@ -65,6 +65,26 @@ describe("URL_KEY_MAP", () => {
     expect(isKnownProviderUrl(url)).toBe(known);
     expect(hostDerivedEnvKeyForUrl(url)).toBe(known ? "MARTLLM_API_KEY" : null);
   });
+  // @lat: [[provider-setup#Atlara provider preset#Credential host boundary]]
+  it.each([
+    ["https://api.atlara.ai/v1", true],
+    ["https://API.ATLARA.AI:443/v1", true],
+    ["api.atlara.ai/v1", true],
+    ["https://api.atlara.ai.:443/v1", true],
+    ["https://openai.com:password@api.atlara.ai/v1", true],
+    ["https://api.atlara.ai/v1/api.openai.com", true],
+    ["https://api.atlara.ai:443@evil.example/v1", false],
+    ["https://api.atlara.ai.attacker.example/v1", false],
+    ["https://evil.example/api.atlara.ai/v1", false],
+    ["https://atlara.ai/v1", false],
+    ["ftp://api.atlara.ai/v1", false],
+  ])("resolves Atlara credentials only for its HTTP host %s", (url, known) => {
+    expect(expectedEnvKeyForUrl(url)).toBe(
+      known ? "ATLARA_API_KEY" : CUSTOM_API_KEY_ENV,
+    );
+    expect(isKnownProviderUrl(url)).toBe(known);
+    expect(hostDerivedEnvKeyForUrl(url)).toBe(known ? "ATLARA_API_KEY" : null);
+  });
   // @lat: [[provider-setup#Standard Compute provider preset#Credential host boundary]]
   it.each([
     ["https://api.stdcmpt.com/v1", true],
@@ -235,6 +255,7 @@ describe("URL_KEY_MAP", () => {
       "https://router.requesty.ai/v1": "REQUESTY_API_KEY",
       "https://global.api-route.com/v1": "API_ROUTE_API_KEY",
       "https://api.martllm.com/v1": "MARTLLM_API_KEY",
+      "https://api.atlara.ai/v1": "ATLARA_API_KEY",
       "https://api.stdcmpt.com/v1": "STDCMPT_API_KEY",
       "https://api.runcrate.ai/v1": "RUNCRATE_API_KEY",
       "https://router.eu.requesty.ai/v1": "REQUESTY_API_KEY",

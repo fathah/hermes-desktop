@@ -54,6 +54,11 @@ export const URL_KEY_MAP: ReadonlyArray<UrlKeyMapping> = [
     matchHostname: true,
   },
   {
+    pattern: /^api\.atlara\.ai$/i,
+    envKey: "ATLARA_API_KEY",
+    matchHostname: true,
+  },
+  {
     pattern: /^api\.stdcmpt\.com$/i,
     envKey: "STDCMPT_API_KEY",
     matchHostname: true,
@@ -194,6 +199,7 @@ export const OPENAI_COMPAT_PROVIDERS: ReadonlySet<string> = new Set([
   "requesty",
   "api_route",
   "martllm",
+  "atlara",
   "standardcompute",
   "runcrate",
   "cheaperinference",
