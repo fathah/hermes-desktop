@@ -1,2 +1,0 @@
-v6:8598b295c4a47ff32293cf774fce30fd57cb9ba2
-{"path":"src/renderer/src/components/common/useUpdateDownloadText.ts","symbols":[{"name":"INACTIVITY_MS","kind":"const","startLine":5,"endLine":5,"signature":"const INACTIVITY_MS = 15000;"},{"name":"useUpdateDownloadText","kind":"function","startLine":8,"endLine":52,"signature":"function useUpdateDownloadText(\r"}],"timings":{"readMs":1.887499999999818,"hashMs":0.07479999999941356,"cacheReadMs":0.905800000000454,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":2.4044999999996435}}

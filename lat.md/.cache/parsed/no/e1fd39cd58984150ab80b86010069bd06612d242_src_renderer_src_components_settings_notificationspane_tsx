@@ -1,2 +1,0 @@
-v6:4437c193006f6ae88af7886badea8731ef17f59f
-{"path":"src/renderer/src/components/settings/NotificationsPane.tsx","symbols":[{"name":"NotificationsPane","kind":"function","startLine":6,"endLine":30,"signature":"function NotificationsPane(): React.JSX.Element {\r"}],"timings":{"readMs":0.4493000000002212,"hashMs":0.04919999999947322,"cacheReadMs":0.2941999999993641,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.48649999999997817}}

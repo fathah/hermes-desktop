@@ -1,2 +1,0 @@
-v6:61b4edaf414c669bfd9cf16d72852b5aa6457e3d
-{"path":"src/main/remote-profile-selection.ts","symbols":[{"name":"getRemoteSelectedProfile","kind":"function","startLine":9,"endLine":22,"signature":"function getRemoteSelectedProfile(\r"},{"name":"setRemoteSelectedProfile","kind":"function","startLine":24,"endLine":44,"signature":"function setRemoteSelectedProfile(\r"}],"timings":{"readMs":0.548399999999674,"hashMs":0.04069999999956053,"cacheReadMs":0.19809999999961292,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.5259999999998399}}

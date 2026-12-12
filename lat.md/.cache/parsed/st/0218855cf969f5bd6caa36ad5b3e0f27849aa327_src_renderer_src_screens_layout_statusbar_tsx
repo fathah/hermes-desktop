@@ -1,2 +1,0 @@
-v6:768072e94d206750d6b249cb057cb7466c36214b
-{"path":"src/renderer/src/screens/Layout/StatusBar.tsx","symbols":[{"name":"StatusInfo","kind":"interface","startLine":7,"endLine":12,"signature":"interface StatusInfo {\r"},{"name":"StatusBar","kind":"function","startLine":21,"endLine":158,"signature":"function StatusBar({\r"}],"timings":{"readMs":0.8909999999996217,"hashMs":0.04629999999997381,"cacheReadMs":0.200700000001234,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":2.137400000001435}}

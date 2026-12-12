@@ -1,2 +1,0 @@
-v6:72bcc4231c43c0816196a0aa73144dd1688814d2
-{"path":"src/renderer/src/components/settings/PrivacyPane.tsx","symbols":[{"name":"PrivacyPane","kind":"function","startLine":7,"endLine":33,"signature":"function PrivacyPane(): React.JSX.Element {\r"}],"timings":{"readMs":0.526199999999335,"hashMs":0.0650999999998021,"cacheReadMs":0.2771000000002459,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.6129000000000815}}

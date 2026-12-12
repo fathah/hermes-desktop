@@ -1,2 +1,0 @@
-v6:65f3fb98a5dfc7a76c64e7f289d799501f8279bd
-{"path":"src/renderer/src/components/settings/DataPane.tsx","symbols":[{"name":"escapeHtml","kind":"function","startLine":5,"endLine":12,"signature":"function escapeHtml(value: string): string {\r"},{"name":"DataPane","kind":"function","startLine":19,"endLine":139,"signature":"function DataPane(): React.JSX.Element {\r"}],"timings":{"readMs":0.8914000000004307,"hashMs":0.0632000000005064,"cacheReadMs":0.27150000000074215,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.1036000000003696}}

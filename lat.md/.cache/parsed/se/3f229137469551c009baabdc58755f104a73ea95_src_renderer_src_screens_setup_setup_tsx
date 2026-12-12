@@ -1,2 +1,0 @@
-v6:f9cd762a3b3650035c18f3f53e49ca5287548377
-{"path":"src/renderer/src/screens/Setup/Setup.tsx","symbols":[{"name":"SetupProps","kind":"interface","startLine":9,"endLine":16,"signature":"interface SetupProps {\r"},{"name":"Setup","kind":"function","startLine":18,"endLine":354,"signature":"function Setup({\r"}],"timings":{"readMs":0.7788999999993393,"hashMs":0.18140000000130385,"cacheReadMs":0.4562000000005355,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":5.9782000000013795}}

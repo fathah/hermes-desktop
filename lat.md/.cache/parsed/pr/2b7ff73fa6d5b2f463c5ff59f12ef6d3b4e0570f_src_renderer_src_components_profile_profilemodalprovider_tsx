@@ -1,2 +1,0 @@
-v6:e326f03a613d3ba56c8ab9737d052c502bbd4477
-{"path":"src/renderer/src/components/profile/ProfileModalProvider.tsx","symbols":[{"name":"OpenState","kind":"interface","startLine":8,"endLine":11,"signature":"interface OpenState {\r"},{"name":"ProfileModalProvider","kind":"function","startLine":18,"endLine":65,"signature":"function ProfileModalProvider({\r"}],"timings":{"readMs":0.4693999999999505,"hashMs":0.05949999999938882,"cacheReadMs":0.34180000000014843,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.1564999999991414}}

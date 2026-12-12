@@ -1,2 +1,0 @@
-v6:f7be550e46c09fa3e2f51cb6fae1b5e5742757c4
-{"path":"src/renderer/src/components/settings/SettingsModalProvider.tsx","symbols":[{"name":"OpenState","kind":"interface","startLine":8,"endLine":13,"signature":"interface OpenState {\r"},{"name":"SettingsModalProvider","kind":"function","startLine":20,"endLine":64,"signature":"function SettingsModalProvider({\r"}],"timings":{"readMs":0.66990000000078,"hashMs":0.07779999999911524,"cacheReadMs":0.4614000000001397,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8528999999998632}}
