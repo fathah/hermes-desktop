@@ -1,0 +1,2 @@
+v6:e4911500ad0d3456bef3b58316f1a7c52cfc8ecd
+{"path":"src/renderer/src/screens/Office/office3d/objects/Interactable.tsx","symbols":[{"name":"Interactable","kind":"function","startLine":12,"endLine":98,"signature":"function Interactable({\r"}],"timings":{"readMs":0.3981999999996333,"hashMs":0.0555000000003929,"cacheReadMs":0.19809999999961292,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8567999999995664}}

@@ -1,0 +1,2 @@
+v6:e4c9bc72873aca29619256847720abea43ee2343
+{"path":"src/renderer/src/screens/Chat/hooks/useChatScroll.ts","symbols":[{"name":"useChatScroll","kind":"function","startLine":5,"endLine":142,"signature":"function useChatScroll(\r"}],"timings":{"readMs":0.5051000000003114,"hashMs":0.07450000000062573,"cacheReadMs":0.7730000000001382,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":4.999899999999798}}

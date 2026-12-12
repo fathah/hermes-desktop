@@ -30,6 +30,7 @@ export default {
     opper: "Opper",
     api_route: "API Route",
     martllm: "MartLLM",
+    atlara: "Atlara",
     standardcompute: "Standard Compute",
     runcrate: "Runcrate",
     aistupidlevel: "AI Stupid Level",

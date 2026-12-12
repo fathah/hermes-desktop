@@ -1,0 +1,2 @@
+v6:cd939c19037826f06c452f84157f305d719e2ab2
+{"path":"src/renderer/src/screens/Chat/slash/handleSlashCommand.ts","symbols":[{"name":"handleSlashCommand","kind":"function","startLine":14,"endLine":110,"signature":"async function handleSlashCommand(\r"}],"timings":{"readMs":0.6828999999997905,"hashMs":0.07179999999971187,"cacheReadMs":0.44139999999970314,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.5725000000002183}}

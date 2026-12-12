@@ -1,0 +1,2 @@
+v6:2e091a7af08d68b1fcb11cd551c00f610ebb1fd0
+{"path":"src/main/app/menu.ts","symbols":[{"name":"MenuDeps","kind":"interface","startLine":5,"endLine":8,"signature":"interface MenuDeps {\r"},{"name":"buildMenu","kind":"function","startLine":10,"endLine":114,"signature":"function buildMenu({ getMainWindow, openExternalUrl }: MenuDeps): void {\r"}],"timings":{"readMs":0.5282999999999447,"hashMs":0.04579999999987194,"cacheReadMs":0.2286999999996624,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.1664999999993597}}

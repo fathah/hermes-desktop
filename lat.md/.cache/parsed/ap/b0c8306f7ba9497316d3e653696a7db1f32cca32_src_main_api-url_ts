@@ -1,0 +1,2 @@
+v6:e6ce5c8876ce4dc7a935134ffad5711d55ddf69a
+{"path":"src/main/api-url.ts","symbols":[{"name":"getApiUrl","kind":"function","startLine":4,"endLine":13,"signature":"function getApiUrl(): string {\r"},{"name":"normalizeApiUrl","kind":"function","startLine":23,"endLine":38,"signature":"function normalizeApiUrl(raw: string): string {\r"}],"timings":{"readMs":0.6283000000003085,"hashMs":0.07150000000001455,"cacheReadMs":0.4202999999997701,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.0006000000012136}}

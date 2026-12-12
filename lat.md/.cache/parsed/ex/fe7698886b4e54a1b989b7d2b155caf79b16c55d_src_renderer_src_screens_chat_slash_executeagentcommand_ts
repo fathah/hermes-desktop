@@ -1,0 +1,2 @@
+v6:d33ccdb33248e80cd8c68b4f8b858829b0b575be
+{"path":"src/renderer/src/screens/Chat/slash/executeAgentCommand.ts","symbols":[{"name":"executeAgentCommand","kind":"function","startLine":13,"endLine":52,"signature":"async function executeAgentCommand(\r"}],"timings":{"readMs":0.42849999999998545,"hashMs":0.037699999999858846,"cacheReadMs":0.2749000000003434,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.656699999999546}}

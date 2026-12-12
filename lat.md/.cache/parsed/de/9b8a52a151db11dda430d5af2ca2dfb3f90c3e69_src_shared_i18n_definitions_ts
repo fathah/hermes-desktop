@@ -1,0 +1,2 @@
+v6:45daa1b84908a9e6d77c204e6bc3ac6bf08f95f7
+{"path":"src/shared/i18n/definitions.ts","symbols":[{"name":"DEFINITIONS_BE","kind":"const","startLine":9,"endLine":396,"signature":"const DEFINITIONS_BE: Record<string, string> = {\r"},{"name":"localizeDefinition","kind":"function","startLine":399,"endLine":405,"signature":"function localizeDefinition(\r"}],"timings":{"readMs":2.1871000000001004,"hashMs":0.1959999999999127,"cacheReadMs":0.30649999999968713,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":3.272399999999834}}

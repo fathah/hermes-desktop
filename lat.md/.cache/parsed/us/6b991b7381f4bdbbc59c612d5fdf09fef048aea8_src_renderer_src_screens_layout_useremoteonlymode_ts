@@ -1,0 +1,2 @@
+v6:fdbd6ed3cc81a38f5239ee6bbc5e030e7827ae21
+{"path":"src/renderer/src/screens/Layout/useRemoteOnlyMode.ts","symbols":[{"name":"ModeSnapshot","kind":"interface","startLine":3,"endLine":6,"signature":"interface ModeSnapshot {\r"},{"name":"useRemoteOnlyMode","kind":"function","startLine":9,"endLine":40,"signature":"function useRemoteOnlyMode(connectionId: string, view: string): boolean {\r"}],"timings":{"readMs":0.5257000000001426,"hashMs":0.049100000000180444,"cacheReadMs":0.2857000000003609,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.0064000000002125}}

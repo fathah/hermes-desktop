@@ -1,0 +1,2 @@
+v6:625e498f173a465003ea88756e3fc8ff472882ed
+{"path":"src/renderer/src/hooks/useConnectionTargetRevision.ts","symbols":[{"name":"useConnectionTargetRevision","kind":"function","startLine":4,"endLine":14,"signature":"function useConnectionTargetRevision(): number {\r"}],"timings":{"readMs":0.7637000000004264,"hashMs":0.06369999999969878,"cacheReadMs":0.6410000000005311,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.3900999999996202}}

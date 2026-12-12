@@ -1,0 +1,2 @@
+v6:9cc1ca0fe0867a5d98c1fcf1f185441a62cb76ae
+{"path":"src/renderer/src/screens/Office/office3d/objects/StaffPerson.tsx","symbols":[{"name":"StaffPerson","kind":"const","startLine":18,"endLine":71,"signature":"const StaffPerson = memo(function StaffPerson({\r"}],"timings":{"readMs":0.5859999999993306,"hashMs":0.04809999999997672,"cacheReadMs":0.29359999999905995,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.0783999999985099}}

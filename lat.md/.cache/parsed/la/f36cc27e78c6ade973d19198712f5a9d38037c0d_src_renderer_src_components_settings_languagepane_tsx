@@ -1,0 +1,2 @@
+v6:2f1c7f253206f53527af9f393ece07a132545c45
+{"path":"src/renderer/src/components/settings/LanguagePane.tsx","symbols":[{"name":"LanguagePane","kind":"function","startLine":9,"endLine":148,"signature":"function LanguagePane(): React.JSX.Element {\r"}],"timings":{"readMs":1.2629000000006272,"hashMs":0.06859999999960564,"cacheReadMs":0.5384000000003653,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.6979000000001179}}
