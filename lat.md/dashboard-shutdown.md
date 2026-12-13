@@ -31,7 +31,7 @@ Windows termination invokes taskkill with an argument array and /T /F, waits for
 
 Electron prevents initial and repeated quit events while asynchronous cleanup runs, then retries quit once after cleanup settles so force-kill timers can execute before the event loop ends.
 
-[[src/main/app/managed-quit.ts#registerManagedQuit]] gates shutdown. Closed windows release the main reference; macOS can still create a fresh window on activation. No unused approval keepalive broadcast is installed: server approval expiry remains governed by its actual transport contract.
+[[src/main/app/managed-quit.ts#registerManagedQuit]] gates shutdown. Closed windows release the main reference; macOS can still create a fresh window on activation while the app is not quitting. No unused approval keepalive broadcast is installed: server approval expiry remains governed by its actual transport contract.
 
 ## Installer recovery follows the platform
 
@@ -52,6 +52,14 @@ Quit permanently blocks new dashboard launches and pre-spawn requests awaiting a
 ## Synchronous quit admission
 
 The first Electron quit event closes launch admission synchronously before scheduling cleanup, so pending renderer requests cannot launch during the cleanup microtask gap.
+
+## Deferred quit resumption
+
+Managed quit resumes `app.quit()` on a macrotask turn instead of the `before-quit` microtask checkpoint, so fast cleanups cannot re-enter Electron's quit handler and clear its quitting flag.
+
+## Activation blocked during quit
+
+Once managed quit starts, macOS `activate` events stop creating windows so reopening from the Dock during shutdown cannot attach a renderer to a process with closed Dashboard and SSH admission.
 
 ## Ordinary tunnel stop and restart
 

@@ -54,7 +54,31 @@ export function startMainProcess(): void {
 
   setupUpdater({ getMainWindow: () => mainWindow });
 
+  const managedQuit = registerManagedQuit(
+    app,
+    async () => {
+      stopHealthPolling();
+      for (const abort of activeRuns.values()) abort();
+      activeRuns.clear();
+      cleanupTempMediaFiles();
+      try {
+        await stopAllDashboards();
+      } finally {
+        // Kill the SSH tunnel process on quit — otherwise the `ssh -N -L` child is
+        // orphaned (reparented to PID 1) and keeps holding its local port, so each
+        // relaunch leaks another tunnel and the port drifts (18642 → 61799 → …).
+        stopSshTunnel();
+        closeDbConnection();
+      }
+    },
+    () => {
+      beginDashboardShutdown();
+      beginSshTunnelShutdown();
+    },
+  );
+
   app.whenReady().then(() => {
+    if (managedQuit.isQuitting()) return;
     electronApp.setAppUserModelId("com.hermes.desktop");
 
     app.on("browser-window-created", (_, window) => {
@@ -114,6 +138,7 @@ export function startMainProcess(): void {
     refreshMenu();
 
     app.on("activate", () => {
+      if (managedQuit.isQuitting()) return;
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });
   });
@@ -121,29 +146,6 @@ export function startMainProcess(): void {
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
   });
-
-  registerManagedQuit(
-    app,
-    async () => {
-      stopHealthPolling();
-      for (const abort of activeRuns.values()) abort();
-      activeRuns.clear();
-      cleanupTempMediaFiles();
-      try {
-        await stopAllDashboards();
-      } finally {
-        // Kill the SSH tunnel process on quit — otherwise the `ssh -N -L` child is
-        // orphaned (reparented to PID 1) and keeps holding its local port, so each
-        // relaunch leaks another tunnel and the port drifts (18642 → 61799 → …).
-        stopSshTunnel();
-        closeDbConnection();
-      }
-    },
-    () => {
-      beginDashboardShutdown();
-      beginSshTunnelShutdown();
-    },
-  );
 }
 
 function notifyConnectionConfigChanged(): void {

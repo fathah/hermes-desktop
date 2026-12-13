@@ -59,3 +59,37 @@ it("resumes quit when cleanup rejects instead of trapping the app in a prevented
   await vi.waitFor(() => expect(app.quit).toHaveBeenCalledTimes(1));
   error.mockRestore();
 });
+
+// @lat: [[dashboard-shutdown#Deferred quit resumption]]
+it("defers app.quit past the before-quit microtask checkpoint when cleanup settles immediately", async () => {
+  const cleanup = vi.fn(async () => {
+    await Promise.all([]);
+    await Promise.allSettled([]);
+  });
+  const app = Object.assign(new EventEmitter(), { quit: vi.fn() });
+  registerManagedQuit(app as unknown as App, cleanup);
+
+  const first = { preventDefault: vi.fn() };
+  app.emit("before-quit", first);
+  expect(first.preventDefault).toHaveBeenCalledTimes(1);
+
+  // Drain microtasks — simulates Electron's v8::MicrotasksScope checkpoint
+  // running before Browser::HandleBeforeQuit() returns to Browser::Quit().
+  for (let i = 0; i < 10; i++) {
+    await Promise.resolve();
+  }
+  expect(cleanup).toHaveBeenCalledTimes(1);
+  expect(app.quit).not.toHaveBeenCalled();
+
+  // Duplicate before-quit while the macrotask resume is queued is still prevented.
+  const duplicate = { preventDefault: vi.fn() };
+  app.emit("before-quit", duplicate);
+  expect(duplicate.preventDefault).toHaveBeenCalledTimes(1);
+  expect(cleanup).toHaveBeenCalledTimes(1);
+
+  // Once the macrotask turn fires, quit resumes cleanly and is not prevented.
+  await vi.waitFor(() => expect(app.quit).toHaveBeenCalledTimes(1));
+  const resumed = { preventDefault: vi.fn() };
+  app.emit("before-quit", resumed);
+  expect(resumed.preventDefault).not.toHaveBeenCalled();
+});
