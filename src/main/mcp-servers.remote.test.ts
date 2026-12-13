@@ -109,6 +109,7 @@ describe("remote MCP requests", () => {
     );
   });
 
+  // @lat: [[mcp-servers#SSH profile routing]]
   it("preserves non-default profile query param for SSH tunnel Dashboard requests", async () => {
     connection.current.mode = "ssh";
     const bare = vi.fn().mockResolvedValue(
