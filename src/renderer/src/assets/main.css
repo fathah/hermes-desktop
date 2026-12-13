@@ -5217,6 +5217,17 @@ body:has(.shell-vibrant),
   unicode-bidi: isolate;
 }
 
+/* KaTeX display math is as wide as its content; scroll a wide matrix inside the
+   bubble instead of letting it stretch the transcript layout. */
+.chat-markdown .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.chat-markdown .katex-error {
+  background: var(--error-bg);
+}
+
 .chat-bubble-agent {
   background: var(--agent-bubble);
   color: var(--agent-bubble-text);
