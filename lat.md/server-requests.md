@@ -32,9 +32,33 @@ When a replay-capable gateway socket closes, chat reconnects to the same stored 
 
 [[src/renderer/src/screens/Chat/hooks/useDashboardChatTransport.ts#useDashboardChatTransport]] requests `session.events.since` with the last replay epoch and sequence. When the Agent requires a fresh snapshot, chat fetches the stored transcript and resets its replay cursor. Otherwise it applies replay events for the adopted session. The resumed session snapshot supplies open approvals and clarifications and determines whether the chat should still show a running turn.
 
-Recovery checks the client generation, conversation generation, and stored session across asynchronous steps so a late reconnect cannot update a different conversation.
+Recovery tries immediately and retries after 0.5, 1.5 and 4 seconds. A temporary outage keeps chat on the same transport. Only the current connection and conversation may resume. Leaving the chat cancels retries. If recovery fails, chat releases the busy state and shows how to reopen the conversation.
 
 Standalone deployments advertise a process replay epoch. When that epoch is unchanged, they accept the prior runtime ID and `last_seen`. If it changed, chat reconciles stored history and uses any retained in-flight text on resume. Shared owners use the stored session ID and a per-session replay epoch.
+
+## Reconnect session identity
+
+Automatic recovery can only reattach to the saved session. A missing standalone session must not create a seeded replacement or leave the original conversation waiting. A subsequent user-initiated send retains its usual recovery path.
+
+## Reply recovery after a replay gap
+
+When replay cannot supply the missing events, the resumed snapshot can finish the active reply even if saved history is empty or stale.
+
+[[src/renderer/src/screens/Chat/hooks/useDashboardChatTransport.ts#restoreSnapshotReply]] reconciles the full in-flight text with the visible prefix. An idle snapshot supplies the last assistant reply for the matching prompt. The snapshot sequence prevents a replayed delta from repeating the prefix. Tests exercise ordinary replay, interrupted and completed streams, temporary and persistent outages, and teardown during backoff.
+
+## Unconfirmed prompt delivery
+
+A disconnect before the submit receipt leaves delivery uncertain. Desktop checks the pending input, saved transcript and replayed completion for the same submission ID before warning the user.
+
+Equal text from a second viewer cannot confirm the prompt. Desktop never automatically sends it again. The warning stays local to the chat.
+
+## Competing approval responses
+
+Two viewers can answer the same approval. The responding viewer waits for its receipt even if the settlement event arrives first. A losing response disables only that card and leaves the next approval available.
+
+## Shared clarification receipts
+
+Chat accepts a shared gateway’s `resolved` receipt whether it arrives before or after settlement. If another viewer wins, both card and composer answers close the question without interrupting the run.
 
 ## Shared gateway session lifecycle
 
@@ -51,6 +75,10 @@ When Agent requires confirmation for a model change, chat presents the returned 
 Busy text input uses the connected Agent's durable submit queue and displays the Agent's pending admissions.
 
 Accepted prompts have unique submission IDs. The pending snapshot drives queue display, cancellation and resumption. Stop can hold the Agent queue when the peer advertises that capability. Drafts with attachments and standalone transport keep their existing Desktop queue.
+
+### Mixed queue order
+
+A busy chat queues attachments locally. Later text stays behind that local work until the queue drains. The component test pastes a file, sends a follow-up and checks that each prompt reaches the shared gateway once in order.
 
 ## Unsupported requests
 
