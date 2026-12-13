@@ -669,7 +669,7 @@ async function mcpApi<T>(
     headers["Content-Type"] = "application/json";
   }
   const url = new URL(`${getApiUrl(profile, conn)}${path}`);
-  if (conn.mode === "remote" && profile && profile !== "default") {
+  if (isRemoteMode(conn) && profile && profile !== "default") {
     url.searchParams.set("profile", profile);
   }
   const response = await fetch(url.toString(), {
