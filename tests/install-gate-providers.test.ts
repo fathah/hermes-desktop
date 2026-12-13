@@ -128,6 +128,21 @@ describe("expectedEnvKeyForModel — URL fallback for custom/auto providers", ()
       expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
     },
   );
+  // @lat: [[provider-setup#Morse provider preset#Installer readiness]]
+  it.each([
+    ["https://inference.trymorse.ai/v1", "TRYMORSE_API_KEY"],
+    [
+      "https://openai.com:password@inference.trymorse.ai:443/v1",
+      "TRYMORSE_API_KEY",
+    ],
+    ["https://INFERENCE.TRYMORSE.AI/v1", "TRYMORSE_API_KEY"],
+    ["https://inference.trymorse.ai.attacker.example/v1", null],
+    ["https://inference.trymorse.ai@evil.example/v1", null],
+    ["https://evil.example/inference.trymorse.ai/v1", null],
+  ])("resolves Morse installer credentials for %s", (url, expected) => {
+    expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
+    expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
+  });
   it.each([
     [
       "https://user:pass@api.cheaperinference.com:443/v1",

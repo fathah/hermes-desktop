@@ -44,6 +44,7 @@ export default {
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
   aistupidlevel: "AI Stupid Level",
+  morse: "Morse",
   mistral: "Mistral",
   // Theme
   themeSystem: "Systemowy",
@@ -111,6 +112,8 @@ export default {
   opperHint: "Wielomodelowa brama zgodna z OpenAI",
   aistupidlevelApiKey: "Klucz API AI Stupid Level",
   aistupidlevelHint: "Wielomodelowa brama zgodna z OpenAI",
+  morseApiKey: "Klucz API Morse",
+  morseHint: "Prywatne API zgodne z OpenAI z modelami bez cenzury",
   mistralApiKey: "Klucz API Mistral",
   mistralHint: "Modele Mistral i Codestral",
   perplexityApiKey: "Klucz API Perplexity",

@@ -976,6 +976,51 @@ describe("sendMessage session model override routing", () => {
     },
   );
 
+  // @lat: [[provider-setup#Morse provider preset#Vault credentials reach CLI]]
+  it.each([
+    ["https://inference.trymorse.ai/v1", "vault"],
+    ["https://user:pass@inference.trymorse.ai:443/v1", "vault"],
+    ["https://openai.com:password@inference.trymorse.ai/v1", "vault"],
+    ["https://inference.trymorse.ai/api.deepseek.com/v1", "vault"],
+    ["https://inference.trymorse.ai/v1", "profile"],
+    ["https://inference.trymorse.ai/v1", "process"],
+  ])("passes Morse CLI credentials for %s from %s", async (baseUrl, source) => {
+    vi.stubEnv("TRYMORSE_API_KEY", "");
+    vi.stubEnv("OPENAI_API_KEY", "");
+    vi.stubEnv("CUSTOM_API_KEY", "");
+    mockedProviderListSafe.mockReturnValue({
+      TRYMORSE_API_KEY: "vault-key",
+    });
+    if (source === "profile")
+      mockedReadEnv.mockReturnValue({
+        TRYMORSE_API_KEY: "profile-key",
+      });
+    if (source === "process") vi.stubEnv("TRYMORSE_API_KEY", "process-key");
+    try {
+      await sendMessage(
+        "hello",
+        noopCallbacks,
+        "work",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        {
+          provider: "custom",
+          model: "z-ai/glm-5.3-flash-uncensored",
+          baseUrl,
+        },
+      );
+      const env = mockedSpawn.mock.calls[0][2]?.env;
+      expect(env?.TRYMORSE_API_KEY).toBe(`${source}-key`);
+      expect(env?.OPENAI_API_KEY).toBe(`${source}-key`);
+      expect(env?.OPENAI_BASE_URL).toBe(baseUrl);
+      expect(mockedProviderListSafe).toHaveBeenCalledExactlyOnceWith("work");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   // @lat: [[provider-setup#Cheaper Inference provider preset#Vault credentials reach CLI]]
   it.each([
     ["https://api.cheaperinference.com/v1", "vault"],

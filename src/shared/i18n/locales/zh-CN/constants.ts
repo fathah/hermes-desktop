@@ -47,6 +47,7 @@ export default {
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
   aistupidlevel: "AI Stupid Level",
+  morse: "Morse",
   mistral: "Mistral",
   // Theme
   themeSystem: "跟随系统",
@@ -113,6 +114,8 @@ export default {
   opperHint: "兼容 OpenAI 的多模型网关",
   aistupidlevelApiKey: "AI Stupid Level API Key",
   aistupidlevelHint: "兼容 OpenAI 的多模型网关",
+  morseApiKey: "Morse API Key",
+  morseHint: "提供无审查模型的私密 OpenAI 兼容 API",
   mistralApiKey: "Mistral API Key",
   mistralHint: "Mistral 与 Codestral 模型",
   perplexityApiKey: "Perplexity API Key",
