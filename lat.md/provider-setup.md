@@ -568,3 +568,9 @@ AI Stupid Level CLI fallback forwards the selected profile's resolved key from i
 The real Setup form saves AI Stupid Level credentials and the chosen custom model to its selected profile, then real config readers reopen the files without changing another profile.
 
 An isolated fixture selects the preset and enters `auto-tooling` and a fake key. Actual config writers persist `custom`, the unchanged model ID, the endpoint and `AISTUPIDLEVEL_API_KEY`; fresh readers recover them and reverse branding remains AI Stupid Level.
+
+## Configuration write comment boundaries
+
+Replacing a configuration value removes the entire old scalar, including hashes inside plain URL fragments or quoted strings. Only a whitespace-separated comment outside the scalar is preserved.
+
+[[src/main/config.ts#inlineYamlValueLength]] handles escaped double quotes and doubled YAML single quotes for both nested and top-level updates. [[tests/config-value-paths.test.ts]] validates the resulting document with the YAML parser and checks sibling/comment preservation.
