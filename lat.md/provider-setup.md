@@ -255,7 +255,7 @@ OAuth catalogue subprocesses use the requested profile home. Their model lists a
 
 New MiniMax text choices prefer Flash on direct APIs, retain runtime-supported OAuth models, and preserve saved selections and media models.
 
-[[src/main/minimax-models.ts]] supplies `MiniMax-M3.1-Flash` first and `MiniMax-M3` second for direct global and China API suggestions. [[src/main/model-discovery.ts#discoverProviderModels]] returns these with `unsupported` status because a curated list does not verify credentials. [[src/main/registry.ts#fetchModelRegistry]] refreshes the same choices after the pinned registry snapshot passes integrity verification. Both models have a 1,000,000-token context window; these catalog values are not per-request generation budgets.
+[[src/main/minimax-models.ts]] supplies `MiniMax-M3.1-Flash` first followed by `MiniMax-M4` and `MiniMax-M3` for direct global and China API suggestions. [[src/main/model-discovery.ts#discoverProviderModels]] returns these with `unsupported` status because a curated list does not verify credentials. [[src/main/registry.ts#fetchModelRegistry]] refreshes the same choices after the pinned registry snapshot passes integrity verification. All three models have a 1,000,000-token context window; these catalog values are not per-request generation budgets.
 
 OAuth remains constrained by Hermes Agent's provider metadata. Its current catalog explicitly lists M3; the fallback therefore offers only `MiniMax-M3`. A successful runtime list containing Flash offers it before M3, without inventing Flash entitlement for global or China OAuth accounts. Known legacy text models and the Flash preview alias are omitted from MiniMax's own choices. Other IDs reported by MiniMax remain available.
 
