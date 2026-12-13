@@ -65,6 +65,31 @@ describe("URL_KEY_MAP", () => {
     expect(isKnownProviderUrl(url)).toBe(known);
     expect(hostDerivedEnvKeyForUrl(url)).toBe(known ? "MARTLLM_API_KEY" : null);
   });
+  // @lat: [[provider-setup#Impact Relay provider preset#Credential host boundary]]
+  it.each([
+    ["https://api.impact-relay.com/v1", true],
+    ["https://API.IMPACT-RELAY.COM:443/v1", true],
+    ["api.impact-relay.com/v1", true],
+    ["https://api.impact-relay.com.:443/v1", true],
+    ["https://openai.com:password@api.impact-relay.com/v1", true],
+    ["https://api.impact-relay.com/v1/api.openai.com", true],
+    ["https://api.impact-relay.com:443@evil.example/v1", false],
+    ["https://api.impact-relay.com.attacker.example/v1", false],
+    ["https://evil.example/api.impact-relay.com/v1", false],
+    ["https://impact-relay.com/v1", false],
+    ["ftp://api.impact-relay.com/v1", false],
+  ])(
+    "resolves Impact Relay credentials only for its HTTP host %s",
+    (url, known) => {
+      expect(expectedEnvKeyForUrl(url)).toBe(
+        known ? "IMPACT_RELAY_API_KEY" : CUSTOM_API_KEY_ENV,
+      );
+      expect(isKnownProviderUrl(url)).toBe(known);
+      expect(hostDerivedEnvKeyForUrl(url)).toBe(
+        known ? "IMPACT_RELAY_API_KEY" : null,
+      );
+    },
+  );
   // @lat: [[provider-setup#Standard Compute provider preset#Credential host boundary]]
   it.each([
     ["https://api.stdcmpt.com/v1", true],
@@ -235,6 +260,7 @@ describe("URL_KEY_MAP", () => {
       "https://router.requesty.ai/v1": "REQUESTY_API_KEY",
       "https://global.api-route.com/v1": "API_ROUTE_API_KEY",
       "https://api.martllm.com/v1": "MARTLLM_API_KEY",
+      "https://api.impact-relay.com/v1": "IMPACT_RELAY_API_KEY",
       "https://api.stdcmpt.com/v1": "STDCMPT_API_KEY",
       "https://api.runcrate.ai/v1": "RUNCRATE_API_KEY",
       "https://router.eu.requesty.ai/v1": "REQUESTY_API_KEY",

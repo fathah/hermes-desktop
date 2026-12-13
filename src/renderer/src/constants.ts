@@ -97,6 +97,7 @@ export const PROVIDERS = {
     requesty: "Requesty",
     api_route: "API Route",
     martllm: "MartLLM",
+    impactrelay: "Impact Relay",
     standardcompute: "Standard Compute",
     runcrate: "Runcrate",
     cheaperinference: "Cheaper Inference",
@@ -429,6 +430,7 @@ export const OPENAI_COMPATIBLE_BASE_URLS: Record<string, string> = {
   requesty: "https://router.requesty.ai/v1",
   api_route: "https://global.api-route.com/v1",
   martllm: "https://api.martllm.com/v1",
+  impactrelay: "https://api.impact-relay.com/v1",
   standardcompute: "https://api.stdcmpt.com/v1",
   runcrate: "https://api.runcrate.ai/v1",
   cheaperinference: "https://api.cheaperinference.com/v1",
@@ -566,6 +568,13 @@ export const LOCAL_PRESETS: LocalPreset[] = [
     baseUrl: "https://api.martllm.com/v1",
     group: "remote",
     envKey: "MARTLLM_API_KEY",
+  },
+  {
+    id: "impactrelay",
+    name: "constants.impactrelay",
+    baseUrl: "https://api.impact-relay.com/v1",
+    group: "remote",
+    envKey: "IMPACT_RELAY_API_KEY",
   },
   {
     id: "standardcompute",
@@ -994,6 +1003,12 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
         label: "constants.martllmApiKey",
         type: "password",
         hint: "constants.martllmHint",
+      },
+      {
+        key: "IMPACT_RELAY_API_KEY",
+        label: "constants.impactrelayApiKey",
+        type: "password",
+        hint: "constants.impactrelayHint",
       },
       {
         key: "STDCMPT_API_KEY",
