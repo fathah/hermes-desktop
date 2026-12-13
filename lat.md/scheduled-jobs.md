@@ -52,7 +52,7 @@ An isolated v1.0.3 check seeded completed sessions and delivery outcomes in Agen
 
 Local and SSH history can read the selected profile's existing authenticated dashboard without starting a process or changing the tunnel. Direct Remote retains its own authenticated request path.
 
-[[src/main/dashboard.ts#existingDashboardReader]] captures the current managed process or verified SSH endpoint for the entire read. Each request checks that the owner still matches, including the tunnel generation, settings and active connection. An unavailable SSH dashboard leaves history unsupported.
+[[src/main/dashboard.ts#existingDashboardReader]] captures the current managed process or verified SSH endpoint for the entire read. A successful SSH status refresh preserves pending reads while the active connection, tunnel generation, settings, URL and session token remain unchanged. An unavailable SSH dashboard leaves history unsupported.
 
 Local saved output files have no execution IDs. They retain the bounded file reader with regular-file checks, symlink refusal and a 200,000-character output cap. They appear separately when the local Agent returns sessions and remain accessible without a running dashboard.
 
@@ -205,6 +205,10 @@ Local and SSH history share the selected profile across membership and output re
 ### Independent saved files
 
 Local session outcomes never transfer to similarly named output files. Files remain readable when the dashboard becomes unavailable.
+
+### History during SSH status refresh
+
+An HTTP history reply held across a successful SSH status refresh remains valid for the same dashboard. A new token, settings revision or tunnel generation invalidates it even at the same URL.
 
 ### History tunnel replacement
 
