@@ -1016,8 +1016,14 @@ const hermesAPI = {
   freshDashboardWsUrl: (
     profile?: string,
     connectionId?: string,
+    existingOnly?: boolean,
   ): Promise<string> =>
-    ipcRenderer.invoke("fresh-dashboard-ws-url", profile, connectionId),
+    ipcRenderer.invoke(
+      "fresh-dashboard-ws-url",
+      profile,
+      connectionId,
+      existingOnly,
+    ),
   startDashboard: (
     profile?: string,
     connectionId?: string,
@@ -1025,6 +1031,11 @@ const hermesAPI = {
     ipcRenderer.invoke("start-dashboard", profile, connectionId),
   stopDashboard: (profile?: string): Promise<boolean> =>
     ipcRenderer.invoke("stop-dashboard", profile),
+  delegationAutoResume: (
+    target: ProfileEditorTarget,
+    enabled?: boolean,
+  ): Promise<boolean> =>
+    ipcRenderer.invoke("delegation-auto-resume", target, enabled),
 
   // Platform toggles
   getPlatformEnabled: (profile?: string): Promise<Record<string, boolean>> =>
@@ -1966,6 +1977,7 @@ const hermesAPI = {
       env: Record<string, string>;
       auth?: string;
       tools?: unknown;
+      plugin?: string;
     }>
   > => ipcRenderer.invoke("list-mcp-servers", profile),
   addMcpServer: (

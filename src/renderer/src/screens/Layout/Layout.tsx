@@ -46,6 +46,8 @@ import Gateway from "../Gateway/Gateway";
 import Providers from "../Providers/Providers";
 import RemoteProviders from "../Providers/RemoteProviders";
 import Schedules from "../Schedules/Schedules";
+import { ScheduleInbox } from "../Schedules/ScheduleInbox";
+import { useScheduleInbox } from "../Schedules/useScheduleInbox";
 import Kanban from "../Kanban/Kanban";
 import VerifyWarningBanner from "../../components/VerifyWarningBanner";
 import { useSettingsModal } from "../../components/settings/SettingsModalContext";
@@ -66,7 +68,7 @@ import {
   Plus,
   Users,
 } from "../../assets/icons";
-import type { LucideIcon } from "lucide-react";
+import { Inbox, type LucideIcon } from "lucide-react";
 import { useI18n } from "../../components/useI18n";
 import { useConnectionTargetRevision } from "../../hooks/useConnectionTargetRevision";
 import FloatingPet from "../../components/pet/FloatingPet";
@@ -90,6 +92,7 @@ type View =
   | "memory"
   | "tools"
   | "schedules"
+  | "inbox"
   | "kanban"
   | "gateway";
 
@@ -104,6 +107,7 @@ const PINNED_NAV_ITEMS: { view: View; icon: LucideIcon; labelKey: string }[] = [
   // "skills" lives under the Discover tab (installed + community), so it's no
   // longer a top-level nav item.
   { view: "schedules", icon: Timer, labelKey: "navigation.schedules" },
+  { view: "inbox", icon: Inbox, labelKey: "navigation.inbox" },
 ];
 
 const FOOTER_NAV_ITEMS: { view: View; icon: LucideIcon; labelKey: string }[] = [
@@ -154,6 +158,12 @@ function Layout({
   const [activeProfile, setActiveProfile] = useState("default");
   const { target: profileTarget, isCurrent: isProfileCurrent } =
     useProfileEditorTarget("default", connectionId);
+  const scheduleInbox = useScheduleInbox(
+    connectionId,
+    activeProfile,
+    profileTarget,
+    isProfileCurrent,
+  );
   function blockUnconfirmedToolsAction(event: React.SyntheticEvent): void {
     // A settings event invalidates the old target before React applies inert.
     if (profileTarget && isProfileCurrent(profileTarget)) return;
@@ -786,7 +796,8 @@ function Layout({
   }, [runs, activeRunId, handleActivateRun, handleCloseRun]);
 
   const handleResumeSession = useCallback(
-    async (sessionId: string) => {
+    async (sessionId: string, isCurrent = (): boolean => true) => {
+      if (!isCurrent()) return false;
       // Already open as a live run? Re-attach to it (keeps live streaming).
       const live = findRunByLocation(runs, {
         connectionId,
@@ -795,12 +806,12 @@ function Layout({
       });
       if (live) {
         handleActivateRun(live.runId);
-        return;
+        return true;
       }
       // Guard against a double-click resuming the same session twice: the live
       // check above and the setRuns below straddle an await, so without this a
       // second click would pass the stale guard and mount a duplicate tab.
-      if (resumingRef.current.has(sessionId)) return;
+      if (resumingRef.current.has(sessionId)) return false;
       resumingRef.current.add(sessionId);
       setResumingSessionId(sessionId);
       try {
@@ -809,6 +820,7 @@ function Layout({
           connectionId,
           activeProfile,
         )) as DbHistoryItem[];
+        if (!isCurrent()) return false;
         const run = mintRun(
           connectionId,
           activeProfile,
@@ -820,12 +832,27 @@ function Layout({
         );
         setActiveRunId(run.runId);
         goTo("chat");
+        return true;
       } finally {
         resumingRef.current.delete(sessionId);
         setResumingSessionId(null);
       }
     },
     [runs, activeRunId, handleActivateRun, connectionId, activeProfile, goTo],
+  );
+
+  const openInboxSession = useCallback(
+    (sessionId: string): Promise<boolean> => {
+      const choice = profileChoiceRevision.current;
+      return handleResumeSession(
+        sessionId,
+        () =>
+          !!profileTarget &&
+          isProfileCurrent(profileTarget) &&
+          profileChoiceRevision.current === choice,
+      );
+    },
+    [handleResumeSession, isProfileCurrent, profileTarget],
   );
 
   const toggleSidebar = useCallback(() => {
@@ -891,18 +918,32 @@ function Layout({
             {PINNED_NAV_ITEMS.filter(
               ({ view }) =>
                 (view !== "botGroups" || botGroupsEnabled) &&
+                (view !== "inbox" || scheduleInbox.available) &&
                 (view !== "world" || World !== null),
             ).map(({ view: v, icon: Icon, labelKey }) => {
+              const unread = v === "inbox" ? scheduleInbox.unread_count : 0;
+              const label = t(labelKey);
+              const accessibleLabel = unread
+                ? `${label}, ${t("schedules.inbox.unreadCount", { count: unread })}`
+                : label;
               return (
                 <button
                   key={v}
                   className={`sidebar-nav-item ${view === v ? "active" : ""}`}
                   onClick={() => goTo(v)}
-                  title={t(labelKey)}
-                  aria-label={t(labelKey)}
+                  title={accessibleLabel}
+                  aria-label={accessibleLabel}
                 >
                   <Icon size={16} />
-                  <span className="sidebar-nav-label">{t(labelKey)}</span>
+                  <span className="sidebar-nav-label">{label}</span>
+                  {unread > 0 && (
+                    <span
+                      className="sidebar-nav-label schedule-inbox-unread-count"
+                      aria-hidden="true"
+                    >
+                      {unread}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -1207,6 +1248,7 @@ function Layout({
                   activeProfile,
                   retainedProfileTarget?.scopeToken,
                 ])}
+                connectionId={connectionId}
                 profile={activeProfile}
                 showPlatformToolsets={
                   retainedProfileTarget !== null &&
@@ -1230,6 +1272,21 @@ function Layout({
                 ])}
                 connectionId={connectionId}
                 profile={activeProfile}
+                inboxAvailable={scheduleInbox.available}
+              />
+            </div>
+          )}
+
+          {visitedViews.has("inbox") && (
+            <div style={paneStyle("inbox")}>
+              <ScheduleInbox
+                key={JSON.stringify([
+                  connectionId,
+                  activeProfile,
+                  profileTarget?.scopeToken,
+                ])}
+                inbox={scheduleInbox}
+                openSession={openInboxSession}
               />
             </div>
           )}
@@ -1250,7 +1307,9 @@ function Layout({
               <Gateway
                 key={`${connectionId}::${activeProfile}`}
                 profile={activeProfile}
+                connectionId={connectionId}
                 remoteMode={remoteMode}
+                delegationSettingsAvailable={scheduleInbox.available}
               />
             </div>
           )}

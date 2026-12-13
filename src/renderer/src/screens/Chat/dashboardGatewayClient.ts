@@ -14,6 +14,9 @@ import {
 export interface DashboardRpcEvent<T = unknown> {
   payload?: T;
   session_id?: string;
+  seq?: number;
+  replay_epoch?: string;
+  execution_generation?: number;
   type: string;
 }
 
@@ -27,7 +30,32 @@ export interface DashboardGatewayClientOptions {
   onClose?: (event: CloseEvent) => void;
   onError?: (event: Event) => void;
   onEvent?: (event: DashboardRpcEvent) => void;
+  profile?: string;
   requestTimeoutMs?: number;
+  waitForGatewayReady?: boolean;
+}
+
+export interface DashboardSessionSnapshot {
+  info?: unknown;
+  messages?: unknown[];
+  running?: boolean;
+  inflight?: { user?: string; assistant?: string; streaming?: boolean };
+  pending?: DashboardPendingInput[];
+  replay_epoch?: string;
+  last_sequence?: number;
+  subscription_id?: string;
+  revision?: number;
+  execution_generation?: number;
+  queue_held?: boolean;
+  session_id: string;
+}
+
+export interface DashboardPendingInput {
+  admission_id?: string;
+  input_id?: string;
+  text?: string;
+  status?: string;
+  display_kind?: string;
 }
 
 interface JsonRpcResponse<T = unknown> {
@@ -47,6 +75,7 @@ interface JsonRpcNotification {
 
 interface PendingRequest<T = unknown> {
   method: string;
+  params: Record<string, unknown>;
   reject: (reason: Error) => void;
   resolve: (value: T) => void;
   timeout: number;
@@ -69,6 +98,13 @@ export function normalizeDashboardNotification(
     return {
       type: notification.type,
       payload: notification.payload,
+      ...(typeof value.seq === "number" ? { seq: value.seq } : {}),
+      ...(typeof value.replay_epoch === "string"
+        ? { replay_epoch: value.replay_epoch }
+        : {}),
+      ...(typeof value.execution_generation === "number"
+        ? { execution_generation: value.execution_generation }
+        : {}),
       session_id:
         typeof notification.session_id === "string"
           ? notification.session_id
@@ -84,6 +120,15 @@ export function normalizeDashboardNotification(
     return {
       type: notification.params.type,
       payload: notification.params.payload,
+      ...(typeof notification.params.seq === "number"
+        ? { seq: notification.params.seq }
+        : {}),
+      ...(typeof notification.params.replay_epoch === "string"
+        ? { replay_epoch: notification.params.replay_epoch }
+        : {}),
+      ...(typeof notification.params.execution_generation === "number"
+        ? { execution_generation: notification.params.execution_generation }
+        : {}),
       session_id:
         typeof notification.params.session_id === "string"
           ? notification.params.session_id
@@ -113,6 +158,14 @@ export class DashboardGatewayClient {
   private settledRequests = new Set<string>();
   private activeServerSession: string | null = null;
   private awaitingSessionAdoption = false;
+  private sharedGateway = false;
+  private processReplayEpoch: string | null = null;
+  private sessions = new Map<string, DashboardSessionSnapshot>();
+  private canonicalPrompts = new Map<
+    string,
+    { sessionId: string; generation: number }
+  >();
+  private handoffEvents: DashboardRpcEvent[] = [];
   private readonly requestTimeoutMs: number;
   private readonly connectTimeoutMs: number;
 
@@ -125,6 +178,14 @@ export class DashboardGatewayClient {
 
   get connected(): boolean {
     return this.socket?.readyState === WebSocket.OPEN;
+  }
+
+  get usesSessionAuthority(): boolean {
+    return this.sharedGateway;
+  }
+
+  get replayEpoch(): string | null {
+    return this.processReplayEpoch;
   }
 
   connect(wsUrl: string): Promise<void> {
@@ -160,24 +221,30 @@ export class DashboardGatewayClient {
         this.options.onError?.(event);
       };
 
+      const finishOpen = (): void => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timeout);
+        socket.removeEventListener("error", failOpen);
+        resolve();
+      };
       socket.addEventListener(
         "open",
         () => {
           if (settled) return;
-          settled = true;
-          window.clearTimeout(timeout);
-          socket.removeEventListener("error", failOpen);
           // Older Agents reject the unknown method; their event protocol stays available.
           void this.request("client.capabilities", {
             server_requests: true,
-          }).catch(() => undefined);
-          resolve();
+          }).then(finishOpen, () => {
+            if (socket.readyState === WebSocket.OPEN) finishOpen();
+          });
+          if (!this.options.waitForGatewayReady) finishOpen();
         },
         { once: true },
       );
       socket.addEventListener("error", failOpen, { once: true });
       socket.addEventListener("message", (event) => {
-        if (this.socket === socket) this.handleMessage(event);
+        if (this.socket === socket && this.handleMessage(event)) finishOpen();
       });
       socket.addEventListener("close", (event) => {
         const ownsSocket = this.socket === socket;
@@ -252,6 +319,11 @@ export class DashboardGatewayClient {
       );
     }
 
+    try {
+      [method, params] = this.prepareAuthorityRequest(method, params);
+    } catch (error) {
+      return Promise.reject(error);
+    }
     const id = this.nextRequestId++;
     const message = { jsonrpc: "2.0", id, method, params };
     const sessionHandoff = [
@@ -269,6 +341,7 @@ export class DashboardGatewayClient {
       }, this.requestTimeoutMs);
       this.pending.set(id, {
         method,
+        params,
         resolve: (value: unknown) => resolve(value as T),
         reject,
         timeout,
@@ -292,6 +365,8 @@ export class DashboardGatewayClient {
     const socket = this.socket;
     this.socket = null;
     this.clearServerRequests();
+    this.sharedGateway = false;
+    this.processReplayEpoch = null;
     this.rejectPending("Hermes dashboard WebSocket closed");
     if (
       socket &&
@@ -306,6 +381,10 @@ export class DashboardGatewayClient {
   activateServerRequests(sessionId: string): void {
     this.activeServerSession = sessionId;
     this.awaitingSessionAdoption = false;
+    const events = this.handoffEvents;
+    this.handoffEvents = [];
+    for (const event of events)
+      if (event.session_id === sessionId) this.options.onEvent?.(event);
     for (const request of this.serverRequests.values()) {
       if (request.sessionId !== sessionId) {
         this.serverRequests.delete(request.id);
@@ -332,6 +411,7 @@ export class DashboardGatewayClient {
       this.activateServerRequests(this.activeServerSession);
       return;
     }
+    this.handoffEvents = [];
     for (const request of this.serverRequests.values()) {
       this.serverRequests.delete(request.id);
       this.deliveredRequests.delete(request.id);
@@ -371,6 +451,153 @@ export class DashboardGatewayClient {
     this.settledRequests.clear();
     this.activeServerSession = null;
     this.awaitingSessionAdoption = false;
+    this.sessions.clear();
+    this.canonicalPrompts.clear();
+    this.handoffEvents = [];
+  }
+
+  private prepareAuthorityRequest(
+    method: string,
+    params: Record<string, unknown>,
+  ): [string, Record<string, unknown>] {
+    if (!this.sharedGateway) return [method, params];
+    const sessionId =
+      typeof params.session_id === "string" ? params.session_id : "";
+    const profile = params.profile ?? this.options.profile ?? "default";
+    const snapshot = this.sessions.get(sessionId);
+    if (sessionId) params = { ...params, profile };
+
+    if (method === "session.create") {
+      const { cols: _cols, messages: _messages, ...launch } = params;
+      return [method, { ...launch, profile, source: "gui" }];
+    }
+    if (method === "session.close") {
+      if (!snapshot?.subscription_id)
+        throw new Error("Hermes gateway subscription is unavailable");
+      return [
+        "session.detach",
+        {
+          session_id: sessionId,
+          profile,
+          subscription_id: snapshot.subscription_id,
+        },
+      ];
+    }
+    if (method === "session.interrupt" || method === "session.stop") {
+      if (typeof snapshot?.execution_generation !== "number")
+        throw new Error("Hermes gateway execution identity is unavailable");
+      return [
+        "session.interrupt",
+        {
+          ...params,
+          execution_generation: snapshot.execution_generation,
+          ...(method === "session.stop" &&
+          typeof snapshot.queue_held === "boolean"
+            ? { hold_queue: true }
+            : {}),
+        },
+      ];
+    }
+    if (method === "approval.respond" || method === "clarify.respond") {
+      const promptId = String(params.request_id ?? "");
+      const prompt = this.canonicalPrompts.get(promptId);
+      if (!prompt || (sessionId && sessionId !== prompt.sessionId))
+        throw new Error("Hermes gateway interaction is no longer open");
+      return [
+        method,
+        {
+          session_id: prompt.sessionId,
+          profile,
+          execution_generation: prompt.generation,
+          prompt_id: promptId,
+          ...(method === "approval.respond"
+            ? { choice: params.choice }
+            : { answer: params.answer }),
+        },
+      ];
+    }
+    if (method === "session.cwd.set" || method === "session.model") {
+      if (
+        typeof snapshot?.revision !== "number" ||
+        typeof snapshot.execution_generation !== "number"
+      )
+        throw new Error("Hermes gateway session revision is unavailable");
+      return [
+        "session.mutate",
+        {
+          session_id: sessionId,
+          profile,
+          request_id: crypto.randomUUID(),
+          expected_revision: snapshot.revision,
+          expected_generation: snapshot.execution_generation,
+          operation: method === "session.model" ? "model" : "workspace",
+          payload:
+            method === "session.model" ? params.payload : { cwd: params.cwd },
+        },
+      ];
+    }
+    return [method, params];
+  }
+
+  private emitAuthorityEvent(event: DashboardRpcEvent, replay = false): void {
+    const { session_id: sessionId } = event;
+    const payload = gatewayRequestRecord(event.payload);
+    const snapshot = sessionId ? this.sessions.get(sessionId) : undefined;
+    if (snapshot) {
+      if (
+        typeof payload?.revision === "number" &&
+        payload.revision >= (snapshot.revision ?? 0)
+      )
+        snapshot.revision = payload.revision;
+      const generation =
+        event.execution_generation ?? payload?.execution_generation;
+      if (
+        typeof generation === "number" &&
+        generation >= (snapshot.execution_generation ?? 0)
+      )
+        snapshot.execution_generation = generation;
+      if (typeof payload?.queue_held === "boolean")
+        snapshot.queue_held = payload.queue_held;
+    }
+    const promptId = payload?.prompt_id;
+    if (sessionId && payload && typeof promptId === "string") {
+      if (
+        event.type === "approval.settled" ||
+        event.type === "clarify.settled"
+      ) {
+        this.canonicalPrompts.delete(promptId);
+        this.rememberSettled(promptId);
+        event = {
+          ...event,
+          type: event.type.replace(".settled", ".expire"),
+          payload: { request_id: promptId },
+        };
+      } else if (
+        (event.type === "approval.request" ||
+          event.type === "clarify.request") &&
+        typeof payload.execution_generation === "number"
+      ) {
+        if (this.settledRequests.has(promptId)) return;
+        this.canonicalPrompts.set(promptId, {
+          sessionId,
+          generation: payload.execution_generation,
+        });
+        event = {
+          ...event,
+          payload: {
+            ...payload,
+            request_id: promptId,
+            ...(replay ? { server_request_replay: true } : {}),
+          },
+        };
+      }
+    }
+    if (sessionId && this.awaitingSessionAdoption) {
+      this.handoffEvents.push(event);
+      return;
+    }
+    if (!sessionId || sessionId === this.activeServerSession)
+      this.options.onEvent?.(event);
   }
 
   private rejectServerRequest(id: string, code: number, message: string): void {
@@ -501,23 +728,23 @@ export class DashboardGatewayClient {
     this.options.onEvent?.(event);
   }
 
-  private handleMessage(event: MessageEvent): void {
+  private handleMessage(event: MessageEvent): boolean {
     let message: unknown;
     try {
       message =
         typeof event.data === "string" ? JSON.parse(event.data) : event.data;
     } catch {
-      return;
+      return false;
     }
 
     if (isRecord(message) && "id" in message && "method" in message) {
       this.receiveServerRequest(message);
-      return;
+      return false;
     }
 
     if (isRecord(message) && "id" in message && !("method" in message)) {
       this.resolveResponse(message as unknown as JsonRpcResponse);
-      return;
+      return false;
     }
 
     const normalized = normalizeDashboardNotification(message);
@@ -530,7 +757,7 @@ export class DashboardGatewayClient {
           normalized.session_id &&
           normalized.session_id !== request.sessionId
         )
-          return;
+          return false;
         this.serverRequests.delete(payload.id);
         this.deliveredRequests.delete(payload.id);
         this.rememberSettled(payload.id);
@@ -541,9 +768,22 @@ export class DashboardGatewayClient {
             payload: { request_id: request.id },
           });
       }
-      return;
+      return false;
     }
-    if (normalized) this.options.onEvent?.(normalized);
+    if (!normalized) return false;
+    if (normalized.type === "gateway.ready") {
+      const readiness = gatewayRequestRecord(normalized.payload);
+      this.sharedGateway = readiness?.session_authority === true;
+      this.processReplayEpoch =
+        typeof readiness?.replay_epoch === "string"
+          ? readiness.replay_epoch
+          : null;
+      this.options.onEvent?.(normalized);
+      return true;
+    }
+    if (this.sharedGateway) this.emitAuthorityEvent(normalized);
+    else this.options.onEvent?.(normalized);
+    return false;
   }
 
   private resolveResponse(response: JsonRpcResponse): void {
@@ -563,16 +803,79 @@ export class DashboardGatewayClient {
         typeof response.error === "string"
           ? response.error
           : response.error.message || "Hermes dashboard request failed";
-      pending.reject(new Error(message));
+      const reason =
+        typeof response.error === "object"
+          ? gatewayRequestRecord(gatewayRequestRecord(response.error)?.data)
+              ?.reason
+          : undefined;
+      const description =
+        reason === "not_found"
+          ? "Hermes session not found"
+          : reason === "session_busy"
+            ? "Hermes session is busy"
+            : message;
+      pending.reject(
+        Object.assign(new Error(description), {
+          code:
+            typeof response.error === "object"
+              ? response.error.code
+              : undefined,
+        }),
+      );
       return;
     }
 
+    const result = gatewayRequestRecord(response.result);
+    if (this.sharedGateway && result) {
+      const sessionId = result.session_id ?? pending.params.session_id;
+      if (
+        typeof sessionId === "string" &&
+        (pending.method === "session.create" ||
+          pending.method === "session.resume")
+      ) {
+        this.sessions.set(
+          sessionId,
+          result as unknown as DashboardSessionSnapshot,
+        );
+        if (Array.isArray(result.prompts)) {
+          for (const value of result.prompts) {
+            const prompt = gatewayRequestRecord(value);
+            if (prompt?.kind !== "approval" && prompt?.kind !== "clarify")
+              continue;
+            this.emitAuthorityEvent(
+              {
+                type: `${prompt.kind}.request`,
+                session_id: sessionId,
+                payload: prompt,
+              },
+              true,
+            );
+          }
+        }
+      } else if (typeof sessionId === "string") {
+        const snapshot = this.sessions.get(sessionId);
+        if (snapshot && typeof result.revision === "number")
+          snapshot.revision = Math.max(snapshot.revision ?? 0, result.revision);
+        if (
+          snapshot &&
+          pending.method === "session.detach" &&
+          result.detached === true
+        )
+          this.sessions.delete(sessionId);
+      }
+      if (
+        pending.method === "approval.respond" &&
+        result.status === "resolved"
+      ) {
+        pending.resolve({ ...result, resolved: 1 });
+        return;
+      }
+    }
     if (
       ["session.resume", "session.activate", "session.events.since"].includes(
         pending.method,
       )
     ) {
-      const result = gatewayRequestRecord(response.result);
       if (Array.isArray(result?.open_requests)) {
         for (const request of result.open_requests)
           this.receiveServerRequest(request, true);

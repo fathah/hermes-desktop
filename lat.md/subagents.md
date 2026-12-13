@@ -33,6 +33,22 @@ Expanding a row reveals the child's own stream, its live output tail (`subagent.
 
 The roster RPCs (`subagent.list`, `subagent.steer`, `subagent.interrupt`, `subagent.tail`) are bound to this conversation's runtime session, so a control can never address whichever session happens to be active. `list` answers empty only for a new conversation. Reopened conversations use the Agent’s lazy watch resume for roster reads and controls without sending a message, auto-continuing an interrupted turn or creating a replacement conversation. Connection, profile, revision and conversation changes reject late resumes.
 
+## Agent restart recovery
+
+The desktop reads and writes the selected Agent profile's delegation auto-resume setting through the authenticated dashboard configuration API.
+
+[[src/main/delegation-auto-resume.ts#delegationAutoResume]] resolves the profile editor target before using its dashboard and verifies it again before requests and after the final read. A write succeeds only when the Agent acknowledges it and reports the requested boolean on readback.
+
+The Agent owns eligibility, the resumption deadline, and the new delegation attempt. A roster can restore a continued child after a missed start when the Agent supplies a different delegation ID and later start time for the same subagent ID.
+
+### Profile-owned opt-in
+
+Local, SSH, and Remote changes send a boolean to the selected dashboard profile. The desktop displays the setting after reading it back from the Agent.
+
+### Changed target refusal
+
+A profile editor target revoked while the dashboard is becoming ready blocks the write before the new setting can reach that dashboard.
+
 ## Verification
 
 Tests cover the projection, the reconciliation guards and the section behaviour: `subagents.test.ts`, `SubagentSection.test.tsx`, and the roster cases in `useDashboardChatTransport.test.tsx`, including live-captured payloads.
@@ -84,3 +100,7 @@ Terminal evidence is recorded for both cold snapshot hydration and running-to-co
 ### Conversation return fencing
 
 Leaving a conversation invalidates a pending child control even if the same durable ID is reopened, and unmount rejects pending resumes before dispatch. Covered by [[src/renderer/src/screens/Chat/hooks/useDashboardChatTransport.test.tsx]].
+
+### Continued attempts
+
+A later Agent attempt can reuse the same child ID after restart. Old snapshots cannot revive the prior attempt, and old completion frames cannot stop the restored row.

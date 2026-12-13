@@ -1,4 +1,6 @@
 import { GraphnosisMcp } from "./GraphnosisMcp";
+import { AgentPlugins } from "./AgentPlugins";
+import { requestCapabilityGateway } from "./capabilityGateway";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useI18n } from "../../components/useI18n";
 import { Wrench, Plug, Puzzle, Search, X } from "../../assets/icons";
@@ -14,6 +16,7 @@ interface ToolsetInfo {
 }
 
 interface ToolsProps {
+  connectionId?: string;
   profile?: string;
   showPlatformToolsets?: boolean;
   // Whether this pane is the active view. The Layout keeps tabs mounted and
@@ -26,7 +29,7 @@ interface ToolsProps {
   onBrowseMcps?: () => void;
 }
 
-type CapabilityTab = "tools" | "mcp" | "skills";
+type CapabilityTab = "tools" | "mcp" | "plugins" | "skills";
 
 function ToolIcon({ toolKey }: { toolKey: string }): React.JSX.Element {
   return (
@@ -88,6 +91,14 @@ interface McpServer {
   args: string[];
   env: Record<string, string>;
   auth?: string;
+  plugin?: string;
+}
+
+interface McpRuntimeRow {
+  name: string;
+  status: string;
+  tools: number;
+  needs_auth?: boolean;
 }
 
 interface AddMcpForm {
@@ -308,6 +319,7 @@ function TinyIcon({
 }
 
 function Tools({
+  connectionId,
   profile,
   showPlatformToolsets = true,
   visible = true,
@@ -321,6 +333,7 @@ function Tools({
   const [toolsets, setToolsets] = useState<ToolsetInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [mcpServers, setMcpServers] = useState<McpServer[]>([]);
+  const [mcpRuntime, setMcpRuntime] = useState<McpRuntimeRow[]>([]);
   const [mcpError, setMcpError] = useState("");
   const [mcpMessage, setMcpMessage] = useState("");
   const [mcpBusy, setMcpBusy] = useState("");
@@ -380,6 +393,25 @@ function Tools({
   useEffect(() => {
     if (visible) loadToolsets();
   }, [visible, loadToolsets]);
+
+  useEffect(() => {
+    if (!visible || activeTab !== "mcp" || !connectionId) return;
+    let current = true;
+    setMcpRuntime([]);
+    requestCapabilityGateway<{ servers: McpRuntimeRow[] }>(
+      { connectionId, profile: profile || "default" },
+      "mcp.servers.status",
+    )
+      .then(({ servers }) => {
+        if (current) setMcpRuntime(servers);
+      })
+      .catch(() => {
+        // Older Agents and dashboards that have not started keep config-only rows.
+      });
+    return () => {
+      current = false;
+    };
+  }, [activeTab, connectionId, mcpServers, profile, visible]);
 
   async function handleToggle(
     key: string,
@@ -629,6 +661,16 @@ function Tools({
           {t("tools.mcpServers")}
           <span className="tools-tab-count">{mcpServers.length}</span>
         </button>
+        {connectionId && (
+          <button
+            type="button"
+            className={`tools-tab ${activeTab === "plugins" ? "active" : ""}`}
+            onClick={() => setActiveTab("plugins")}
+          >
+            <Puzzle size={16} />
+            {t("tools.plugins")}
+          </button>
+        )}
         <button
           type="button"
           className={`tools-tab ${activeTab === "skills" ? "active" : ""}`}
@@ -645,6 +687,12 @@ function Tools({
         </div>
       ) : (
         <div className="tools-pane">
+          {visible && activeTab === "plugins" && connectionId && (
+            <AgentPlugins
+              connectionId={connectionId}
+              profile={profile || "default"}
+            />
+          )}
           {showPlatformToolsets && activeTab === "tools" && (
             <>
               <div className="tools-toolset-grid">
@@ -767,6 +815,9 @@ function Tools({
                     </span>
                   </div>
                   {filteredMcpServers.map((s) => {
+                    const live = mcpRuntime.find(
+                      (item) => item.name === s.name,
+                    );
                     const cmd =
                       s.type === "http"
                         ? s.url || ""
@@ -783,7 +834,25 @@ function Tools({
                             iconUrl={registryIcons[s.name]}
                             url={s.url}
                           />
-                          <span className="mcp-name">{s.name}</span>
+                          <div>
+                            <div className="mcp-name">{s.name}</div>
+                            {s.plugin && (
+                              <div className="tools-card-description">
+                                {s.plugin}
+                              </div>
+                            )}
+                            {live && (
+                              <div className="tools-card-description">
+                                {live.needs_auth
+                                  ? t("tools.mcpNeedsAuth")
+                                  : t(`tools.mcpRuntime.${live.status}`, {
+                                      defaultValue: live.status,
+                                    })}
+                                {live.status === "connected" &&
+                                  ` · ${t("tools.mcpToolCount", { count: live.tools })}`}
+                              </div>
+                            )}
+                          </div>
                         </div>
                         <div className="mcp-cell">
                           <span
@@ -803,12 +872,14 @@ function Tools({
                         </div>
                         <div className="mcp-cell mcp-cell-controls">
                           <div className="mcp-row-actions">
-                            <IconButton
-                              title={t("tools.mcpEdit")}
-                              onClick={() => openEditMcp(s)}
-                            >
-                              <TinyIcon kind="edit" />
-                            </IconButton>
+                            {!s.plugin && (
+                              <IconButton
+                                title={t("tools.mcpEdit")}
+                                onClick={() => openEditMcp(s)}
+                              >
+                                <TinyIcon kind="edit" />
+                              </IconButton>
+                            )}
                             <IconButton
                               title={t("tools.mcpTest")}
                               disabled={mcpBusy === `test:${s.name}`}
@@ -816,14 +887,16 @@ function Tools({
                             >
                               <TinyIcon kind="test" />
                             </IconButton>
-                            <IconButton
-                              title={t("tools.mcpRemove")}
-                              danger
-                              disabled={mcpBusy === `remove:${s.name}`}
-                              onClick={() => void handleRemoveMcp(s.name)}
-                            >
-                              <TinyIcon kind="trash" />
-                            </IconButton>
+                            {!s.plugin && (
+                              <IconButton
+                                title={t("tools.mcpRemove")}
+                                danger
+                                disabled={mcpBusy === `remove:${s.name}`}
+                                onClick={() => void handleRemoveMcp(s.name)}
+                              >
+                                <TinyIcon kind="trash" />
+                              </IconButton>
+                            )}
                           </div>
                           <label
                             className="tools-toggle"

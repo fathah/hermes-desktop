@@ -42,9 +42,11 @@ const dashboardMock = vi.hoisted(() => ({
 }));
 
 vi.mock("../dashboardGatewayClient", async (importOriginal) => {
-  const { DashboardGatewayClient } =
+  const actual =
     await importOriginal<typeof import("../dashboardGatewayClient")>();
+  const { DashboardGatewayClient } = actual;
   return {
+    ...actual,
     DashboardGatewayClient: class MockDashboardGatewayClient {
       activateServerRequests = dashboardMock.activateServerRequests;
       close = dashboardMock.close;
@@ -72,6 +74,7 @@ vi.mock("../dashboardGatewayClient", async (importOriginal) => {
 
 interface HarnessApi {
   isLoading?: boolean;
+  agentQueue?: ReturnType<typeof useDashboardChatTransport>["agentQueue"];
   activeTurnRef?: MutableRefObject<ActiveTurn | null>;
   abort?: () => void;
   execSlash?: ReturnType<typeof useDashboardChatTransport>["execSlash"];
@@ -238,6 +241,7 @@ function Harness({
     // holds) without per-prop assignment, which the immutability rule rejects.
     Object.assign(api, {
       isLoading,
+      agentQueue: transport.agentQueue,
       activeTurnRef,
       abort: transport.abort,
       execSlash: transport.execSlash,
@@ -263,6 +267,7 @@ function Harness({
     transport.respondApproval,
     transport.respondClarify,
     transport.abort,
+    transport.agentQueue,
     transport.execSlash,
   ]);
 
@@ -342,6 +347,199 @@ describe("useDashboardChatTransport recovery", () => {
           : {},
       );
     }
+
+    it("replays a standalone Local runtime from its process epoch and runtime ID", async () => {
+      const delta = (text: string, seq: number): DashboardRpcEvent => ({
+        type: "message.delta",
+        session_id: "local-runtime",
+        payload: { text },
+        seq,
+      });
+      ProtocolWebSocket.onRequest = (socket, frame) => {
+        if (frame.method === "client.capabilities") {
+          socket.receive({
+            method: "event",
+            params: {
+              type: "gateway.ready",
+              payload: { replay_epoch: "process-epoch" },
+            },
+          });
+          socket.reply(frame, {});
+        } else if (
+          frame.method === "session.create" ||
+          frame.method === "session.resume"
+        ) {
+          socket.reply(frame, {
+            session_id: "local-runtime",
+            stored_session_id: "local-history",
+            running: true,
+          });
+        } else if (frame.method === "prompt.submit") {
+          socket.reply(frame, { status: "running" });
+          socket.receive({ method: "event", params: delta("first", 1) });
+        } else if (frame.method === "session.events.since") {
+          socket.reply(frame, {
+            epoch: "process-epoch",
+            events: [delta(" second", 2)],
+          });
+        } else replyModelOrCommand(socket, frame);
+      };
+      const api: HarnessApi = {};
+      render(<Harness api={api} />);
+      await act(async () => {
+        expect(await api.send?.("first prompt")).toBe(true);
+      });
+      const originalSocket = ProtocolWebSocket.last;
+      await act(async () => {
+        originalSocket.close();
+      });
+      const rejoined = ProtocolWebSocket.last;
+      expect(rejoined.sent).toContainEqual(
+        expect.objectContaining({
+          method: "session.events.since",
+          params: { session_id: "local-runtime", last_seen: 1 },
+        }),
+      );
+      expect(rejoined.sent).toContainEqual(
+        expect.objectContaining({
+          method: "session.resume",
+          params: expect.objectContaining({ session_id: "local-history" }),
+        }),
+      );
+      expect(
+        rejoined.sent.some((frame) => frame.method === "prompt.submit"),
+      ).toBe(false);
+      await waitFor(() =>
+        expect(api.messages).toContainEqual(
+          expect.objectContaining({ content: "first second" }),
+        ),
+      );
+    });
+
+    it("reattaches a shared turn and restores its delta, Agent queue and approval without resending", async () => {
+      const input = {
+        admission_id: "queued-1",
+        input_id: "input-1",
+        status: "queued",
+        text: "next",
+      };
+      const delta = (text: string, seq: number): DashboardRpcEvent => ({
+        type: "message.delta",
+        session_id: "shared",
+        payload: { text },
+        seq,
+        replay_epoch: "epoch-1",
+      });
+      const approval = {
+        kind: "approval",
+        prompt_id: "approve-1",
+        command: "echo check",
+        execution_generation: 5,
+        choices: ["once", "deny"],
+      };
+      const snapshot = {
+        session_id: "shared",
+        stored_session_id: "shared",
+        replay_epoch: "epoch-1",
+        last_sequence: 0,
+        revision: 1,
+        execution_generation: 5,
+      };
+      ProtocolWebSocket.onRequest = (socket, frame) => {
+        switch (frame.method) {
+          case "client.capabilities":
+            socket.receive({
+              method: "event",
+              params: {
+                type: "gateway.ready",
+                payload: { session_authority: true },
+              },
+            });
+            socket.reply(frame, {});
+            break;
+          case "session.create":
+            socket.reply(frame, { ...snapshot, subscription_id: "initial" });
+            break;
+          case "prompt.submit":
+            socket.reply(frame, { status: "started" });
+            socket.receive({ method: "event", params: delta("first", 1) });
+            break;
+          case "session.events.since":
+            socket.reply(frame, { events: [delta(" second", 2)] });
+            break;
+          case "session.resume":
+            socket.reply(frame, {
+              ...snapshot,
+              subscription_id: "rejoined",
+              last_sequence: 2,
+              running: true,
+              prompts: [approval],
+              pending: [input],
+            });
+            break;
+          case "approval.respond":
+            socket.reply(frame, { status: "resolved" });
+            break;
+          default:
+            replyModelOrCommand(socket, frame);
+        }
+      };
+      const api: HarnessApi = {};
+      render(<Harness api={api} initialConnectionMode="ssh" profile="work" />);
+      await act(async () => {
+        expect(await api.send?.("first prompt")).toBe(true);
+      });
+      const originalSocket = ProtocolWebSocket.last;
+      expect(
+        originalSocket.sent.filter((frame) => frame.method === "prompt.submit"),
+      ).toHaveLength(1);
+      await act(async () => {
+        originalSocket.close();
+      });
+      await waitFor(() => {
+        expect(api.messages).toContainEqual(
+          expect.objectContaining({
+            kind: "approval",
+            requestId: "approve-1",
+          }),
+        );
+      });
+      const rejoined = ProtocolWebSocket.last;
+      expect(rejoined).not.toBe(originalSocket);
+      expect(rejoined.sent).toContainEqual(
+        expect.objectContaining({
+          method: "session.events.since",
+          params: {
+            profile: "work",
+            session_id: "shared",
+            replay_epoch: "epoch-1",
+            last_sequence: 1,
+          },
+        }),
+      );
+      expect(
+        rejoined.sent.some((frame) => frame.method === "prompt.submit"),
+      ).toBe(false);
+      expect(api.agentQueue).toEqual([input]);
+      expect(api.messages).toContainEqual(
+        expect.objectContaining({ content: "first second" }),
+      );
+      await act(async () => {
+        expect(await api.respondApproval?.("approve-1", "once")).toBe(true);
+      });
+      expect(rejoined.sent).toContainEqual(
+        expect.objectContaining({
+          method: "approval.respond",
+          params: {
+            session_id: "shared",
+            profile: "work",
+            prompt_id: "approve-1",
+            execution_generation: 5,
+            choice: "once",
+          },
+        }),
+      );
+    });
 
     // @lat: [[server-requests#Submission runtime ownership]]
     it("delivers and answers a current clarification after model preflight adopts a replacement runtime", async () => {

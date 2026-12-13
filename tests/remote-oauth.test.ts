@@ -342,6 +342,9 @@ describe("remote OAuth session boundary", () => {
     expect(buildRemoteOAuthWsUrl("http://127.0.0.1:9119", "once")).toBe(
       "ws://127.0.0.1:9119/api/ws?ticket=once",
     );
+    expect(buildRemoteOAuthWsUrl("https://host.example", "once", "work")).toBe(
+      "wss://host.example/api/ws?ticket=once&profile=work",
+    );
     expect(() => buildRemoteOAuthWsUrl("file:///tmp/x", "ticket")).toThrow(
       /HTTP\(S\)/,
     );

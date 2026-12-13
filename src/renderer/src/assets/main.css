@@ -2505,6 +2505,12 @@ body:has(.shell-vibrant),
   white-space: nowrap;
 }
 
+.schedule-inbox-unread-count {
+  margin-inline-start: auto;
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
+}
+
 .sidebar-nav-item:hover {
   background: var(--bg-tertiary);
   color: var(--text-primary);
@@ -14729,6 +14735,61 @@ body:has(.shell-vibrant),
 .schedules-header-actions {
   display: flex;
   gap: 8px;
+}
+
+.schedule-inbox-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.schedule-inbox-item {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  text-align: start;
+}
+
+.schedule-inbox-item:not(:disabled) {
+  cursor: pointer;
+}
+
+.schedule-inbox-item:not(:disabled):hover {
+  border-color: var(--border-bright);
+}
+
+.schedule-inbox-item-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: baseline;
+  font-weight: 600;
+}
+
+.schedule-inbox-item-title small {
+  color: var(--accent-text);
+}
+
+.schedule-inbox-item-title time {
+  margin-inline-start: auto;
+}
+
+.schedule-inbox-item-title time,
+.schedule-inbox-preview,
+.schedule-inbox-error {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.schedule-inbox-preview {
+  overflow-wrap: anywhere;
 }
 
 /* Job list */

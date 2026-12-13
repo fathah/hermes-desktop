@@ -36,6 +36,30 @@ Remote output requires membership in the job's newest 100-run window before read
 
 [[src/renderer/src/screens/Schedules/CronRunHistory.tsx#CronRunHistory]] cancels obsolete reads on configuration, profile, connection and open-run changes. Refresh reloads both the expanded list and open output. The Layout Schedules key follows connection, profile and semantic settings identity; display-label notifications preserve its pane.
 
+## Inbox delivery
+
+The Inbox shows scheduled deliveries and their unread count for the selected connection and profile. A valid Agent Inbox response enables both the sidebar entry and the Inbox delivery choice in Schedules.
+
+[[src/renderer/src/screens/Schedules/useScheduleInbox.ts#useScheduleInbox]] uses the authenticated dashboard WebSocket to call `inbox.list` with the selected profile and a limit of 200. It refreshes on window focus, on a polling interval, and after `sessions.changed` events. A missing RPC hides the feature. Changes to the connection, profile, or target token close the old socket and discard its pending results.
+
+[[src/renderer/src/screens/Schedules/ScheduleInbox.tsx#ScheduleInbox]] keeps running deliveries disabled. Opening an unread delivery resumes its conversation first. The unread count changes after `inbox.read` confirms the same session, and a concurrent list response cannot undo the confirmed read.
+
+### Passive dashboard discovery
+
+Inbox discovery does not start a Local dashboard or retarget SSH. It only reuses an admitted SSH dashboard while the connection settings and tunnel generation still match.
+
+### Profile-owned results
+
+The named SSH profile travels with the list request. Results from the previous profile cannot appear after switching profiles, even when its list was already in flight.
+
+### Shared read watermark
+
+Reading a delivery writes the Agent session watermark for the named profile. An older list response cannot restore the unread count once the Agent confirms the write.
+
+### Unsupported gateway
+
+A standalone Agent that refuses the Inbox method leaves the Inbox entry and delivery target hidden.
+
 ## Test specifications
 
 These tests protect state normalization at the boundary between Hermes cron data and the desktop schedule model.

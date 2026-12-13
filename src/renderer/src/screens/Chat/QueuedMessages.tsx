@@ -4,6 +4,7 @@ import { useI18n } from "../../components/useI18n";
 import type { Attachment } from "../../../../shared/attachments";
 
 interface QueuedMessage {
+  id?: string;
   text: string;
   attachments: Attachment[];
 }
@@ -72,7 +73,7 @@ export const QueuedMessages = memo(function QueuedMessages({
         <ul className="chat-queue-list">
           {messages.map((m, i) => (
             <li
-              key={`${i}-${m.text.length}-${m.attachments.length}`}
+              key={m.id ?? `${i}-${m.text.length}-${m.attachments.length}`}
               className="chat-queue-item"
               title={preview(m)}
             >
