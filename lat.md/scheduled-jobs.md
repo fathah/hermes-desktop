@@ -199,3 +199,11 @@ Private settings changed while a real proxy discovery reply is pending revoke th
 Local and named-profile SSH job creation pass schedule and prompt after an option delimiter. A prompt such as `--help` remains task text instead of producing a false successful help exit.
 
 [[src/main/cronjobs.ts#createCronJob]] places name and delivery options before the delimiter. [[tests/cronjobs.test.ts]] always asserts captured argument arrays for option-looking prompts. When Python is available, additional argparse execution verifies the same contract; only those execution checks skip when Python is absent.
+
+## Unicode history limits
+
+Run-output and preview limits preserve complete Unicode characters. Local reads retain enough overflow to report truncation accurately even when an omitted character occupies two UTF-16 units.
+
+[[src/main/cronjobs.ts#runTextPrefix]] is shared by local previews and local/remote output clipping. [[src/main/cronjobs.history.test.ts]] verifies split-boundary removal, intact characters at the exact limit and correct overflow flags.
+
+The local output read reserves two extra UTF-16 units so trimming a split surrogate pair cannot hide the fact that the file exceeds the display limit.
