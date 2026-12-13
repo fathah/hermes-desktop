@@ -47,6 +47,7 @@ vi.mock("../src/main/config", async (importOriginal) => ({
 }));
 
 import {
+  existingDashboardReader,
   freshDashboardWebSocketUrl,
   getDashboardStatus,
   getRemoteDashboardStatusForConfig,
@@ -598,6 +599,30 @@ describe("connection-scoped dashboard status", () => {
       running: false,
       error: expect.stringContaining("one SSH tunnel"),
     });
+  });
+
+  // @lat: [[scheduled-jobs#Test specifications#History tunnel replacement]]
+  it("reads through the authenticated SSH tunnel and discards replies across a tunnel replacement", async () => {
+    const { url, seen } = await readinessServer({ status: 200 });
+    expect((await transportStatus("ssh", url)).running).toBe(true);
+    const settings = configMocks.getConnectionConfig();
+    expect(
+      existingDashboardReader(settings, "work", "inactive"),
+    ).toBeUndefined();
+    const read = existingDashboardReader(
+      settings,
+      "work",
+      "connection-active",
+    )!;
+    const path = "/api/cron/jobs/job1/runs?limit=20&profile=work";
+    await expect(read(path)).resolves.toEqual({});
+    expect(seen.at(-1)).toEqual({ path, token: "dashboard-token" });
+    const pending = read(path);
+    sshMocks.tunnelGeneration.mockReturnValue(999);
+    await expect(pending).rejects.toThrow("dashboard changed");
+    await expect(read(path)).rejects.toThrow("dashboard changed");
+    expect(seen.filter((request) => request.path === path)).toHaveLength(2);
+    expect(sshMocks.ensureTunnel).toHaveBeenCalledTimes(1);
   });
 
   // @lat: [[scheduled-jobs#Inbox delivery#Passive dashboard discovery]]

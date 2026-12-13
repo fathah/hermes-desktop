@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
     remoteAuthMode: "oauth",
   } as ConnectionConfig,
   request: vi.fn(),
+  reader: vi.fn(),
   probe: vi.fn(),
 }));
 vi.mock("./installer", () => ({
@@ -48,13 +49,19 @@ vi.mock("./hermes", () => ({
 }));
 vi.mock("./ssh-remote", () => ({ sshRunCron: vi.fn() }));
 vi.mock("./remote-api", () => ({ remoteDashboardRequestJson: state.request }));
+vi.mock("./dashboard", () => ({ existingDashboardReader: state.reader }));
 vi.mock("./remote-oauth", () => ({
   probeRemoteAuthMode: state.probe,
   RemoteOAuthError: class extends Error {},
   requestRemoteOAuthJson: vi.fn(),
 }));
 
-import { getCronRunOutput, listCronRuns } from "./cronjobs";
+import {
+  getCronRunOutput,
+  listCronJobs,
+  listCronRuns,
+  parseCronListOutput,
+} from "./cronjobs";
 import { captureProfileEditorTarget } from "./profile-editor-target";
 import {
   beginProviderAuthChange,
@@ -93,6 +100,7 @@ beforeEach(async () => {
         : { runs: [run] },
     );
   state.probe.mockReset().mockResolvedValue({ authMode: "token" });
+  state.reader.mockReset();
 });
 afterEach(async () => {
   await rm(state.home, { recursive: true, force: true });
@@ -100,6 +108,178 @@ afterEach(async () => {
 });
 
 describe("cron run history boundaries", () => {
+  // @lat: [[scheduled-jobs#Test specifications#Per-run verdicts]]
+  it("retains each run's own outcome and ignores malformed or unrelated fields", async () => {
+    const completed = { status: "completed", delivery_outcome: "failed" };
+    state.request.mockResolvedValue({
+      runs: [
+        {
+          ...run,
+          cron_execution_id: "e1",
+          scheduler_owned: false,
+          execution_outcome: { ...completed, extra: "private" },
+        },
+        { ...run, id: "second", execution_outcome: { status: "failed" } },
+        {
+          ...run,
+          id: "queue",
+          execution_outcome: {
+            status: "completed",
+            delivery_outcome: "queued",
+          },
+        },
+        { ...run, id: "legacy", last_status: "delivery_failed" },
+        {
+          ...run,
+          id: "invalid",
+          execution_outcome: {
+            status: ["completed"],
+            delivery_outcome: "failed",
+          },
+        },
+        {
+          ...run,
+          id: "future",
+          execution_outcome: {
+            status: "completed",
+            delivery_outcome: { unexpected: true },
+          },
+        },
+      ],
+    });
+    const { runs } = await listCronRuns("job1");
+    expect(runs[0]).toMatchObject({
+      cron_execution_id: "e1",
+      scheduler_owned: false,
+    });
+    expect(runs.map((row) => row.execution_outcome)).toEqual([
+      completed,
+      { status: "failed" },
+      { status: "completed", delivery_outcome: "queued" },
+      undefined,
+      undefined,
+      { status: "completed" },
+    ]);
+  });
+
+  // @lat: [[scheduled-jobs#Test specifications#Last delivery status]]
+  it("preserves job delivery details independently of execution errors and recognizes SSH summaries", async () => {
+    const latest = {
+      id: "e1",
+      status: "completed",
+      delivery_outcome: "failed",
+    };
+    state.request.mockResolvedValue([
+      {
+        id: "job1",
+        last_status: "delivery_failed",
+        last_error: null,
+        last_delivery_error: "  Destination unavailable  ",
+        latest_execution: { ...latest, extra: "private" },
+      },
+    ]);
+    const [job] = await listCronJobs(true, "work");
+    expect(job).toMatchObject({
+      last_status: "delivery_failed",
+      last_error: null,
+      last_delivery_error: "Destination unavailable",
+    });
+    expect(job.latest_execution).toEqual(latest);
+    const ssh = parseCronListOutput(`  job1 [active]
+    Last run:  2026-12-12T12:00:00Z  ran, but the result was not delivered (offline). Check the target.
+  job2 [active]
+    Last run:  2026-12-12T12:00:00Z  finished; delivery is still in progress`);
+    expect(ssh.map((row) => row.last_status)).toEqual([
+      "delivery_failed",
+      "delivery_queued",
+    ]);
+  });
+
+  // @lat: [[scheduled-jobs#Test specifications#Connected session history]]
+  it.each(["local", "ssh"] as const)(
+    "scopes existing %s dashboard reads, output and late replies to the selected profile",
+    async (mode) => {
+      state.conn = { ...state.conn, mode };
+      const target = captureProfileEditorTarget("work", "a");
+      const read = vi.fn(async (path: string) =>
+        path.startsWith("/api/sessions/")
+          ? { messages: [{ role: "assistant", content: "result" }] }
+          : {
+              runs: [
+                {
+                  ...run,
+                  execution_outcome: {
+                    status: "completed",
+                    delivery_outcome: "failed",
+                  },
+                },
+              ],
+            },
+      );
+      state.reader.mockReturnValue(read);
+      const result = await listCronRuns("job1", 20, "work", target);
+      expect(result.runs[0].execution_outcome?.delivery_outcome).toBe("failed");
+      expect(state.reader).toHaveBeenCalledWith(
+        expect.objectContaining({ mode }),
+        "work",
+        "a",
+      );
+      expect(
+        await getCronRunOutput("job1", run.id, "work", target),
+      ).toMatchObject({ output: "[assistant]\nresult" });
+      expect(read.mock.calls.map(([path]) => path)).toEqual([
+        "/api/cron/jobs/job1/runs?limit=20&profile=work",
+        "/api/cron/jobs/job1/runs?limit=100&profile=work",
+        `/api/sessions/${run.id}/messages?order=oldest&limit=500&profile=work`,
+      ]);
+      expect(
+        (await getCronRunOutput("job1", "other", "work", target)).success,
+      ).toBe(false);
+      const late = listCronRuns("job1", 20, "work", target);
+      state.selected = "b";
+      expect((await late).success).toBe(false);
+      expect(state.request).not.toHaveBeenCalled();
+    },
+  );
+
+  // @lat: [[scheduled-jobs#Test specifications#Independent saved files]]
+  it("keeps bounded local files separate from session outcomes even when the dashboard goes away", async () => {
+    state.conn = { ...state.conn, mode: "local" };
+    const target = captureProfileEditorTarget("default", "a");
+    const dir = join(state.home, "cron", "output", "job1");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "new.md"), "output");
+    state.reader.mockReturnValue(
+      vi
+        .fn()
+        .mockResolvedValueOnce({
+          runs: [
+            {
+              ...run,
+              execution_outcome: {
+                status: "completed",
+                delivery_outcome: "failed",
+              },
+            },
+            { ...run, id: "cron_output:job1:new", source: "cron_output" },
+          ],
+        })
+        .mockRejectedValueOnce(new Error("dashboard offline")),
+    );
+    const page = await listCronRuns("job1", 20, "default", target);
+    expect(page.runs.map((item) => item.id)).toEqual([run.id]);
+    expect(page.outputFiles).toMatchObject([
+      { id: "file:new.md", preview: "output" },
+    ]);
+    expect(page.outputFiles?.[0].execution_outcome).toBeUndefined();
+    expect(
+      (await getCronRunOutput("job1", "file:new.md", "default", target)).output,
+    ).toBe("output");
+    expect((await listCronRuns("job1", 20, "default", target)).runs).toEqual(
+      page.outputFiles,
+    );
+  });
+
   // @lat: [[scheduled-jobs#Test specifications#History profile and authentication]]
   it("uses explicit default and named dashboard profiles with authenticated transport", async () => {
     const target = captureProfileEditorTarget("default", "a");
