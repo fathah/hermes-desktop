@@ -19,7 +19,7 @@ const transport = vi.hoisted(() => ({
   home: "",
   replacementAcceptsToken: false,
   startedPorts: [] as number[],
-  startDashboard: (_port: number, _acceptsToken: boolean): void => {},
+  startDashboard: (_port: number): void => {},
 }));
 vi.mock("../src/main/locale", () => ({ getAppLocale: () => "en" }));
 vi.mock("child_process", async (original) => {
@@ -38,7 +38,7 @@ vi.mock("child_process", async (original) => {
       if (remoteCommand.includes("--skip-build")) {
         const port = Number(/--port\D+(\d+)/.exec(remoteCommand)?.[1]);
         transport.startedPorts.push(port);
-        transport.startDashboard(port, transport.replacementAcceptsToken);
+        transport.startDashboard(port);
         remoteCommand = "true";
       }
       // Every other command runs the production SSH bytes locally against a
@@ -59,10 +59,10 @@ import { sshEnsureDashboard } from "../src/main/ssh-remote";
 
 const itPosix = process.platform === "win32" ? it.skip : it;
 
-function dashboardFixture(acceptsToken: boolean): http.Server {
+function dashboardFixture(acceptsToken: () => boolean): http.Server {
   return http.createServer((req, res) => {
     const token = String(req.headers["x-hermes-session-token"] || "");
-    const ok = req.url === "/api/status" || (acceptsToken && token === TOKEN);
+    const ok = req.url === "/api/status" || (acceptsToken() && token === TOKEN);
     res.writeHead(ok ? 200 : 401, { "Content-Type": "application/json" });
     res.end(req.url === "/api/sessions?limit=1" ? '{"sessions":[]}' : "{}");
   });
@@ -90,8 +90,8 @@ describe("SSH dashboard replacement port persistence", () => {
     transport.home = mkdtempSync(join(tmpdir(), "hermes-ssh-dash-port-"));
     transport.startedPorts.length = 0;
     transport.replacementAcceptsToken = false;
-    transport.startDashboard = (port, acceptsToken) => {
-      const server = dashboardFixture(acceptsToken);
+    transport.startDashboard = (port) => {
+      const server = dashboardFixture(() => transport.replacementAcceptsToken);
       servers.push(server);
       void listen(server, port);
     };
@@ -109,7 +109,7 @@ describe("SSH dashboard replacement port persistence", () => {
 
     // An externally started dashboard owns the persisted port but rejects
     // this desktop's session token.
-    const stale = dashboardFixture(false);
+    const stale = dashboardFixture(() => false);
     servers.push(stale);
     stalePort = await listen(stale);
     envPath = join(hermesHome, ".env");
@@ -152,6 +152,29 @@ describe("SSH dashboard replacement port persistence", () => {
       expect(env).toContain(`HERMES_DESKTOP_DASHBOARD_PORT=${stalePort}\n`);
       expect(env).not.toContain(
         `HERMES_DESKTOP_DASHBOARD_PORT=${transport.startedPorts[0]}`,
+      );
+    },
+    20000,
+  );
+
+  // @lat: [[main-process#SSH dashboard transport#Retry a running replacement]]
+  itPosix(
+    "reuses a replacement when its protected endpoint recovers on retry",
+    async () => {
+      await expect(sshEnsureDashboard(config)).resolves.toBeNull();
+      const [replacement] = transport.startedPorts;
+      expect(readFileSync(envPath, "utf-8")).toContain(
+        `HERMES_DESKTOP_DASHBOARD_PORT=${stalePort}\n`,
+      );
+
+      transport.replacementAcceptsToken = true;
+      await expect(sshEnsureDashboard(config, "work")).resolves.toEqual({
+        port: replacement,
+        token: TOKEN,
+      });
+      expect(transport.startedPorts).toEqual([replacement]);
+      expect(readFileSync(envPath, "utf-8")).toContain(
+        `HERMES_DESKTOP_DASHBOARD_PORT=${replacement}\n`,
       );
     },
     20000,

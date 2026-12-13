@@ -313,6 +313,12 @@ A replacement dashboard port chosen around a stale or foreign service is written
 
 The regression test runs the production SSH commands locally against loopback fixtures, so it needs no SSH key, Hermes CLI, or remote host.
 
+### Retry a running replacement
+
+After a failed authentication probe, the next request checks the preferred port first, then retries the running replacement. The loopback test verifies that two profiles share one start and only a verified port is saved.
+
+The desktop keeps the candidate port in memory per machine for up to one minute. Successful connection, a change to the preferred port or a connection reset clears it.
+
 ## SSH api_server provisioning
 
 The gateway `/v1` chat path is the no-build SSH transport (and the only one on gateway-only installs that lack the dashboard web dist), but it requires the remote api_server to be configured — which SSH mode, unlike local mode, never did.
