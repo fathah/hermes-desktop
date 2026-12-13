@@ -255,7 +255,7 @@ OAuth catalogue subprocesses use the requested profile home. Their model lists a
 
 New MiniMax text choices prefer Flash on direct APIs, retain runtime-supported OAuth models, and preserve saved selections and media models.
 
-[[src/main/minimax-models.ts]] supplies `MiniMax-M3.1-Flash` first and `MiniMax-M3` second for direct global and China API suggestions. [[src/main/model-discovery.ts#discoverProviderModels]] returns these with `unsupported` status because a curated list does not verify credentials. [[src/main/registry.ts#fetchModelRegistry]] refreshes the same choices after the pinned registry snapshot passes integrity verification. Both models have a 1,000,000-token context window; these catalog values are not per-request generation budgets.
+[[src/main/minimax-models.ts]] supplies `MiniMax-M3.1-Flash` first followed by `MiniMax-M4` and `MiniMax-M3` for direct global and China API suggestions. [[src/main/model-discovery.ts#discoverProviderModels]] returns these with `unsupported` status because a curated list does not verify credentials. [[src/main/registry.ts#fetchModelRegistry]] refreshes the same choices after the pinned registry snapshot passes integrity verification. All three models have a 1,000,000-token context window; these catalog values are not per-request generation budgets.
 
 OAuth remains constrained by Hermes Agent's provider metadata. Its current catalog explicitly lists M3; the fallback therefore offers only `MiniMax-M3`. A successful runtime list containing Flash offers it before M3, without inventing Flash entitlement for global or China OAuth accounts. Known legacy text models and the Flash preview alias are omitted from MiniMax's own choices. Other IDs reported by MiniMax remain available.
 
@@ -568,3 +568,9 @@ AI Stupid Level CLI fallback forwards the selected profile's resolved key from i
 The real Setup form saves AI Stupid Level credentials and the chosen custom model to its selected profile, then real config readers reopen the files without changing another profile.
 
 An isolated fixture selects the preset and enters `auto-tooling` and a fake key. Actual config writers persist `custom`, the unchanged model ID, the endpoint and `AISTUPIDLEVEL_API_KEY`; fresh readers recover them and reverse branding remains AI Stupid Level.
+
+## Configuration write comment boundaries
+
+Replacing a configuration value removes the entire old scalar, including hashes inside plain URL fragments or quoted strings. Only a whitespace-separated comment outside the scalar is preserved.
+
+[[src/main/config.ts#inlineYamlValueLength]] handles escaped double quotes and doubled YAML single quotes for both nested and top-level updates. [[tests/config-value-paths.test.ts]] validates the resulting document with the YAML parser and checks sibling/comment preservation.

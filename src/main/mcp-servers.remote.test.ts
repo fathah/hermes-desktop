@@ -16,7 +16,8 @@ const { request, connection, target } = vi.hoisted(() => ({
 vi.mock("./hermes", () => ({
   getApiUrl: () => "http://r:9119",
   getRemoteAuthHeader: () => ({}),
-  isRemoteMode: () => true,
+  isRemoteMode: (conn = connection.current) =>
+    conn.mode === "remote" || conn.mode === "ssh",
 }));
 vi.mock("./config", () => ({
   getConnectionConfig: () => connection.current,
@@ -118,7 +119,7 @@ describe("remote MCP requests", () => {
     );
   });
 
-  // @lat: [[mcp-servers#SSH dashboard profile routing]]
+  // @lat: [[mcp-servers#SSH profile routing]]
   it("routes SSH reads and mutations to the selected profile", async () => {
     connection.current.mode = "ssh";
     const bare = vi.fn(async (input: string, init: RequestInit) => {
@@ -132,6 +133,7 @@ describe("remote MCP requests", () => {
     vi.stubGlobal("fetch", bare);
 
     expect(await listMcpServers()).toEqual([]);
+    expect(await listMcpServers("default")).toEqual([]);
     expect((await listMcpServers("work")).map(({ name }) => name)).toEqual([
       "linear",
     ]);
@@ -140,9 +142,14 @@ describe("remote MCP requests", () => {
     });
     expect(bare.mock.calls.map(([input]) => input)).toEqual([
       "http://r:9119/api/mcp/servers?profile=default",
+      "http://r:9119/api/mcp/servers?profile=default",
       "http://r:9119/api/mcp/servers?profile=work",
       "http://r:9119/api/mcp/servers/linear/enabled?profile=work",
     ]);
+    expect(bare).toHaveBeenLastCalledWith(
+      "http://r:9119/api/mcp/servers/linear/enabled?profile=work",
+      expect.objectContaining({ method: "PUT", body: '{"enabled":false}' }),
+    );
     expect(request).not.toHaveBeenCalled();
   });
 
