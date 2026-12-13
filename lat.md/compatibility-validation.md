@@ -94,6 +94,14 @@ Local and Remote are independent loopback sessions. The SSH case forwards throug
 
 The December 11 acceptance run passed eight live transport cases with exact Agent tags. Agent v0.23.1 passed standalone Local, token Remote, and loopback SSH. Agent v1.0.2 passed standalone Local and token Remote plus shared Local, token Remote, and named-profile SSH through the standalone relay. The shared cases also verified a model change against the scripted provider.
 
+### Concurrent shared viewers
+
+Two independent Desktop clients subscribe to the same shared session. Detaching the sender during a streamed reply must leave the other viewer subscribed to the same execution.
+
+The scripted provider withholds the final text until both clients have received the first segment, the gateway has acknowledged the sender's exact subscription detachment and Desktop has closed that socket. The other viewer must receive every delta, the matching completion and exactly one persisted reply. The test uses Chat's [[server-requests#Shared gateway session lifecycle|negotiated close adapter]].
+
+On December 13 the v1.0.3 release at `0d1146454c1f98757ec420f14ab480c29dc8367e` passed concurrent viewing, reconnect, queue and approval checks over loopback Local, token Remote and named-profile SSH on one disposable gateway. Standalone Local and token Remote passed separately. The same three shared cases passed against v1.0.2. These source runs use a scripted provider and do not qualify a new default installer pin.
+
 ## Fresh POSIX provisioning
 
 A separate macOS arm64 acceptance run executes the production verified installer in a confined temporary home, then checks Desktop's resolver against the genuinely provisioned managed runtime.
@@ -122,7 +130,7 @@ The packaged-app runner verifies archive bytes and drives the actual Electron UI
 
 Developer ID signing changes unpacked Mach-O binaries after ASAR header creation. `--expected-team-id` allows only the known better-sqlite3 Darwin prebuilds to differ after strict parent and file signature checks match that team; actual and header hashes remain recorded. All other files require exact header hashes.
 
-The runner retains screenshots, hash counts and a JSON report, with diagnostic logs on failure. `--preflight-only` runs only archive validation. This tier does not certify a signed installer, auto-update, external OAuth or external-host deployment; Local and SSH wire behavior remains covered by their separate live runners.
+The runner retains screenshots, hash counts and a JSON report, with diagnostic logs on failure. After renderer reload it expands Chats and matches the saved session's current sidebar title by its stored ID before clicking. `--preflight-only` runs only archive validation. This tier does not certify a signed installer, auto-update, external OAuth or external-host deployment; Local and SSH wire behavior remains covered by their separate live runners.
 
 Diagnostic WebSocket traces retain method, correlation, session and result-key metadata without frame bodies or credentials. Acceptance requires contract 8, one batched clarification answered with its matching request ID and one new conversation with restored final content; existing fixture conversations remain intact.
 
@@ -137,6 +145,8 @@ Optional `--mode=local --hermes-home=/absolute/temporary/home` uses an actual ma
 Local fixture configuration includes dummy custom-provider keys and a generated `API_SERVER_KEY`, matching normal Desktop setup without any user credentials. The required batched WebSocket request and matching response prevent a legacy fallback from satisfying acceptance.
 
 The 2026-11-11 macOS arm64 candidate passed both native UI modes against Agent v0.23.1, including native SQLite 3.53.4 and complete restored tool activity. The [acceptance record](../docs/compatibility-acceptance-2026-11-11.md) retains archive identity, per-mode reports and screenshot evidence.
+
+The 2026-12-11 macOS arm64 compatibility candidate passed the Local and direct token Remote packaged UI gates against Agent v1.0.2. Local used a freshly provisioned managed runtime at the exact pinned commit. The installer retried the products stage with pnpm's operation lock and cache confined to the fixture. Both modes verified persisted history through the sidebar after renderer reload, native SQLite, and clean diagnostics. This run used an unsigned local app bundle. Developer ID and notarization, Windows and Linux installation, and external OAuth-provider sign-in remain separate acceptance checks.
 
 The corrected 2026-11-12 signed CI candidate at `02f1a1b1` passed Local, direct token Remote and SSH UI acceptance serially, with nine checks per mode, inspected screenshots and independent cleanup audits. The [final record](../docs/compatibility-acceptance-2026-11-12.md) identifies the exact artifact and separate native installer/updater matrix.
 
