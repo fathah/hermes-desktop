@@ -60,9 +60,9 @@ export function buildMenu({ getMainWindow, openExternalUrl }: MenuDeps): void {
     {
       label: localizeDefinition("View"),
       submenu: [
-        { role: "resetZoom" },
-        { role: "zoomIn" },
-        { role: "zoomOut" },
+        { role: "resetZoom", accelerator: "CmdOrCtrl+0" },
+        { role: "zoomIn", accelerator: "CmdOrCtrl+=" },
+        { role: "zoomOut", accelerator: "CmdOrCtrl+-" },
         { type: "separator" },
         { role: "togglefullscreen" },
         ...(is.dev
