@@ -32,9 +32,29 @@ An expanded job shows its newest runs and bounded plain-text output, owned by th
 
 [[src/main/cronjobs.ts#listCronRuns]] and [[src/main/cronjobs.ts#getCronRunOutput]] resolve the existing main-issued editor target before reading and after deferred replies. Private settings and OAuth account changes revoke it. Dashboard reads include an explicit default or named profile, support resolved anonymous token dashboards and Basic proxies, and never fall back from OAuth failure to bare fetch.
 
-Remote output requires membership in the job's newest 100-run window before reading session messages. A 500-message page is marked partial; hidden display messages are omitted. The current Agent exposes cron sessions, not script-file output. Servers returning script-preview rows expose only a preview, always marked partial. Local history reads newest regular files without following file symlinks, with bounded previews and a 200,000-character output cap. SSH history is explicitly unsupported.
+Dashboard output requires membership in the job's newest 100-run window before reading session messages. A 500-message page is marked partial and hidden display messages are omitted. Remote and SSH script output rows expose only a preview, always marked partial.
 
 [[src/renderer/src/screens/Schedules/CronRunHistory.tsx#CronRunHistory]] cancels obsolete reads on configuration, profile, connection and open-run changes. Refresh reloads both the expanded list and open output. The Layout Schedules key follows connection, profile and semantic settings identity; display-label notifications preserve its pane.
+
+### Execution and delivery
+
+Agent reports a run's execution and delivery separately. A completed run can have a failed delivery. A failed execution keeps its own error even if the failure notice could not be sent.
+
+[[src/main/cronjobs.ts#normalizeRun]] projects only recognized terminal states and delivery outcomes from the dashboard's `execution_outcome`. [[src/shared/cronjobs.ts#CronRun]] carries them through preload. The server's `scheduler_owned` flag identifies a still-running session more precisely than recent activity.
+
+[[src/renderer/src/screens/Schedules/CronRunHistory.tsx#runLabel]] uses the job's latest terminal execution only when its ID matches the run's `cron_execution_id`. A settled delivery can supersede a pending one for that exact attempt. Neither a timestamp nor row order can transfer a result between attempts. Legacy rows without evidence remain unlabelled.
+
+Schedule cards use `last_status` for the last run's pending or failed delivery. Only a failed delivery shows `last_delivery_error`. The named SSH command path also recognizes the Agent's corresponding human-readable summaries. The translated destination label identifies the configured target without promising that it received a message.
+
+An isolated v1.0.3 check seeded completed sessions and delivery outcomes in Agent's SQLite stores. The Agent route and the renderer both reflected a queued delivery settling to failed, preserving the successful execution and the independent outcomes of newer and older runs. No external delivery service was contacted.
+
+### Connected dashboards
+
+Local and SSH history can read the selected profile's existing authenticated dashboard without starting a process or changing the tunnel. Direct Remote retains its own authenticated request path.
+
+[[src/main/dashboard.ts#existingDashboardReader]] captures the current managed process or verified SSH endpoint for the entire read. Each request checks that the owner still matches, including the tunnel generation, settings and active connection. An unavailable SSH dashboard leaves history unsupported.
+
+Local saved output files have no execution IDs. They retain the bounded file reader with regular-file checks, symlink refusal and a 200,000-character output cap. They appear separately when the local Agent returns sessions and remain accessible without a running dashboard.
 
 ## Inbox delivery
 
@@ -169,6 +189,38 @@ OAuth HTTP errors preserve status and HTML classification from headers or body s
 ### Gateway token validation
 
 A gateway public health response cannot validate a token; connection tests require protected model access with the candidate Bearer token before declaring the gateway connection successful.
+
+### Per-run verdicts
+
+Mixed dashboard history keeps each execution and delivery result on its own row. Malformed fields, unrelated data and job-level status cannot invent a result.
+
+### Last delivery status
+
+The job list retains a delivery reason independently of run errors and recognizes the named SSH command's queued and failed delivery messages.
+
+### Connected session history
+
+Local and SSH history share the selected profile across membership and output reads. Switching connections while a read is pending revokes the result.
+
+### Independent saved files
+
+Local session outcomes never transfer to similarly named output files. Files remain readable when the dashboard becomes unavailable.
+
+### History tunnel replacement
+
+A real HTTP fixture verifies session-token authentication on the existing tunnel and rejects both in-flight and subsequent reads when the tunnel generation changes.
+
+### Delivery labels
+
+Completed, delivered, queued, suppressed, undelivered, failed, missed and cancelled runs remain distinguishable in one list. Undelivered results still open normally.
+
+### Matching delivery updates
+
+A refreshed job can settle a pending delivery for its own exact execution while other queued runs, live sessions and saved files retain their independent state.
+
+### Job delivery warnings
+
+The schedule card shows a current delivery error separately from earlier history. A queued delivery has no failure icon or stale error details.
 
 ### History profile and authentication
 

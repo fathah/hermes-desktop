@@ -38,6 +38,10 @@ const sharedGateway = args["shared-gateway"] === true;
 const namedProfile = "compat-ssh";
 const approvalMarker = "compat-approval-canary";
 const alternateModel = "compat-local-alternate";
+const viewerPrompt = "compat shared viewer check";
+const replyStart = "The shared reply has started.\n";
+const replyEnd = "The other viewer is still here.";
+let viewerGate;
 const env = {
   PATH: process.env.PATH,
   LANG: "en_US.UTF-8",
@@ -246,6 +250,19 @@ const provider = http.createServer(async (request, response) => {
       object: "chat.completion.chunk",
       choices: [{ index: 0, delta, finish_reason }],
     });
+    if (viewerGate && String(userText).includes(viewerPrompt)) {
+      // Never race a sleep against gateway startup or token batching. The
+      // second half cannot exist until both viewers saw the first half.
+      const send = (chunk) =>
+        response.write(`data: ${JSON.stringify(chunk)}\n\n`);
+      send(frame({ role: "assistant" }));
+      send(frame({ content: replyStart }));
+      await viewerGate.promise;
+      send(frame({ content: replyEnd }));
+      send(frame({}, "stop"));
+      response.end("data: [DONE]\n\n");
+      return;
+    }
     for (const chunk of [
       frame({ role: "assistant" }),
       frame(
@@ -479,12 +496,16 @@ async function runSharedMode(mode, upstreamPort, token, profile) {
       ),
     "Agent called the selected model with the clarification result",
   );
-  const detached = await second.request("session.close", {
-    session_id: session.session_id,
-  });
-  assert.equal(detached.detached, true);
-  assert.equal(detached.subscription_id, saved.subscription_id);
-  second.close();
+  second.activateServerRequests(saved.session_id);
+  await verifySharedViewers(
+    mode,
+    upstreamPort,
+    token,
+    profile,
+    second,
+    saved,
+    replayed,
+  );
   await verifyPendingApproval(mode, upstreamPort, token, profile);
   report.checks.push({
     mode,
@@ -495,8 +516,97 @@ async function runSharedMode(mode, upstreamPort, token, profile) {
     clarificationReplayed: true,
     approvalReplayedAndDenied: true,
     bothRepliesPersistedOnce: true,
+    secondViewerStreamedAfterDetach: true,
     detached: true,
   });
+}
+
+async function detachViewer(client, session) {
+  assert.equal(client.usesSessionAuthority, true);
+  assert.ok(session.subscription_id);
+  // Exercise the same adapter as Chat. It must send session.detach on the
+  // wire, scoped to the subscription most recently adopted on this socket.
+  const result = await client.request("session.close", {
+    session_id: session.session_id,
+  });
+  assert.equal(result.detached, true);
+  assert.equal(result.session_id, session.session_id);
+  assert.equal(result.subscription_id, session.subscription_id);
+  client.close();
+}
+
+// @lat: [[compatibility-validation#Actual Agent chat loop#Concurrent shared viewers]]
+async function verifySharedViewers(
+  mode,
+  port,
+  token,
+  profile,
+  sender,
+  session,
+  events,
+) {
+  const session_id = session.session_id;
+  const received = [];
+  const viewer = await connectClient(
+    port,
+    token,
+    (event) => received.push(event),
+    profile,
+  );
+  const attached = await viewer.request("session.resume", { session_id });
+  assert.equal(attached.session_id, session_id);
+  assert.ok(attached.subscription_id);
+  assert.notEqual(attached.subscription_id, session.subscription_id);
+  viewer.activateServerRequests(session_id);
+  const streamed = (list) =>
+    list
+      .filter(
+        (event) =>
+          event.session_id === session_id && event.type === "message.delta",
+      )
+      .map((event) => event.payload.text)
+      .join("");
+  const start = events.length;
+  viewerGate = Promise.withResolvers();
+  try {
+    await sender.request("prompt.submit", {
+      session_id,
+      submission_id: randomUUID(),
+      text: viewerPrompt,
+    });
+    await until(
+      () =>
+        [events.slice(start), received].every((list) =>
+          streamed(list).includes(replyStart.trim()),
+        ),
+      `${mode} first reply segment on both viewers`,
+    );
+    await detachViewer(sender, session);
+  } finally {
+    viewerGate.resolve();
+    viewerGate = undefined;
+  }
+  const completion = await until(
+    () =>
+      received.find(
+        (event) =>
+          event.session_id === session_id && event.type === "message.complete",
+      ),
+    `${mode} remaining viewer completion`,
+  );
+  assert.equal(completion.payload.status, "complete");
+  assert.equal(completion.payload.text, replyStart + replyEnd);
+  assert.equal(streamed(received), replyStart + replyEnd);
+  const saved = await viewer.request("session.resume", { session_id });
+  assert.equal(
+    saved.messages.filter(
+      (message) =>
+        message.role === "assistant" &&
+        message.content === replyStart + replyEnd,
+    ).length,
+    1,
+  );
+  await detachViewer(viewer, saved);
 }
 
 async function verifyPendingApproval(mode, upstreamPort, token, profile) {
@@ -562,8 +672,7 @@ async function verifyPendingApproval(mode, upstreamPort, token, profile) {
     : path.join(home, approvalMarker);
   if (process.platform !== "win32")
     assert.equal(fs.statSync(marker).mode & 0o777, 0o600);
-  await second.request("session.close", { session_id: session.session_id });
-  second.close();
+  await detachViewer(second, resumed);
 }
 
 async function waitForBackend(backend, port, token, requireProfiles) {

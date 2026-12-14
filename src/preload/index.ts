@@ -8,6 +8,11 @@ import type {
   SpeechConfigSetting,
   SynthesizedSpeech,
 } from "../shared/minimax-speech";
+import type {
+  CronJob,
+  CronRunOutputResult,
+  CronRunsResult,
+} from "../shared/cronjobs";
 import type { ProfileEditorTarget } from "../shared/profile-editor-target";
 import type { ProviderRequestTarget } from "../shared/provider-target";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
@@ -1738,24 +1743,8 @@ const hermesAPI = {
   listCronJobs: (
     includeDisabled?: boolean,
     profile?: string,
-  ): Promise<
-    Array<{
-      id: string;
-      name: string;
-      schedule: string;
-      prompt: string;
-      state: "active" | "paused" | "completed";
-      enabled: boolean;
-      next_run_at: string | null;
-      last_run_at: string | null;
-      last_status: string | null;
-      last_error: string | null;
-      repeat: { times: number | null; completed: number } | null;
-      deliver: string[];
-      skills: string[];
-      script: string | null;
-    }>
-  > => ipcRenderer.invoke("list-cron-jobs", includeDisabled, profile),
+  ): Promise<CronJob[]> =>
+    ipcRenderer.invoke("list-cron-jobs", includeDisabled, profile),
 
   createCronJob: (
     schedule: string,
@@ -1796,36 +1785,14 @@ const hermesAPI = {
     limit?: number,
     profile?: string,
     target?: ProfileEditorTarget,
-  ): Promise<{
-    success: boolean;
-    runs: Array<{
-      id: string;
-      source: string;
-      started_at: number | string | null;
-      ended_at: number | string | null;
-      title: string;
-      preview: string;
-      message_count: number;
-      input_tokens: number | null;
-      output_tokens: number | null;
-      is_active: boolean;
-    }>;
-    error?: string;
-    unsupported?: boolean;
-  }> => ipcRenderer.invoke("list-cron-runs", jobId, limit, profile, target),
+  ): Promise<CronRunsResult> =>
+    ipcRenderer.invoke("list-cron-runs", jobId, limit, profile, target),
   getCronRunOutput: (
     jobId: string,
     runId: string,
     profile?: string,
     target?: ProfileEditorTarget,
-  ): Promise<{
-    success: boolean;
-    output: string;
-    partial?: boolean;
-    truncated?: boolean;
-    error?: string;
-    unsupported?: boolean;
-  }> =>
+  ): Promise<CronRunOutputResult> =>
     ipcRenderer.invoke("get-cron-run-output", jobId, runId, profile, target),
 
   triggerCronJob: (

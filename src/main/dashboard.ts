@@ -730,6 +730,56 @@ export async function getDashboardStatus(
   };
 }
 
+function existingSshDashboard(
+  config: ConnectionConfig,
+  connectionId: unknown,
+): DashboardConnection | undefined {
+  const cached = readySshDashboard;
+  if (
+    config.sshChatTransport === "legacy" ||
+    inactiveSshDashboardStatus(config, connectionId) ||
+    !cached ||
+    cached.tunnelGeneration !== getSshTunnelGeneration() ||
+    cached.connection.baseUrl !== getSshTunnelUrl() ||
+    cached.revision !== providerTargetRevision(config)
+  )
+    return;
+  return cached.connection;
+}
+
+/** Capture one already-connected dashboard for related main-process reads.
+ * Never start a process, discover a new port or move an SSH tunnel. */
+export function existingDashboardReader(
+  config: ConnectionConfig,
+  profile: string,
+  connectionId: string,
+): ((path: string) => Promise<unknown>) | undefined {
+  const current = (): DashboardConnection | undefined => {
+    if (shutdownStarted) return;
+    if (config.mode === "ssh")
+      return existingSshDashboard(config, connectionId);
+    if (config.mode === "local")
+      return getManagedDashboard(profile)?.connection;
+    return;
+  };
+  const connection = current();
+  if (!connection) return;
+  const check = (): void => {
+    if (current() !== connection)
+      throw new Error("Agent dashboard changed. Reload history.");
+  };
+  return async (path) => {
+    check();
+    const data = await requestJson(
+      connection.baseUrl + path,
+      connection.token,
+      10000,
+    );
+    check();
+    return data;
+  };
+}
+
 export async function freshDashboardWebSocketUrl(
   profile?: string,
   connectionId?: unknown,
@@ -745,20 +795,12 @@ export async function freshDashboardWebSocketUrl(
     throw new Error("Dashboard transport is disabled.");
   }
   if (existingOnly && config.mode === "ssh") {
-    const cached = readySshDashboard;
-    if (
-      inactiveSshDashboardStatus(config, connectionId) ||
-      !cached ||
-      cached.tunnelGeneration !== getSshTunnelGeneration() ||
-      cached.connection.baseUrl !== getSshTunnelUrl() ||
-      cached.revision !== providerTargetRevision(config)
-    ) {
-      throw new Error("No active SSH dashboard.");
-    }
+    const connection = existingSshDashboard(config, connectionId);
+    if (!connection) throw new Error("No active SSH dashboard.");
     const url = dashboardWsUrl(
-      cached.connection.baseUrl,
-      cached.connection.token,
-      profile ?? cached.connection.profile,
+      connection.baseUrl,
+      connection.token,
+      profile ?? connection.profile,
     );
     return dashboardWebSocketUrlForRenderer(url);
   }

@@ -1,9 +1,9 @@
-// Reviewed Hermes Agent v0.23.1: pin both bootstrap bytes and the fresh-install
+// Reviewed Hermes Agent v1.0.2: pin both bootstrap bytes and the fresh-install
 // Agent baseline. Existing newer installs retain upstream's rollback guard.
 // @lat: [[installer-runtime#Reviewed installation baseline]]
-export const PINNED_INSTALL_COMMIT = "3b421578588243f920886e6fe79a6faa87ea026e";
+export const PINNED_INSTALL_COMMIT = "750c82d8c6ea29fe0d431cd71d4baef86692eb64";
 export const PINNED_INSTALL_SHA256 =
-  "abf338605dae6dd28d101673ac6aed7995c955745db46d47676bc591a7957209";
+  "834210f073bf44b46d7831cb909287a5582de9dcad322c76e8fd7a70339faa39";
 export const INSTALLER_VERIFICATION_FAILED = 87;
 
 function shellQuote(value: string): string {

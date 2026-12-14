@@ -4,7 +4,7 @@ import {
 } from "./installer-download";
 
 export const PINNED_WINDOWS_INSTALL_SHA256 =
-  "44bb5b021498c0bba95f77ac30b6c4676f3ffb7aa92ea48c731cd0940e941cdc";
+  "22b86db2382109b13bfd2de63e5c7c36c8e87a94dde6444f623ebd6570556ecc";
 function psQuote(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
 }
