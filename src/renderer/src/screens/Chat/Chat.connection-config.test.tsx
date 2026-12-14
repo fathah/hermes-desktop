@@ -1416,3 +1416,50 @@ it("only opens find on the active run and treats query punctuation literally", a
   fireEvent.click(screen.getByTitle("chat.searchClose"));
   expect(screen.queryByRole("searchbox")).toBeNull();
 });
+
+// @lat: [[main-process#App Chrome Helpers#Message copy target]]
+it("copies the original bubble as raw Markdown after scrolling and discards stale menu targets", async () => {
+  const { api } = await fixture();
+  const chat = (active: boolean): React.JSX.Element => (
+    <Chat
+      active={active}
+      runId="run"
+      connectionId="a"
+      profile="work"
+      initialMessages={[
+        { role: "user", id: "1", content: "**original question**" },
+        { role: "agent", id: "2", content: "*other answer*" },
+      ]}
+    />
+  );
+  const view = render(chat(true));
+  const user = await screen.findByText("original question");
+  const agent = screen.getByText("other answer");
+  const copy = (): void => api.onContextMenuCopyMessage.mock.lastCall![0]();
+
+  fireEvent.contextMenu(user);
+  fireEvent.scroll(view.container.querySelector(".chat-messages")!);
+  copy();
+  expect(api.copyToClipboard).toHaveBeenCalledExactlyOnceWith(
+    "**original question**",
+  );
+  fireEvent.contextMenu(agent);
+  copy();
+  expect(api.copyToClipboard).toHaveBeenLastCalledWith("*other answer*");
+
+  fireEvent.contextMenu(user);
+  api.onContextMenuSelectBubble.mock.lastCall![0]({ x: 1, y: 2 });
+  expect(window.getSelection()?.toString()).toBe("original question");
+  window.getSelection()?.removeAllRanges();
+
+  fireEvent.contextMenu(agent);
+  fireEvent.contextMenu(view.container.querySelector("textarea")!);
+  copy();
+  fireEvent.contextMenu(user);
+  const oldCopy = api.onContextMenuCopyMessage.mock.lastCall![0];
+  view.rerender(chat(false));
+  view.rerender(chat(true));
+  oldCopy();
+  copy();
+  expect(api.copyToClipboard).toHaveBeenCalledTimes(2);
+});

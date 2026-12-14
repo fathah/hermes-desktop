@@ -842,6 +842,13 @@ const hermesAPI = {
     return () => ipcRenderer.removeListener("context-menu-copy-chat", handler);
   },
 
+  onContextMenuCopyMessage: (callback: () => void): (() => void) => {
+    const handler = (): void => callback();
+    ipcRenderer.on("context-menu-copy-message", handler);
+    return () =>
+      ipcRenderer.removeListener("context-menu-copy-message", handler);
+  },
+
   onContextMenuSelectBubble: (
     callback: (point: { x: number; y: number }) => void,
   ): (() => void) => {

@@ -52,6 +52,18 @@ Menu, updater, and context-menu behavior live in focused modules.
 
 Release builds keep a Help-menu Developer Tools toggle as a production diagnostics escape hatch without changing renderer sandbox or Node isolation.
 
+### Native message menu
+
+Right-clicking a chat bubble offers **Copy message** in the existing native menu alongside selection and full-chat actions. Editable fields retain the standard cut, copy and paste commands.
+
+[[src/main/app/context-menu.ts#showChatContextMenu]] uses the localized message label. The command signals the active renderer through preload without passing message data to the menu.
+
+### Message copy target
+
+[[src/renderer/src/screens/Chat/Chat.tsx#Chat]] captures the original bubble, message ID and raw Markdown at right-click time. Scrolling during the menu cannot retarget the copy or bubble selection.
+
+Changing tabs or sessions, replacing the original bubble, and opening a different menu invalidate the previous target. The existing copy button and full-chat exports stay available.
+
 ### Application menu locale
 
 The main process rebuilds the application menu after a locale change is saved. Saving the same locale again leaves the existing menu in place.

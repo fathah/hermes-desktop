@@ -39,6 +39,7 @@ import {
 import { useI18n } from "../../components/useI18n";
 import { useChatPreferences } from "../../components/ChatPreferencesProvider";
 import { buildChatTranscript } from "./transcriptUtils";
+import { isBubbleMessage } from "./chatMessages";
 import { ConfigHealthBanner } from "../../components/ConfigHealthBanner";
 import FollowUsModal from "../../components/FollowUsModal";
 import type { Attachment } from "../../../../shared/attachments";
@@ -720,36 +721,63 @@ function Chat({
     });
   }, [active, messagesRef]);
 
-  // "Select All" on a message (issue #298): the native selectAll role would
-  // select the entire window, so scope it to the .chat-bubble under the
-  // cursor — the user can then Copy that message.
+  // Capture the original bubble before Electron opens the native menu. A
+  // streaming transcript can move another row under the pointer in the meantime.
   useEffect(() => {
     if (!active) return;
-    return window.hermesAPI.onContextMenuSelectBubble(({ x, y }) => {
-      const bubble = document.elementFromPoint(x, y)?.closest(".chat-bubble");
-      if (!bubble) return;
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      selection?.selectAllChildren(bubble);
-    });
-  }, [active]);
-
-  // Restrict the native context menu to chat bubbles and editable fields
-  // so it doesn't appear on random UI chrome (sessions list, settings, etc.).
-  useEffect(() => {
-    if (!active) return;
+    let pending: { bubble: HTMLElement; id: string; text: string } | null =
+      null;
     const onContextMenu = (e: MouseEvent): void => {
+      pending = null;
       const target = e.target as Element | null;
-      const inBubble = target?.closest(".chat-bubble") != null;
-      const inEditable =
-        target?.closest("input, textarea, [contenteditable='true']") != null;
-      if (!inBubble && !inEditable) {
+      if (target?.closest("input, textarea, [contenteditable='true']")) return;
+      const bubble = target?.closest<HTMLElement>(".chat-bubble");
+      const id = bubble?.dataset.chatMessageId;
+      if (!bubble || !id || !containerRef.current?.contains(bubble)) {
         e.preventDefault();
+        return;
       }
+      const message = messagesRef.current.find((row) => row.id === id);
+      if (message && isBubbleMessage(message))
+        pending = { bubble, id, text: message.content || message.error || "" };
     };
+    const takeTarget = (): typeof pending => {
+      const current = pending;
+      pending = null;
+      if (
+        !current ||
+        !containerRef.current?.contains(current.bubble) ||
+        current.bubble.dataset.chatMessageId !== current.id
+      )
+        return null;
+      return current;
+    };
+    const stopCopy = window.hermesAPI.onContextMenuCopyMessage(() => {
+      const text = takeTarget()?.text;
+      if (text)
+        void window.hermesAPI
+          .copyToClipboard(text)
+          .catch(() => toast.error(t("common.errorTitle")));
+    });
+    const stopSelect = window.hermesAPI.onContextMenuSelectBubble(() => {
+      const target = takeTarget();
+      if (target) window.getSelection()?.selectAllChildren(target.bubble);
+    });
     document.addEventListener("contextmenu", onContextMenu);
-    return () => document.removeEventListener("contextmenu", onContextMenu);
-  }, [active]);
+    return () => {
+      pending = null;
+      stopCopy();
+      stopSelect();
+      document.removeEventListener("contextmenu", onContextMenu);
+    };
+  }, [
+    active,
+    containerRef,
+    messagesRef,
+    connectionRevision,
+    hermesSessionId,
+    t,
+  ]);
 
   const addAgentMessage = useCallback(
     (content: string) => {

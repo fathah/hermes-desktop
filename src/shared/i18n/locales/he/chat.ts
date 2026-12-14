@@ -1,4 +1,5 @@
 export default {
+  copyMessage: "העתקת הודעה",
   searchPlaceholder: "חיפוש בהודעות…",
   searchPrev: "התוצאה הקודמת",
   searchNext: "התוצאה הבאה",

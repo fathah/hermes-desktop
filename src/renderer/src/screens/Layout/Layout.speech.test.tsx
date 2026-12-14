@@ -183,6 +183,7 @@ beforeEach(() => {
       setSessionContextFolder: vi.fn().mockResolvedValue(true),
       setSessionModelOverride: vi.fn().mockResolvedValue(true),
       onContextMenuCopyChat: listeners,
+      onContextMenuCopyMessage: listeners,
       onContextMenuSelectBubble: listeners,
       onUpdateAvailable: listeners,
       onUpdateDownloadProgress: listeners,
