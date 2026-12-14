@@ -30,6 +30,7 @@ export const PROVIDER_BASE_URLS: Record<string, string> = {
   api_route: "https://global.api-route.com/v1",
   martllm: "https://api.martllm.com/v1",
   standardcompute: "https://api.stdcmpt.com/v1",
+  atmorouter: "https://atmorouter.dev/v1",
   runcrate: "https://api.runcrate.ai/v1",
   cheaperinference: "https://api.cheaperinference.com/v1",
   opper: "https://api.opper.ai/v3/compat",

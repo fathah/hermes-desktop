@@ -59,6 +59,11 @@ export const URL_KEY_MAP: ReadonlyArray<UrlKeyMapping> = [
     matchHostname: true,
   },
   {
+    pattern: /^atmorouter\.dev$/i,
+    envKey: "ATMOROUTER_API_KEY",
+    matchHostname: true,
+  },
+  {
     pattern: /^api\.runcrate\.ai$/i,
     envKey: "RUNCRATE_API_KEY",
     matchHostname: true,
@@ -195,6 +200,7 @@ export const OPENAI_COMPAT_PROVIDERS: ReadonlySet<string> = new Set([
   "api_route",
   "martllm",
   "standardcompute",
+  "atmorouter",
   "runcrate",
   "cheaperinference",
   "opper",
