@@ -1,4 +1,9 @@
 export default {
+  searchPlaceholder: "Пошук у паведамленнях…",
+  searchPrev: "Папярэдняе супадзенне",
+  searchNext: "Наступнае супадзенне",
+  searchClose: "Закрыць пошук",
+  searchNoMatch: "Няма супадзенняў",
   title: "Новы чат",
   sessionTitle: "Сесія {{id}}",
   noModel: "Мадэль не зададзена",

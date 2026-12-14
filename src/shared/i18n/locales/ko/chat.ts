@@ -1,4 +1,9 @@
 export default {
+  searchPlaceholder: "메시지 검색…",
+  searchPrev: "이전 일치 항목",
+  searchNext: "다음 일치 항목",
+  searchClose: "검색 닫기",
+  searchNoMatch: "일치 항목 없음",
   title: "새 채팅",
   sessionTitle: "세션 {{id}}",
   noModel: "모델이 설정되지 않음",

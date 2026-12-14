@@ -1,4 +1,9 @@
 export default {
+  searchPlaceholder: "البحث في الرسائل…",
+  searchPrev: "التطابق السابق",
+  searchNext: "التطابق التالي",
+  searchClose: "إغلاق البحث",
+  searchNoMatch: "لا توجد تطابقات",
   showEarlierMessages: "عرض {{count}} رسالة سابقة",
   title: "محادثة جديدة",
   sessionTitle: "الجلسة {{id}}",

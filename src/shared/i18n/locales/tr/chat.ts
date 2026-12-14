@@ -105,6 +105,11 @@ export default {
     version: "Hermes sürümünü göster",
   },
   queued: "{{count}} mesaj sırada — ajan işini bitirince gönderilecek",
+  searchPlaceholder: "Mesajlarda ara...",
+  searchPrev: "Önceki",
+  searchNext: "Sonraki",
+  searchClose: "Kapat",
+  searchNoMatch: "Eşleşme yok",
   queuedCancel: "Sıradan kaldır",
   copyMessage: "Mesajı kopyala",
   worktree: {

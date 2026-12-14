@@ -1,4 +1,10 @@
 export default {
+  copyMessage: "העתקת הודעה",
+  searchPlaceholder: "חיפוש בהודעות…",
+  searchPrev: "התוצאה הקודמת",
+  searchNext: "התוצאה הבאה",
+  searchClose: "סגירת החיפוש",
+  searchNoMatch: "אין תוצאות",
   showEarlierMessages: "הצג {{count}} הודעות קודמות",
   title: "צ'אט חדש",
   sessionTitle: "סשן {{id}}",

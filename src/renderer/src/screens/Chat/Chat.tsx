@@ -1,8 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import toast from "react-hot-toast";
 import { Zap, Globe } from "lucide-react";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { ChatEmptyState } from "./ChatEmptyState";
+import { ChatSearchBar } from "./ChatSearchBar";
+import { findChatMatch, highlightChatMatch } from "./chatSearch";
 import { MessageList } from "./MessageList";
 import { ModelPicker } from "./ModelPicker";
 import { ReasoningEffortPicker } from "./ReasoningEffortPicker";
@@ -30,6 +39,7 @@ import {
 import { useI18n } from "../../components/useI18n";
 import { useChatPreferences } from "../../components/ChatPreferencesProvider";
 import { buildChatTranscript } from "./transcriptUtils";
+import { isBubbleMessage } from "./chatMessages";
 import { ConfigHealthBanner } from "../../components/ConfigHealthBanner";
 import FollowUsModal from "../../components/FollowUsModal";
 import type { Attachment } from "../../../../shared/attachments";
@@ -305,6 +315,11 @@ function Chat({
     };
   }, []);
   const [queuedMessages, setQueuedMessages] = useState<QueuedMessage[]>([]);
+  // Session search (Ctrl+F / Cmd+F)
+  const searchInput = useRef<HTMLInputElement>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchMatchIndex, setSearchMatchIndex] = useState(0);
   const activeTurnRef = useRef<ActiveTurn | null>(null);
   const dashboardChatEnabled = dashboardChatEnabledForConnection(
     import.meta.env.VITE_HERMES_DESKTOP_DASHBOARD_CHAT,
@@ -463,17 +478,23 @@ function Chat({
     };
   }, [connectionId, setConnectionAuthority]);
 
-  const { containerRef, contentRef, bottomRef, isFollowing, jumpToLatest } =
-    useChatScroll(
-      messages,
-      JSON.stringify([
-        runId,
-        connectionId,
-        profile,
-        hermesSessionId,
-        connectionRevision,
-      ]),
-    );
+  const {
+    containerRef,
+    contentRef,
+    bottomRef,
+    isFollowing,
+    jumpToLatest,
+    pauseFollowing,
+  } = useChatScroll(
+    messages,
+    JSON.stringify([
+      runId,
+      connectionId,
+      profile,
+      hermesSessionId,
+      connectionRevision,
+    ]),
+  );
   const modelConfig = useModelConfig(profile);
   const { reload: reloadModelConfig, selectModel } = modelConfig;
   const chatCurrentModel =
@@ -651,6 +672,25 @@ function Chat({
         e.preventDefault();
         onNewChat?.();
       }
+      // Ctrl/Cmd+F — open in-session search
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        e.key?.toLowerCase() === "f" &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.isComposing &&
+        !e.defaultPrevented &&
+        !Array.from(
+          document.querySelectorAll(
+            '.models-modal-overlay, .app-modal-content, [role="dialog"][aria-modal="true"]',
+          ),
+        ).some((dialog) => dialog.getClientRects().length > 0)
+      ) {
+        e.preventDefault();
+        setSearchOpen(true);
+        searchInput.current?.focus();
+        searchInput.current?.select();
+      }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -685,36 +725,63 @@ function Chat({
     });
   }, [active, messagesRef]);
 
-  // "Select All" on a message (issue #298): the native selectAll role would
-  // select the entire window, so scope it to the .chat-bubble under the
-  // cursor — the user can then Copy that message.
+  // Capture the original bubble before Electron opens the native menu. A
+  // streaming transcript can move another row under the pointer in the meantime.
   useEffect(() => {
     if (!active) return;
-    return window.hermesAPI.onContextMenuSelectBubble(({ x, y }) => {
-      const bubble = document.elementFromPoint(x, y)?.closest(".chat-bubble");
-      if (!bubble) return;
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      selection?.selectAllChildren(bubble);
-    });
-  }, [active]);
-
-  // Restrict the native context menu to chat bubbles and editable fields
-  // so it doesn't appear on random UI chrome (sessions list, settings, etc.).
-  useEffect(() => {
-    if (!active) return;
+    let pending: { bubble: HTMLElement; id: string; text: string } | null =
+      null;
     const onContextMenu = (e: MouseEvent): void => {
+      pending = null;
       const target = e.target as Element | null;
-      const inBubble = target?.closest(".chat-bubble") != null;
-      const inEditable =
-        target?.closest("input, textarea, [contenteditable='true']") != null;
-      if (!inBubble && !inEditable) {
+      if (target?.closest("input, textarea, [contenteditable='true']")) return;
+      const bubble = target?.closest<HTMLElement>(".chat-bubble");
+      const id = bubble?.dataset.chatMessageId;
+      if (!bubble || !id || !containerRef.current?.contains(bubble)) {
         e.preventDefault();
+        return;
       }
+      const message = messagesRef.current.find((row) => row.id === id);
+      if (message && isBubbleMessage(message))
+        pending = { bubble, id, text: message.content || message.error || "" };
     };
+    const takeTarget = (): typeof pending => {
+      const current = pending;
+      pending = null;
+      if (
+        !current ||
+        !containerRef.current?.contains(current.bubble) ||
+        current.bubble.dataset.chatMessageId !== current.id
+      )
+        return null;
+      return current;
+    };
+    const stopCopy = window.hermesAPI.onContextMenuCopyMessage(() => {
+      const text = takeTarget()?.text;
+      if (text)
+        void window.hermesAPI
+          .copyToClipboard(text)
+          .catch(() => toast.error(t("common.errorTitle")));
+    });
+    const stopSelect = window.hermesAPI.onContextMenuSelectBubble(() => {
+      const target = takeTarget();
+      if (target) window.getSelection()?.selectAllChildren(target.bubble);
+    });
     document.addEventListener("contextmenu", onContextMenu);
-    return () => document.removeEventListener("contextmenu", onContextMenu);
-  }, [active]);
+    return () => {
+      pending = null;
+      stopCopy();
+      stopSelect();
+      document.removeEventListener("contextmenu", onContextMenu);
+    };
+  }, [
+    active,
+    containerRef,
+    messagesRef,
+    connectionRevision,
+    hermesSessionId,
+    t,
+  ]);
 
   const addAgentMessage = useCallback(
     (content: string) => {
@@ -743,6 +810,9 @@ function Chat({
   );
 
   const handleClear = useCallback(() => {
+    setSearchOpen(false);
+    setSearchQuery("");
+    setSearchMatchIndex(0);
     if (isLoading) {
       window.hermesAPI.abortChat(runId, connectionId);
       setIsLoading(false);
@@ -1090,6 +1160,70 @@ function Chat({
     chatInputRef.current?.setText(text);
   }, []);
 
+  const { count: totalMatches, match } = useMemo(
+    () =>
+      findChatMatch(
+        messages,
+        active && searchOpen ? searchQuery : "",
+        searchMatchIndex,
+      ),
+    [messages, active, searchOpen, searchQuery, searchMatchIndex],
+  );
+  const safeMatchIndex = Math.min(
+    searchMatchIndex,
+    Math.max(0, totalMatches - 1),
+  );
+  const matchId = match?.id;
+  const ordinal = match?.ordinal;
+  const matchText = match?.text;
+  const sourceCount = match?.sourceCount;
+  useLayoutEffect(() => {
+    if (
+      matchId === undefined ||
+      ordinal === undefined ||
+      sourceCount === undefined
+    )
+      return;
+    const bubble = Array.from(
+      contentRef.current?.querySelectorAll<HTMLElement>(
+        "[data-chat-message-id]",
+      ) ?? [],
+    ).find((element) => element.dataset.chatMessageId === matchId);
+    if (!bubble) return;
+    pauseFollowing();
+    bubble.scrollIntoView({ block: "center", behavior: "instant" });
+    return highlightChatMatch(bubble, searchQuery, ordinal, sourceCount);
+  }, [
+    contentRef,
+    matchId,
+    ordinal,
+    matchText,
+    sourceCount,
+    searchQuery,
+    pauseFollowing,
+  ]);
+
+  const handleSearchClose = useCallback(() => {
+    setSearchOpen(false);
+    setSearchQuery("");
+    setSearchMatchIndex(0);
+    chatInputRef.current?.focus();
+  }, []);
+
+  const handleSearchPrev = useCallback(() => {
+    if (totalMatches)
+      setSearchMatchIndex((safeMatchIndex + totalMatches - 1) % totalMatches);
+  }, [safeMatchIndex, totalMatches]);
+
+  const handleSearchNext = useCallback(() => {
+    if (totalMatches) setSearchMatchIndex((safeMatchIndex + 1) % totalMatches);
+  }, [safeMatchIndex, totalMatches]);
+
+  const handleSearchQueryChange = useCallback((q: string) => {
+    setSearchQuery(q);
+    setSearchMatchIndex(0);
+  }, []);
+
   const handlePickFolder = useCallback(async () => {
     if (remoteMode) {
       setFolderPickerOpen(true);
@@ -1355,6 +1489,19 @@ function Chat({
     >
       <ConfigHealthBanner profile={profile} onOpenDiagnose={onOpenDiagnose} />
 
+      {active && searchOpen && (
+        <ChatSearchBar
+          inputRef={searchInput}
+          query={searchQuery}
+          onQueryChange={handleSearchQueryChange}
+          onClose={handleSearchClose}
+          match={match}
+          matchIndex={safeMatchIndex}
+          totalMatches={totalMatches}
+          onPrev={handleSearchPrev}
+          onNext={handleSearchNext}
+        />
+      )}
       <div className="chat-body">
         <div className="chat-transcript-pane">
           <div className="chat-messages" ref={containerRef}>
@@ -1366,6 +1513,7 @@ function Chat({
                 />
               ) : (
                 <MessageList
+                  searchMatchId={matchId}
                   messages={messages}
                   isLoading={isLoading}
                   toolProgress={toolProgress}

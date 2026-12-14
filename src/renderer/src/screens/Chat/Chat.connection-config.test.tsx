@@ -1310,3 +1310,181 @@ it("actual Chat observes its transcript and exposes Jump to latest only while re
   expect(observer.disconnected).toBe(true);
   vi.unstubAllGlobals();
 });
+
+// @lat: [[chat-performance#In-session search]]
+it("finds repeated Markdown matches across the transcript window and keeps the draft", async () => {
+  await fixture();
+  const view = render(
+    <Chat
+      runId="search"
+      connectionId="a"
+      profile="work"
+      initialMessages={[
+        { id: "early", role: "user", content: "**Target** and TARGET" },
+        {
+          id: "tool",
+          role: "agent",
+          kind: "tool_result",
+          content: "Target",
+          callId: "call",
+          name: "example",
+        },
+        ...Array.from({ length: 1004 }, (_, i) => ({
+          id: "row-" + i,
+          role: "agent" as const,
+          content: "other row",
+        })),
+        { id: "last", role: "agent", content: "A **target** response" },
+      ]}
+    />,
+  );
+  await waitFor(() =>
+    expect(gateway.request).toHaveBeenCalledWith(
+      "commands.catalog",
+      expect.anything(),
+    ),
+  );
+  const draft = screen.getByPlaceholderText("chat.typeMessage");
+  fireEvent.change(draft, { target: { value: "draft text" } });
+  expect(
+    view.container.querySelector('[data-chat-message-id="early"]'),
+  ).toBeNull();
+  fireEvent.keyDown(draft, { key: "f", ctrlKey: true });
+  const input = screen.getByRole("searchbox");
+  expect(input).toHaveFocus();
+  fireEvent.change(input, { target: { value: "not found" } });
+  fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+  expect(screen.getByText("chat.searchNoMatch")).toBeVisible();
+  expect(screen.getByTitle("chat.searchPrev")).toBeDisabled();
+  fireEvent.change(input, { target: { value: "target" } });
+  expect(screen.getByText("1/3")).toBeVisible();
+  expect(
+    view.container.querySelector('[data-chat-message-id="early"] strong'),
+  ).toHaveTextContent("Target");
+  expect(
+    view.container.querySelector(".chat-search-excerpt mark"),
+  ).toHaveTextContent("Target");
+  expect(
+    view.container.querySelectorAll("[data-chat-message-id]"),
+  ).toHaveLength(101);
+  expect(
+    view.container.querySelector('[data-chat-message-id="row-500"]'),
+  ).toBeNull();
+  expect(
+    view.container.querySelector('[data-chat-message-id="last"]'),
+  ).toBeInTheDocument();
+  fireEvent.compositionStart(input);
+  fireEvent.keyDown(input, { key: "Enter", isComposing: false });
+  fireEvent.keyDown(input, { key: "Escape", isComposing: false });
+  fireEvent.compositionEnd(input);
+  fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+  expect(screen.getByText("1/3")).toBeVisible();
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(screen.getByText("2/3")).toBeVisible();
+  expect(
+    view.container.querySelector(".chat-search-excerpt mark"),
+  ).toHaveTextContent("TARGET");
+  fireEvent.click(screen.getByTitle("chat.searchNext"));
+  expect(screen.getByText("3/3")).toBeVisible();
+  expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts.at(-1)).toBe(
+    view.container.querySelector('[data-chat-message-id="last"]'),
+  );
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(screen.getByText("1/3")).toBeVisible();
+  fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+  expect(screen.getByText("3/3")).toBeVisible();
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(draft).toHaveValue("draft text");
+  expect(draft).toHaveFocus();
+});
+
+it("only opens find on the active run and treats query punctuation literally", async () => {
+  await fixture();
+  const chat = (active: boolean): React.JSX.Element => (
+    <Chat
+      runId="tab"
+      connectionId="a"
+      active={active}
+      initialMessages={[
+        {
+          id: "one",
+          role: "agent",
+          content: "[docs](https://example.com/a.b) axb",
+        },
+      ]}
+    />
+  );
+  const view = render(chat(false));
+  fireEvent.keyDown(window, { key: "f", metaKey: true });
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  view.rerender(chat(true));
+  const overlay = document.createElement("div");
+  overlay.className = "models-modal-overlay";
+  overlay.getClientRects = vi.fn().mockReturnValue([new DOMRect()]);
+  document.body.appendChild(overlay);
+  try {
+    fireEvent.keyDown(window, { key: "f", metaKey: true });
+    expect(screen.queryByRole("searchbox")).toBeNull();
+  } finally {
+    overlay.remove();
+  }
+  fireEvent.keyDown(window, { key: "f", metaKey: true });
+  const input = screen.getByRole("searchbox");
+  fireEvent.change(input, { target: { value: "a.b" } });
+  expect(screen.getByText("1/1")).toBeVisible();
+  expect(
+    view.container.querySelector(".chat-search-excerpt mark"),
+  ).toHaveTextContent("a.b");
+  fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+  expect(input).toBeVisible();
+  fireEvent.click(screen.getByTitle("chat.searchClose"));
+  expect(screen.queryByRole("searchbox")).toBeNull();
+});
+
+// @lat: [[main-process#App Chrome Helpers#Message copy target]]
+it("copies the original bubble as raw Markdown after scrolling and discards stale menu targets", async () => {
+  const { api } = await fixture();
+  const chat = (active: boolean): React.JSX.Element => (
+    <Chat
+      active={active}
+      runId="run"
+      connectionId="a"
+      profile="work"
+      initialMessages={[
+        { role: "user", id: "1", content: "**original question**" },
+        { role: "agent", id: "2", content: "*other answer*" },
+      ]}
+    />
+  );
+  const view = render(chat(true));
+  const user = await screen.findByText("original question");
+  const agent = screen.getByText("other answer");
+  const copy = (): void => api.onContextMenuCopyMessage.mock.lastCall![0]();
+
+  fireEvent.contextMenu(user);
+  fireEvent.scroll(view.container.querySelector(".chat-messages")!);
+  copy();
+  expect(api.copyToClipboard).toHaveBeenCalledExactlyOnceWith(
+    "**original question**",
+  );
+  fireEvent.contextMenu(agent);
+  copy();
+  expect(api.copyToClipboard).toHaveBeenLastCalledWith("*other answer*");
+
+  fireEvent.contextMenu(user);
+  api.onContextMenuSelectBubble.mock.lastCall![0]({ x: 1, y: 2 });
+  expect(window.getSelection()?.toString()).toBe("original question");
+  window.getSelection()?.removeAllRanges();
+
+  fireEvent.contextMenu(agent);
+  fireEvent.contextMenu(view.container.querySelector("textarea")!);
+  copy();
+  fireEvent.contextMenu(user);
+  const oldCopy = api.onContextMenuCopyMessage.mock.lastCall![0];
+  view.rerender(chat(false));
+  view.rerender(chat(true));
+  oldCopy();
+  copy();
+  expect(api.copyToClipboard).toHaveBeenCalledTimes(2);
+});

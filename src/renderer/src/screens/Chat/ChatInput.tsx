@@ -331,7 +331,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
 
     // Refocus the textarea when a streaming response ends
     useEffect(() => {
-      if (!isLoading) inputRef.current?.focus();
+      if (!isLoading && !document.activeElement?.closest(".chat-search-bar"))
+        inputRef.current?.focus();
     }, [isLoading]);
 
     useEffect(() => {
