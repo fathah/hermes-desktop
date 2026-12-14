@@ -1404,6 +1404,16 @@ it("only opens find on the active run and treats query punctuation literally", a
   fireEvent.keyDown(window, { key: "f", metaKey: true });
   expect(screen.queryByRole("searchbox")).toBeNull();
   view.rerender(chat(true));
+  const overlay = document.createElement("div");
+  overlay.className = "models-modal-overlay";
+  overlay.getClientRects = vi.fn().mockReturnValue([new DOMRect()]);
+  document.body.appendChild(overlay);
+  try {
+    fireEvent.keyDown(window, { key: "f", metaKey: true });
+    expect(screen.queryByRole("searchbox")).toBeNull();
+  } finally {
+    overlay.remove();
+  }
   fireEvent.keyDown(window, { key: "f", metaKey: true });
   const input = screen.getByRole("searchbox");
   fireEvent.change(input, { target: { value: "a.b" } });

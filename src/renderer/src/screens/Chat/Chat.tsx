@@ -680,7 +680,11 @@ function Chat({
         !e.shiftKey &&
         !e.isComposing &&
         !e.defaultPrevented &&
-        !document.querySelector('[role="dialog"][aria-modal="true"]')
+        !Array.from(
+          document.querySelectorAll(
+            '.models-modal-overlay, .app-modal-content, [role="dialog"][aria-modal="true"]',
+          ),
+        ).some((dialog) => dialog.getClientRects().length > 0)
       ) {
         e.preventDefault();
         setSearchOpen(true);
@@ -806,6 +810,9 @@ function Chat({
   );
 
   const handleClear = useCallback(() => {
+    setSearchOpen(false);
+    setSearchQuery("");
+    setSearchMatchIndex(0);
     if (isLoading) {
       window.hermesAPI.abortChat(runId, connectionId);
       setIsLoading(false);
@@ -1169,8 +1176,14 @@ function Chat({
   const matchId = match?.id;
   const ordinal = match?.ordinal;
   const matchText = match?.text;
+  const sourceCount = match?.sourceCount;
   useLayoutEffect(() => {
-    if (matchId === undefined || ordinal === undefined) return;
+    if (
+      matchId === undefined ||
+      ordinal === undefined ||
+      sourceCount === undefined
+    )
+      return;
     const bubble = Array.from(
       contentRef.current?.querySelectorAll<HTMLElement>(
         "[data-chat-message-id]",
@@ -1179,8 +1192,16 @@ function Chat({
     if (!bubble) return;
     pauseFollowing();
     bubble.scrollIntoView({ block: "center", behavior: "instant" });
-    return highlightChatMatch(bubble, searchQuery, ordinal);
-  }, [contentRef, matchId, ordinal, matchText, searchQuery, pauseFollowing]);
+    return highlightChatMatch(bubble, searchQuery, ordinal, sourceCount);
+  }, [
+    contentRef,
+    matchId,
+    ordinal,
+    matchText,
+    sourceCount,
+    searchQuery,
+    pauseFollowing,
+  ]);
 
   const handleSearchClose = useCallback(() => {
     setSearchOpen(false);

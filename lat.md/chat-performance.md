@@ -174,3 +174,7 @@ Ctrl+F or Cmd+F searches user and assistant message source in the active convers
 [[src/renderer/src/screens/Chat/chatSearch.ts#findChatMatch]] excludes tool results, transient command loaders and non-bubble rows. [[src/renderer/src/screens/Chat/MessageList.tsx#MessageList]] includes the selected row in the rendered window. Search pauses following before scrolling and leaves **Jump to latest** available.
 
 [[src/renderer/src/screens/Chat/chatSearch.ts#highlightChatMatch]] paints text ranges in the current bubble without changing the Markdown tree or clipboard selection. A marked source excerpt also reveals matched Markdown syntax that has no visible text. Escape closes search and returns to the composer with its existing draft.
+
+### Focus during streaming
+
+Completing a response leaves focus in the search bar so Enter continues to navigate matches and cannot send an unsent draft. A visible modal takes precedence over the Find shortcut.

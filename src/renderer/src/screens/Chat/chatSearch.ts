@@ -6,6 +6,7 @@ export interface ChatMatch {
   text: string;
   offset: number;
   ordinal: number;
+  sourceCount: number;
 }
 
 // The transcript can have hundreds of unmounted rows. Search the source once
@@ -33,11 +34,13 @@ export function findChatMatch(
           text: message.content,
           offset: hit.index,
           ordinal,
+          sourceCount: 0,
         };
       }
       ordinal++;
       count++;
     }
+    if (match?.id === message.id) match.sourceCount = ordinal;
   }
   return { count, match };
 }
@@ -52,6 +55,7 @@ export function highlightChatMatch(
   bubble: HTMLElement,
   query: string,
   ordinal: number,
+  sourceCount: number,
 ): () => void {
   if (typeof Highlight === "undefined" || !CSS.highlights) return () => {};
   const walker = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT);
@@ -72,6 +76,12 @@ export function highlightChatMatch(
       if (ordinal-- === 0) current = range;
       else highlights.add(range);
     }
+  }
+  // A hidden URL or collapsed code block can shift the visible ordinal.
+  // In that case only the source excerpt can identify the exact hit.
+  if (highlights.size + (current ? 1 : 0) !== sourceCount) {
+    if (current) highlights.add(current);
+    current = undefined;
   }
   CSS.highlights.set("chat-find", highlights);
   if (current) {

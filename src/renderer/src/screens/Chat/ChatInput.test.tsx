@@ -246,3 +246,26 @@ describe("ChatInput — slash command palette", () => {
     expect(screen.queryByText("command-0")).toBeNull();
   });
 });
+
+// @lat: [[chat-performance#In-session search#Focus during streaming]]
+it("keeps typing in Find when the agent finishes streaming", () => {
+  const view = (loading: boolean): React.JSX.Element => (
+    <>
+      <div className="chat-search-bar">
+        <input aria-label="Find" />
+      </div>
+      <ChatInput
+        isLoading={loading}
+        hasSession={true}
+        onSubmit={vi.fn()}
+        onQuickAsk={vi.fn()}
+        onAbort={vi.fn()}
+      />
+    </>
+  );
+  const { rerender } = render(view(true));
+  const find = screen.getByLabelText("Find");
+  find.focus();
+  rerender(view(false));
+  expect(find).toHaveFocus();
+});
