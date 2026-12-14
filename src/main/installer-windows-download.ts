@@ -28,7 +28,12 @@ export function verifiedWindowsInstallerScript(
     "  if ($text.Length -gt 0 -and $text[0] -eq [char]0xFEFF) { $text = $text.Substring(1) }",
     "  [System.IO.File]::WriteAllText($installer, $text, (New-Object System.Text.UTF8Encoding $true))",
     "  $exit = 1",
-    `  & $installer -SkipSetup -NonInteractive -HermesHome $hermesHome -InstallDir $installDir -Commit '${PINNED_INSTALL_COMMIT}'`,
+    // Only fresh installs take a pin. Preserve the Agent's channel on repair.
+    "  $pin = @{}",
+    "  if (-not (Test-Path -LiteralPath (Join-Path $installDir '.git'))) {",
+    `    $pin.Commit = '${PINNED_INSTALL_COMMIT}'`,
+    "  }",
+    "  & $installer -SkipSetup -NonInteractive -HermesHome $hermesHome -InstallDir $installDir @pin",
     "  $exit = $LASTEXITCODE",
     "} catch {",
     "  [Console]::Error.WriteLine($_.Exception.Message)",
