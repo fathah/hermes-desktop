@@ -274,6 +274,7 @@ const _ctxCache = new Map<string, Record<string, number>>();
 const LOCAL_NO_KEY_PROVIDERS = new Set([
   "lmstudio",
   "atomicchat",
+  "rapidmlx",
   "ollama",
   "vllm",
   "llamacpp",

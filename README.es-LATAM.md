@@ -107,7 +107,7 @@ sudo dnf install ./hermes-desktop-<version>.rpm
 
 - **Instalación guiada en el primer uso** de Hermes Agent con seguimiento de progreso y resolución de dependencias
 - **Backend local o remoto** — ejecuta Hermes localmente en `127.0.0.1:8642`, o conecta la app a un servidor remoto con URL + clave API
-- **Soporte multi-proveedor** — OpenRouter, Anthropic, OpenAI, Google (Gemini), xAI (Grok), Nous Portal, Qwen, MiniMax, Hugging Face, Groq y endpoints compatibles con OpenAI (LM Studio, Atomic Chat, Ollama, vLLM, llama.cpp)
+- **Soporte multi-proveedor** — OpenRouter, Anthropic, OpenAI, Google (Gemini), xAI (Grok), Nous Portal, Qwen, MiniMax, Hugging Face, Groq y endpoints compatibles con OpenAI (LM Studio, Atomic Chat, Rapid-MLX, Ollama, vLLM, llama.cpp)
 - **UI de chat con streaming** con SSE, indicadores de progreso de herramientas, renderizado de Markdown y resaltado de sintaxis
 - **Seguimiento de tokens** — conteo en tiempo real de tokens de entrada/salida y costo en el pie del chat, más el comando `/usage`
 - **22 comandos slash** — `/new`, `/clear`, `/fast`, `/web`, `/image`, `/browse`, `/code`, `/shell`, `/usage`, `/help`, `/tools`, `/skills`, `/model`, `/memory`, `/persona`, `/version`, `/compact`, `/compress`, `/undo`, `/retry`, `/debug`, `/status` y más
@@ -180,7 +180,7 @@ En modo local, las solicitudes de chat van por `http://127.0.0.1:8642` con strea
 | **Groq**            | Inferencia rápida (voz/STT)              |
 | **Local/Custom**    | Cualquier endpoint compatible con OpenAI |
 
-Los presets locales incluyen LM Studio, Atomic Chat, Ollama, vLLM y llama.cpp.
+Los presets locales incluyen LM Studio, Atomic Chat, Rapid-MLX, Ollama, vLLM y llama.cpp.
 
 ### Plataformas de mensajería
 
@@ -254,6 +254,7 @@ Los presets locales incluyen:
 
 - LM Studio
 - Atomic Chat
+- Rapid-MLX
 - Ollama
 - vLLM
 - llama.cpp

@@ -127,7 +127,7 @@ sudo dnf install ./hermes-desktop-<version>.rpm
 
 - **初回起動時のガイド付きインストール** — Hermes Agent のインストールを進捗表示と依存関係解決付きで案内します
 - **ローカル / リモートバックエンド** — Hermes をローカル (`127.0.0.1:8642`) で実行するか、URL + API キーを使ってリモートの Hermes API サーバーに接続できます
-- **マルチプロバイダ対応** — OpenRouter, Anthropic, OpenAI, Google (Gemini), xAI (Grok), Nous Portal, Qwen, MiniMax, Hugging Face, Groq、そしてローカルの OpenAI 互換エンドポイント (LM Studio, Atomic Chat, Ollama, vLLM, llama.cpp)
+- **マルチプロバイダ対応** — OpenRouter, Anthropic, OpenAI, Google (Gemini), xAI (Grok), Nous Portal, Qwen, MiniMax, Hugging Face, Groq、そしてローカルの OpenAI 互換エンドポイント (LM Studio, Atomic Chat, Rapid-MLX, Ollama, vLLM, llama.cpp)
 - **ストリーミングチャット UI** — SSE ストリーミング、ツール進捗インジケータ、Markdown レンダリング、シンタックスハイライト対応
 - **トークン使用量のトラッキング** — プロンプト / 出力トークン数とコストをチャットフッターにリアルタイム表示。`/usage` スラッシュコマンドも利用可能
 - **22 種類のスラッシュコマンド** — `/new`, `/clear`, `/fast`, `/web`, `/image`, `/browse`, `/code`, `/shell`, `/usage`, `/help`, `/tools`, `/skills`, `/model`, `/memory`, `/persona`, `/version`, `/compact`, `/compress`, `/undo`, `/retry`, `/debug`, `/status` など
@@ -200,7 +200,7 @@ sudo dnf install ./hermes-desktop-<version>.rpm
 | **Groq**            | 高速推論 (Voice/STT)                           |
 | **Local/Custom**    | 任意の OpenAI 互換エンドポイント               |
 
-LM Studio、Atomic Chat、Ollama、vLLM、llama.cpp 用のローカルプリセットが付属しています。
+LM Studio、Atomic Chat、Rapid-MLX、Ollama、vLLM、llama.cpp 用のローカルプリセットが付属しています。
 
 ### メッセージングプラットフォーム
 
@@ -225,6 +225,7 @@ UI でサポートされているセットアップパス:
 
 - LM Studio
 - Atomic Chat
+- Rapid-MLX
 - Ollama
 - vLLM
 - llama.cpp

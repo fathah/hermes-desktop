@@ -8,6 +8,7 @@ import {
   OPENAI_COMPATIBLE_BASE_URLS,
   DASHSCOPE_ENDPOINTS,
   THEME_OPTIONS,
+  displayBrandFromConfig,
   providerKeyRank,
   providerNameForEnvKey,
   providerRouteForEnvKey,
@@ -227,6 +228,7 @@ describe("LOCAL_PRESETS", () => {
   it("has expected presets", () => {
     const ids = LOCAL_PRESETS.map((p) => p.id);
     expect(ids).toContain("lmstudio");
+    expect(ids).toContain("rapidmlx");
     expect(ids).toContain("aimlapi");
     expect(ids).toContain("ollama");
     expect(ids).toContain("vllm");
@@ -248,6 +250,17 @@ describe("LOCAL_PRESETS", () => {
     for (const preset of LOCAL_PRESETS) {
       expect(OPENAI_COMPATIBLE_BASE_URLS[preset.id]).toBeTruthy();
     }
+  });
+});
+
+describe("displayBrandFromConfig", () => {
+  it("distinguishes the vLLM and Rapid-MLX loopback endpoints", () => {
+    expect(displayBrandFromConfig("custom", "http://localhost:8000/v1")).toBe(
+      "vllm",
+    );
+    expect(displayBrandFromConfig("custom", "http://127.0.0.1:8000/v1")).toBe(
+      "rapidmlx",
+    );
   });
 });
 

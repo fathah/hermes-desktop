@@ -178,6 +178,7 @@ function detectBrand(provider?: string, modelId?: string): BrandKey {
   if (/(xiaomi|mimo)/.test(haystack)) return "xiaomi";
   if (/(atlascloud|atlas[\s-]?cloud)/.test(haystack)) return "atlascloud";
   if (/(atomicchat|atomic[\s-]?chat)/.test(haystack)) return "atomicchat";
+  if (/rapid[\s-]?mlx/.test(haystack)) return "api_server";
   if (/(qwen|qwq|dashscope|alibaba|tongyi)/.test(haystack)) return "qwen";
   if (/(lmstudio|lm[\s-]?studio)/.test(haystack)) return "lmstudio";
   if (/vllm/.test(haystack)) return "vllm";

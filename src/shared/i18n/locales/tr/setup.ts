@@ -14,6 +14,7 @@ export default {
   localPresets: {
     lmstudio: "LM Studio",
     atomicchat: "Atomic Chat",
+    rapidmlx: "Rapid-MLX",
     ollama: "Ollama",
     vllm: "vLLM",
     llamacpp: "llama.cpp",
