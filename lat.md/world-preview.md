@@ -154,6 +154,8 @@ A signed-out user is offered Hermes One sign-in. The map opens as soon as an aut
 
 Concurrent session-expiry notifications trigger one access check while World is open. If the check confirms sign-out, the card replaces the map and restores access after sign-in.
 
+The test waits for the expiry listener to register, then verifies that sign-out removes it and signing back in registers it again. It unmounts World before releasing the simulated desktop API.
+
 ### Community requests identify lost sessions
 
 Each community operation distinguishes a missing or expired session from service failures. The access check returns a signed-out state when the backend rejects the session.

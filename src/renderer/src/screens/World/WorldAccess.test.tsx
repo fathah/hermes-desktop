@@ -1,5 +1,6 @@
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -28,6 +29,8 @@ vi.mock("./worldPetFrame", () => ({
 }));
 
 afterEach(() => {
+  // Unmount while effects can still access the mocked preload API.
+  cleanup();
   vi.unstubAllGlobals();
   localStorage.clear();
 });
@@ -101,6 +104,8 @@ it("rechecks an expired session and lets the user sign in while World stays open
   render(<WorldAccess visible />);
   await screen.findByText("Community map");
 
+  // The map can commit before React runs the subscription effect.
+  await waitFor(() => expect(onWorldSessionRequired).toHaveBeenCalledOnce());
   const [[notify]] = onWorldSessionRequired.mock.calls;
   act(() => {
     notify();
@@ -109,11 +114,12 @@ it("rechecks an expired session and lets the user sign in while World stays open
   await screen.findByRole("button", { name: "navigation.worldAccess.signIn" });
   expect(worldAccess).toHaveBeenCalledTimes(2);
   expect(screen.queryByText("Community map")).toBeNull();
-  expect(unsubscribe).toHaveBeenCalledOnce();
+  await waitFor(() => expect(unsubscribe).toHaveBeenCalledOnce());
 
   click("navigation.worldAccess.signIn");
   click("Finish sign-in");
   await screen.findByText("Community map");
+  await waitFor(() => expect(onWorldSessionRequired).toHaveBeenCalledTimes(2));
   expect(worldAccess).toHaveBeenCalledTimes(3);
 });
 
