@@ -229,6 +229,91 @@ function ageLabel(createdAt: number | null): string {
   return `${Math.floor(seconds / 86400)}d`;
 }
 
+export function TaskEvidence({
+  detail,
+}: {
+  detail: KanbanTaskDetail;
+}): React.JSX.Element {
+  const { t } = useI18n();
+  return (
+    <>
+      <div className="kanban-detail-meta">
+        <span className="kanban-pill kanban-pill-status">
+          <span
+            className="kanban-column-dot"
+            data-tone={STATUS_TONE[detail.task.status] || "neutral"}
+          />
+          {t(`kanban.status.${detail.task.status}`)}
+        </span>
+        {detail.task.assignee && (
+          <span className="kanban-pill">@{detail.task.assignee}</span>
+        )}
+        {detail.task.tenant && (
+          <span className="kanban-pill">{detail.task.tenant}</span>
+        )}
+        <span className="kanban-pill kanban-pill-id">{detail.task.id}</span>
+      </div>
+      {detail.task.body && (
+        <div className="kanban-detail-section">
+          <label>{t("kanban.detailBody")}</label>
+          <pre className="kanban-detail-pre">{detail.task.body}</pre>
+        </div>
+      )}
+      {detail.latest_summary && (
+        <div className="kanban-detail-section">
+          <label>{t("kanban.detailSummary")}</label>
+          <pre className="kanban-detail-pre">{detail.latest_summary}</pre>
+        </div>
+      )}
+      {detail.task.result && (
+        <div className="kanban-detail-section">
+          <label>{t("kanban.detailResult")}</label>
+          <pre className="kanban-detail-pre">{detail.task.result}</pre>
+        </div>
+      )}
+      {detail.comments.length > 0 && (
+        <div className="kanban-detail-section">
+          <label>
+            {t("kanban.detailComments", {
+              count: detail.comments.length,
+            })}
+          </label>
+          {detail.comments.map((c) => (
+            <div key={c.id} className="kanban-comment">
+              <div className="kanban-comment-author">
+                {c.author || t("kanban.commentAnon")}
+              </div>
+              <div className="kanban-comment-body">{c.body}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      {detail.events.length > 0 && (
+        <div className="kanban-detail-section">
+          <label>
+            {t("kanban.detailEvents", {
+              count: detail.events.length,
+            })}
+          </label>
+          <div className="kanban-events">
+            {detail.events
+              .slice(-12)
+              .reverse()
+              .map((ev) => (
+                <div key={ev.id} className="kanban-event">
+                  <span className="kanban-pill">{ev.kind}</span>
+                  <span className="kanban-event-time">
+                    {ageLabel(ev.created_at)}
+                  </span>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 function KanbanContent({
   profile,
   visible,
@@ -1299,93 +1384,7 @@ function KanbanContent({
             </div>
             <div className="schedules-modal-body">
               {detailLoading && <OrbLoader state="searching" size={20} />}
-              {detail && (
-                <>
-                  <div className="kanban-detail-meta">
-                    <span className="kanban-pill kanban-pill-status">
-                      <span
-                        className="kanban-column-dot"
-                        data-tone={STATUS_TONE[detail.task.status] || "neutral"}
-                      />
-                      {t(`kanban.status.${detail.task.status}`)}
-                    </span>
-                    {detail.task.assignee && (
-                      <span className="kanban-pill">
-                        @{detail.task.assignee}
-                      </span>
-                    )}
-                    {detail.task.tenant && (
-                      <span className="kanban-pill">{detail.task.tenant}</span>
-                    )}
-                    <span className="kanban-pill kanban-pill-id">
-                      {detail.task.id}
-                    </span>
-                  </div>
-                  {detail.task.body && (
-                    <div className="kanban-detail-section">
-                      <label>{t("kanban.detailBody")}</label>
-                      <pre className="kanban-detail-pre">
-                        {detail.task.body}
-                      </pre>
-                    </div>
-                  )}
-                  {detail.latest_summary && (
-                    <div className="kanban-detail-section">
-                      <label>{t("kanban.detailSummary")}</label>
-                      <pre className="kanban-detail-pre">
-                        {detail.latest_summary}
-                      </pre>
-                    </div>
-                  )}
-                  {detail.task.result && (
-                    <div className="kanban-detail-section">
-                      <label>{t("kanban.detailResult")}</label>
-                      <pre className="kanban-detail-pre">
-                        {detail.task.result}
-                      </pre>
-                    </div>
-                  )}
-                  {detail.comments.length > 0 && (
-                    <div className="kanban-detail-section">
-                      <label>
-                        {t("kanban.detailComments", {
-                          count: detail.comments.length,
-                        })}
-                      </label>
-                      {detail.comments.map((c) => (
-                        <div key={c.id} className="kanban-comment">
-                          <div className="kanban-comment-author">
-                            {c.author || t("kanban.commentAnon")}
-                          </div>
-                          <div className="kanban-comment-body">{c.body}</div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {detail.events.length > 0 && (
-                    <div className="kanban-detail-section">
-                      <label>
-                        {t("kanban.detailEvents", {
-                          count: detail.events.length,
-                        })}
-                      </label>
-                      <div className="kanban-events">
-                        {detail.events
-                          .slice(-12)
-                          .reverse()
-                          .map((ev) => (
-                            <div key={ev.id} className="kanban-event">
-                              <span className="kanban-pill">{ev.kind}</span>
-                              <span className="kanban-event-time">
-                                {ageLabel(ev.created_at)}
-                              </span>
-                            </div>
-                          ))}
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
+              {detail && <TaskEvidence detail={detail} />}
             </div>
           </div>
         </div>

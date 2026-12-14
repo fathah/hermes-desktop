@@ -21,13 +21,12 @@ on:
         required: true
         type: string
       expected_version:
-        description: Candidate desktop version
-        default: 0.7.8
+        description: Exact desktop version built by the candidate run
         required: true
         type: string
       baseline_version:
         description: Published stable desktop version to upgrade
-        default: 0.7.7
+        default: 0.7.9
         required: true
         type: string
       signing_team_id:
@@ -110,6 +109,13 @@ jobs:
             candidate_install: hermes-desktop-VERSION-x64.dmg
             candidate_update: hermes-desktop-VERSION-x64-mac.zip
             baseline_install: hermes-desktop-VERSION-x64.dmg
+          - id: macos-arm64
+            runner: macos-15
+            arch: arm64
+            artifact: mac-arm64-artifacts
+            candidate_install: hermes-desktop-VERSION-arm64.dmg
+            candidate_update: hermes-desktop-VERSION-arm64-mac.zip
+            baseline_install: hermes-desktop-VERSION-arm64.dmg
     env:
       EXPECTED_VERSION: ${{ inputs.expected_version }}
       BASELINE_VERSION: ${{ inputs.baseline_version }}

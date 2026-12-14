@@ -167,9 +167,25 @@ describe("current Agent blocking requests", () => {
     });
     socket.receive({
       id: socket.sent.at(-1)?.id,
-      result: { status: "resolved" },
+      result: { status: "resolved", prompt_id: "approve-1" },
     });
     await expect(answer).resolves.toMatchObject({ resolved: 1 });
+    // Losing the settlement broadcast cannot re-arm an acknowledged prompt.
+    socket.receive({
+      method: "event",
+      params: {
+        type: "approval.request",
+        session_id: "session-1",
+        payload: { prompt_id: "approve-1", execution_generation: 5 },
+      },
+    });
+    await expect(
+      client.request("approval.respond", {
+        session_id: "session-1",
+        request_id: "approve-1",
+        choice: "deny",
+      }),
+    ).rejects.toThrow("no longer open");
     const detach = client.request("session.close", {
       session_id: "session-1",
       profile: "work",
@@ -184,6 +200,64 @@ describe("current Agent blocking requests", () => {
     });
     socket.receive({ id: socket.sent.at(-1)?.id, result: { detached: true } });
     await detach;
+    client.close();
+  });
+
+  it("restores an unconfirmed answer only from a fresh shared owner snapshot", async () => {
+    const { client, socket } = await openClient();
+    socket.receive({
+      method: "event",
+      params: { type: "gateway.ready", payload: { session_authority: true } },
+    });
+    const session_id = "shared";
+    const snapshot = {
+      session_id,
+      execution_generation: 4,
+      prompts: [
+        {
+          kind: "clarify",
+          prompt_id: "where",
+          execution_generation: 4,
+          question: "Where?",
+        },
+      ],
+    };
+    const resume = async (): Promise<void> => {
+      const request = client.request("session.resume", { session_id });
+      socket.receive({ id: socket.sent.at(-1)?.id, result: snapshot });
+      await request;
+      client.activateServerRequests(session_id);
+    };
+    await resume();
+    const earlier = client.request("session.resume", { session_id });
+    const earlierId = socket.sent.at(-1)?.id;
+    const answer = (): Promise<unknown> =>
+      client.request("clarify.respond", {
+        request_id: "where",
+        answer: "here",
+      });
+    const first = answer();
+    socket.receive({
+      id: socket.sent.at(-1)?.id,
+      result: { status: "resolved", prompt_id: "other" },
+    });
+    await expect(first).rejects.toThrow("could not confirm");
+    socket.receive({ id: earlierId, result: snapshot });
+    await earlier;
+    client.activateServerRequests(session_id);
+    await expect(answer()).rejects.toThrow("no longer open");
+    await resume();
+    expect(
+      socket.sent.filter((frame) => frame.method === "clarify.respond"),
+    ).toHaveLength(1);
+    const retry = answer();
+    socket.receive({
+      id: socket.sent.at(-1)?.id,
+      result: { status: "already_resolved", prompt_id: "where" },
+    });
+    await expect(retry).resolves.toMatchObject({ status: "already_resolved" });
+    await resume();
+    await expect(answer()).rejects.toThrow("no longer open");
     client.close();
   });
 

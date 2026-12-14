@@ -21,6 +21,8 @@ export default {
   suggestionAnalyze: "分析数据",
   approve: "批准",
   deny: "拒绝",
+  responseUnconfirmed:
+    "无法确认您的回复是否已送达。请重新打开此聊天，查看 Hermes 是否仍在等待回复。",
   newChat: "新聊天 (Cmd+N)",
   clearChat: "清空聊天",
   setContextFolder: "设置上下文文件夹",

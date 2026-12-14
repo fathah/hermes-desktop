@@ -52,6 +52,8 @@ function isEditableTarget(t: EventTarget | null): boolean {
 }
 
 interface OfficeProps {
+  waitingProfiles?: string[];
+  onReview?: (profile: string) => void;
   profile?: string;
   visible?: boolean;
 }
@@ -77,7 +79,12 @@ function readStoredCeo(): string | null {
  * The Office tab. Renders a native, in-renderer 3D office (no external dev
  * server / webview) where each Hermes profile appears as an interactive agent.
  */
-function Office({ visible, profile }: OfficeProps): React.JSX.Element {
+function Office({
+  visible,
+  profile,
+  waitingProfiles,
+  onReview,
+}: OfficeProps): React.JSX.Element {
   const { t } = useI18n();
   // @lat: [[office-rendering#Render lifetime]]
   const [documentVisible, setDocumentVisible] = useState(
@@ -1098,6 +1105,14 @@ function Office({ visible, profile }: OfficeProps): React.JSX.Element {
               </dd>
             </dl>
 
+            {onReview && waitingProfiles?.includes(selectedAgent.id) && (
+              <button
+                className="btn btn-primary"
+                onClick={() => onReview(selectedAgent.id)}
+              >
+                {t("schedules.review.title")}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setCeo(selectedIsCeo ? null : selectedAgent.id)}

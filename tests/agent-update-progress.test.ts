@@ -4,6 +4,7 @@ import { join } from "path";
 import { runInNewContext } from "vm";
 import ts from "typescript";
 import { expect, it, vi } from "vitest";
+import { captureSelectedSsh } from "../src/main/ssh-identity";
 
 function handler(
   scope: Record<string, unknown>,
@@ -40,7 +41,12 @@ function handler(
   const exports: {
     handle?: (event: unknown, requestId?: string) => Promise<unknown>;
   } = {};
-  runInNewContext(output, { exports, ...scope });
+  runInNewContext(output, {
+    exports,
+    captureSelectedSsh,
+    getSshTunnelGeneration: () => 1,
+    ...scope,
+  });
   return exports.handle!;
 }
 
@@ -79,7 +85,10 @@ it("emits real SSH phases before their operations and never measures the pending
     },
     setSshRemoteApiKey: vi.fn(),
     clearAgentCapabilityEvidence: vi.fn(),
-    getActiveConnection: () => ({ connectionId: "ssh-fixture" }),
+    getActiveConnection: () => ({
+      connectionId: "ssh-fixture",
+      config: { mode: "ssh", ssh },
+    }),
   });
   const pending = run({
     sender: {
@@ -183,7 +192,10 @@ function sshUpdateFixture(
     },
     setSshRemoteApiKey: vi.fn(),
     clearAgentCapabilityEvidence: vi.fn(),
-    getActiveConnection: () => ({ connectionId: "ssh-fixture" }),
+    getActiveConnection: () => ({
+      connectionId: "ssh-fixture",
+      config: { mode: "ssh", ssh: { host: "isolated.example" } },
+    }),
   };
 }
 
@@ -226,7 +238,10 @@ it.each(["update", "compatibility", "gateway", "tunnel"])(
       "credential",
     ]);
     expect(send).toHaveBeenCalledTimes(sentBeforeClose);
-    expect(scope.setSshRemoteApiKey).toHaveBeenCalledWith("fixture-key");
+    expect(scope.setSshRemoteApiKey).toHaveBeenCalledWith(
+      "fixture-key",
+      expect.objectContaining({ mode: "ssh" }),
+    );
     expect(scope.clearAgentCapabilityEvidence).toHaveBeenCalledWith(
       "ssh-fixture",
     );
@@ -254,8 +269,50 @@ it("finishes SSH follow-up if a sender disappears between its live check and sen
     "tunnel",
     "credential",
   ]);
-  expect(scope.setSshRemoteApiKey).toHaveBeenCalledWith("fixture-key");
+  expect(scope.setSshRemoteApiKey).toHaveBeenCalledWith(
+    "fixture-key",
+    expect.objectContaining({ mode: "ssh" }),
+  );
 });
+
+// @lat: [[connections#Test specifications#Agent updater credential ownership]]
+it.each(["selection", "config", "generation"])(
+  "discards the updater's delayed key after a change in %s",
+  async (change) => {
+    let release!: () => void;
+    let reading!: () => void;
+    const admitted = new Promise<void>((resolve) => {
+      reading = resolve;
+    });
+    const scope = sshUpdateFixture(async (name) => {
+      if (name !== "credential") return;
+      reading();
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    });
+    let id = "ssh-fixture";
+    let host = "isolated.example";
+    let generation = 5;
+    scope.getActiveConnection = () => ({
+      connectionId: id,
+      config: { mode: "ssh", ssh: { host } },
+    });
+    scope.getSshTunnelGeneration = () => generation;
+    const pending = handler(scope)({ sender: { isDestroyed: () => true } });
+    await admitted;
+    if (change === "selection") id = "replacement";
+    if (change === "config") host = "replacement.example";
+    if (change === "generation") generation++;
+    release();
+    expect(await pending).toMatchObject({
+      success: false,
+      error: expect.stringContaining("connection changed"),
+    });
+    expect(scope.setSshRemoteApiKey).not.toHaveBeenCalled();
+    expect(scope.clearAgentCapabilityEvidence).not.toHaveBeenCalled();
+  },
+);
 
 // @lat: [[desktop-updates#Agent phases#Closed windows do not interrupt Local validation]]
 it("keeps Local command output and validation running after the window closes", async () => {

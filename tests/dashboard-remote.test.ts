@@ -1,6 +1,9 @@
 import http from "http";
+import { once } from "node:events";
+import WebSocket, { WebSocketServer } from "ws";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConnectionConfig } from "../src/main/config";
+import { getReviewTarget } from "../src/main/review-target";
 import * as relay from "../src/main/dashboard-websocket-relay";
 
 const relaySpy = vi.spyOn(relay, "dashboardWebSocketUrlForRenderer");
@@ -22,7 +25,8 @@ const configMocks = vi.hoisted(() => ({
 const sshMocks = vi.hoisted(() => ({
   ensureDashboard: vi.fn(),
   ensureTunnel: vi.fn(),
-  tunnelGeneration: vi.fn(() => 1),
+  tunnelGeneration: vi.fn((_owner?: string) => 1),
+  stopTunnel: vi.fn().mockResolvedValue(true),
   tunnelUrl: vi.fn(),
 }));
 
@@ -34,9 +38,11 @@ vi.mock("../src/main/remote-oauth", async (importOriginal) => ({
 }));
 vi.mock("../src/main/ssh-remote", () => ({
   sshEnsureDashboard: sshMocks.ensureDashboard,
+  resetSshDashboardAvailability: vi.fn(),
 }));
 vi.mock("../src/main/ssh-tunnel", () => ({
   ensureSshTunnel: sshMocks.ensureTunnel,
+  stopSshTunnel: sshMocks.stopTunnel,
   getSshTunnelGeneration: sshMocks.tunnelGeneration,
   getSshTunnelUrl: sshMocks.tunnelUrl,
 }));
@@ -47,10 +53,14 @@ vi.mock("../src/main/config", async (importOriginal) => ({
 }));
 
 import {
+  disconnectSshTarget,
   existingDashboardReader,
+  startDashboard,
+  stopSshDashboard,
   freshDashboardWebSocketUrl,
   getDashboardStatus,
   getRemoteDashboardStatusForConfig,
+  publicDashboardStatus,
   probeDashboardWebSocket,
   remoteDashboardConnectionFromConfig,
   sshDashboardConnectionFromTunnel,
@@ -58,6 +68,41 @@ import {
 import { RemoteOAuthError } from "../src/main/remote-oauth";
 
 let server: http.Server | null = null;
+
+// @lat: [[connections#Test specifications#Public dashboard status]]
+it.each(["local", "ssh", "remote"] as const)(
+  "projects %s status without session credentials or upstream diagnostics",
+  (mode) => {
+    const connection = {
+      mode,
+      baseUrl:
+        "https://private-user:private-password@fixture.example/path?token=private-query",
+      token: "private-token",
+      wsUrl: "wss://fixture.example/api/ws?ticket=private-ticket",
+      profile: "research",
+    };
+    const ok = publicDashboardStatus({
+      supported: true,
+      running: true,
+      connection,
+    });
+    expect(ok.connection).toEqual({
+      baseUrl: "https://fixture.example",
+      mode,
+      profile: "research",
+    });
+    expect(JSON.stringify(ok)).not.toContain("private-");
+    const denied = publicDashboardStatus({
+      supported: true,
+      running: false,
+      connection,
+      needsOAuthLogin: true,
+      error: "401 response body with private-token",
+    });
+    expect(denied.needsOAuthLogin).toBe(true);
+    expect(JSON.stringify(denied)).not.toContain("private-");
+  },
+);
 
 function startServer(
   handler: http.RequestListener,
@@ -589,7 +634,7 @@ describe("freshDashboardWebSocketUrl", () => {
 });
 
 describe("connection-scoped dashboard status", () => {
-  it("does not let an inactive SSH chat retarget the singleton tunnel", async () => {
+  it("does not start unrequested SSH machines while probing", async () => {
     configMocks.getConnectionConfig.mockReturnValue(
       remoteConnection({ mode: "ssh" }),
     );
@@ -599,8 +644,327 @@ describe("connection-scoped dashboard status", () => {
     ).resolves.toMatchObject({
       supported: true,
       running: false,
-      error: expect.stringContaining("one SSH tunnel"),
+      error: expect.stringContaining("Connect this SSH machine"),
     });
+  });
+
+  // @lat: [[connections#Test specifications#Guarded review reconnect]]
+  it("rejects a moved or edited target, an unselected Local and a Remote before launch", async () => {
+    const saved = remoteConnection({
+      mode: "ssh",
+      ssh: { ...remoteConnection({}).ssh, host: "a", username: "user" },
+    });
+    configMocks.getConnectionConfig.mockReturnValue(saved);
+    const { revision } = getReviewTarget("original", "work");
+    await expect(startDashboard("work", "different", revision)).rejects.toThrow(
+      "changed",
+    );
+    await expect(
+      startDashboard("personal", "original", revision),
+    ).rejects.toThrow("changed");
+    configMocks.getConnectionConfig.mockReturnValue({
+      ...saved,
+      ssh: { ...saved.ssh, host: "replaced" },
+    });
+    await expect(startDashboard("work", "original", revision)).rejects.toThrow(
+      "changed",
+    );
+    for (const mode of ["local", "remote"] as const) {
+      configMocks.getConnectionConfig.mockReturnValue({ ...saved, mode });
+      await expect(
+        startDashboard(
+          "work",
+          "original",
+          getReviewTarget("original", "work").revision,
+        ),
+      ).rejects.toThrow("selected Local");
+    }
+    expect(sshMocks.ensureDashboard).not.toHaveBeenCalled();
+    expect(sshMocks.ensureTunnel).not.toHaveBeenCalled();
+    expect(oauthMocks.probeRemoteAuthMode).not.toHaveBeenCalled();
+  });
+
+  // @lat: [[connections#Test specifications#Independent SSH review owners]]
+  it("keeps two opted-in dashboards isolated across stop and reconfiguration", async () => {
+    const first = await readinessServer({ status: 200 });
+    const firstServer = server!;
+    const second = await readinessServer({ status: 200 });
+    const configFor = (id: string): ConnectionConfig =>
+      remoteConnection({
+        mode: "ssh",
+        ssh: { ...remoteConnection({}).ssh, host: id, username: "user" },
+      });
+    const targets = { a: configFor("a"), b: configFor("b") };
+    configMocks.getConnectionConfig.mockImplementation(
+      (id: "a" | "b") => targets[id],
+    );
+    sshMocks.ensureDashboard.mockImplementation(async (ssh) => ({
+      port: 9119,
+      token: "token-" + ssh.host,
+    }));
+    sshMocks.tunnelUrl.mockImplementation((id) =>
+      id === "a" ? first.url : second.url,
+    );
+    try {
+      expect((await startDashboard("research", "a")).running).toBe(false);
+      expect(sshMocks.ensureDashboard).not.toHaveBeenCalled();
+      const [a, b] = await Promise.all([
+        startDashboard(
+          "research",
+          "a",
+          getReviewTarget("a", "research").revision,
+        ),
+        startDashboard(
+          "research",
+          "b",
+          getReviewTarget("b", "research").revision,
+        ),
+      ]);
+      expect(a).toEqual({ supported: true, running: true });
+      expect(b).toEqual({ supported: true, running: true });
+      const readA = existingDashboardReader(targets.a, "research", "a")!;
+      const readB = existingDashboardReader(targets.b, "research", "b")!;
+      const path = "/api/cron/jobs/same/runs?profile=research";
+      await Promise.all([readA(path), readB(path)]);
+      expect(first.seen.at(-1)).toEqual({ path, token: "token-a" });
+      expect(second.seen.at(-1)).toEqual({ path, token: "token-b" });
+      await freshDashboardWebSocketUrl("research", "a", true);
+      const [url, current] = relaySpy.mock.calls.at(-1)!;
+      expect(new URL(url).searchParams.get("token")).toBe("token-a");
+      expect(current?.()).toBe(true);
+      stopSshDashboard("a");
+      expect(current?.()).toBe(false);
+      await expect(readA(path)).rejects.toThrow("dashboard changed");
+      await expect(readB(path)).resolves.toEqual({});
+      expect(sshMocks.stopTunnel.mock.calls).toEqual([["a"]]);
+      expect(sshMocks.ensureTunnel).toHaveBeenCalledTimes(2);
+      targets.b = configFor("edited");
+      await expect(readB(path)).rejects.toThrow("dashboard changed");
+      expect(second.seen.filter((x) => x.path === path)).toHaveLength(2);
+    } finally {
+      stopSshDashboard("a");
+      stopSshDashboard("b");
+      sshMocks.tunnelUrl.mockReset();
+      await new Promise<void>((resolve) => firstServer.close(() => resolve()));
+    }
+  });
+
+  // @lat: [[connections#Test specifications#Parallel SSH stream continuity]]
+  it("retains a second host's stream and identical pending request when the first disconnects and reconnects", async () => {
+    // Use real HTTP, WS upgrades and the production one-use relays. Only the
+    // two foreground SSH forwards and remote bootstrap are simulated.
+    async function host(name: string): Promise<{
+      url: string;
+      token: string;
+      peers: WebSocketServer;
+      replies: string[];
+      close: () => Promise<void>;
+    }> {
+      const token = name + "-only";
+      const endpoint = http.createServer((req, res) => {
+        const allowed = req.headers["x-hermes-session-token"] === token;
+        res
+          .writeHead(allowed ? 200 : 401, {
+            "Content-Type": "application/json",
+          })
+          .end("{}");
+      });
+      const peers = new WebSocketServer({ server: endpoint });
+      const replies: string[] = [];
+      peers.on("connection", (socket, request) => {
+        const query = new URL(request.url!, "http://127.0.0.1").searchParams;
+        if (
+          query.get("token") !== token ||
+          query.get("profile") !== "research"
+        ) {
+          socket.close(1008);
+          return;
+        }
+        socket.on("message", (raw) => {
+          if (raw.toString() === "subscribe") {
+            socket.send(
+              JSON.stringify({
+                method: "approval",
+                id: "srq-same",
+                params: { session_id: "same", owner: name },
+              }),
+            );
+          } else {
+            replies.push(raw.toString());
+            socket.send("completed-" + name);
+          }
+        });
+      });
+      endpoint.listen(0, "127.0.0.1");
+      await once(endpoint, "listening");
+      const address = endpoint.address();
+      if (!address || typeof address === "string")
+        throw new Error("Expected a local TCP port.");
+      return {
+        url: "http://127.0.0.1:" + address.port,
+        token,
+        peers,
+        replies,
+        close: async () => {
+          for (const peer of peers.clients) peer.terminate();
+          peers.close();
+          await new Promise<void>((resolve) => endpoint.close(() => resolve()));
+        },
+      };
+    }
+
+    const endpoints = { left: await host("left"), right: await host("right") };
+    type Side = keyof typeof endpoints;
+    const clients: WebSocket[] = [];
+    configMocks.getConnectionConfig.mockImplementation((id: Side) =>
+      remoteConnection({
+        mode: "ssh",
+        ssh: { ...remoteConnection({}).ssh, host: id, username: "user" },
+      }),
+    );
+    sshMocks.ensureDashboard.mockImplementation(
+      async ({ host }: { host: Side }) => ({
+        port: 9119,
+        token: endpoints[host].token,
+      }),
+    );
+    sshMocks.tunnelUrl.mockImplementation((id: Side) => endpoints[id].url);
+    const revision = (id: Side): string =>
+      getReviewTarget(id, "research").revision;
+    const open = async (id: Side): Promise<WebSocket> => {
+      const status = await startDashboard("research", id, revision(id));
+      expect(status.running).toBe(true);
+      const client = new WebSocket(
+        await freshDashboardWebSocketUrl("research", id, true),
+      );
+      clients.push(client);
+      await once(client, "open");
+      const request = once(client, "message");
+      client.send("subscribe");
+      expect(JSON.parse(String((await request)[0]))).toMatchObject({
+        id: "srq-same",
+        params: { session_id: "same", owner: id },
+      });
+      return client;
+    };
+    try {
+      const [left, right] = await Promise.all([open("left"), open("right")]);
+      const closed = once(left, "close");
+      sshMocks.stopTunnel.mockImplementationOnce(async (id: Side) => {
+        for (const peer of endpoints[id].peers.clients) peer.terminate();
+        return true;
+      });
+      await expect(
+        disconnectSshTarget("left", revision("left"), "research"),
+      ).resolves.toBe(true);
+      await closed;
+      expect(right.readyState).toBe(WebSocket.OPEN);
+      await open("left");
+      const answer = JSON.stringify({
+        id: "srq-same",
+        result: { decision: "deny" },
+      });
+      const completion = once(right, "message");
+      right.send(answer);
+      expect(String((await completion)[0])).toBe("completed-right");
+      expect(endpoints.right.replies).toEqual([answer]);
+      expect(endpoints.left.replies).toEqual([]);
+      expect(
+        sshMocks.ensureTunnel.mock.calls.map(([, id]) => id).sort(),
+      ).toEqual(["left", "left", "right"]);
+    } finally {
+      for (const client of clients) client.terminate();
+      stopSshDashboard("left");
+      stopSshDashboard("right");
+      sshMocks.tunnelUrl.mockReset();
+      await Promise.all([endpoints.left.close(), endpoints.right.close()]);
+    }
+  });
+
+  // @lat: [[connections#Test specifications#Guarded SSH disconnect]]
+  it("fences disconnect by saved profile and revision and pauses automatic retries until reconnect", async () => {
+    const { url } = await readinessServer({ status: 200 });
+    const id = "connection-active";
+    const settings = remoteConnection({
+      mode: "ssh",
+      ssh: { ...remoteConnection({}).ssh, host: "original", username: "user" },
+    });
+    configMocks.getConnectionConfig.mockReturnValue(settings);
+    const { revision } = getReviewTarget(id, "work");
+    sshMocks.ensureDashboard.mockResolvedValue({
+      port: 9119,
+      token: "dashboard-token",
+    });
+    sshMocks.tunnelUrl.mockReturnValue(url);
+    try {
+      expect((await startDashboard("work", id, revision)).running).toBe(true);
+      sshMocks.stopTunnel.mockClear();
+      expect(() => disconnectSshTarget(id, revision, "another")).toThrow(
+        "changed",
+      );
+      expect(() => disconnectSshTarget(undefined, revision, "work")).toThrow(
+        "Refresh",
+      );
+      expect(() => disconnectSshTarget(id)).toThrow("Refresh");
+      configMocks.getConnectionConfig.mockReturnValue({
+        ...settings,
+        ssh: { ...settings.ssh, keyPath: "replaced" },
+      });
+      expect(() => disconnectSshTarget(id, revision, "work")).toThrow(
+        "changed",
+      );
+      expect(sshMocks.stopTunnel).not.toHaveBeenCalled();
+      configMocks.getConnectionConfig.mockReturnValue(settings);
+      let finish!: (result: boolean) => void;
+      sshMocks.stopTunnel.mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            finish = resolve;
+          }),
+      );
+      const stopped = vi.fn();
+      const pending = disconnectSshTarget(id, revision, "work").then(stopped);
+      await Promise.resolve();
+      expect(stopped).not.toHaveBeenCalled();
+      expect(sshMocks.stopTunnel.mock.calls).toEqual([[id], []]);
+      expect(existingDashboardReader(settings, "work", id)).toBeUndefined();
+      finish(true);
+      await pending;
+      expect(stopped).toHaveBeenCalledWith(true);
+      expect((await startDashboard("work", id)).running).toBe(false);
+      expect((await getDashboardStatus("work", id)).running).toBe(false);
+      expect(sshMocks.ensureDashboard).toHaveBeenCalledTimes(1);
+      expect((await startDashboard("work", id, revision)).running).toBe(true);
+      expect(sshMocks.ensureDashboard).toHaveBeenCalledTimes(2);
+      sshMocks.stopTunnel.mockResolvedValueOnce(false);
+      await expect(disconnectSshTarget(id, revision, "work")).resolves.toBe(
+        false,
+      );
+    } finally {
+      stopSshDashboard(id);
+    }
+  });
+
+  // @lat: [[connections#Test specifications#Cancelled SSH discovery]]
+  it("rejects delayed discovery after the user disconnects before a tunnel exists", async () => {
+    const config = remoteConnection({
+      mode: "ssh",
+      ssh: { ...remoteConnection({}).ssh, host: "a", username: "user" },
+    });
+    configMocks.getConnectionConfig.mockReturnValue(config);
+    let resolve!: (value: unknown) => void;
+    sshMocks.ensureDashboard.mockImplementationOnce(
+      () => new Promise((done) => (resolve = done)),
+    );
+    const opening = startDashboard(
+      "work",
+      "cancelled",
+      getReviewTarget("cancelled", "work").revision,
+    );
+    stopSshDashboard("cancelled");
+    resolve({ port: 9119, token: "retired" });
+    await expect(opening).resolves.toMatchObject({ running: false });
+    expect(sshMocks.ensureTunnel).not.toHaveBeenCalled();
   });
 
   // @lat: [[scheduled-jobs#Test specifications#History during SSH status refresh]]
@@ -707,6 +1071,7 @@ describe("connection-scoped dashboard status", () => {
     ).resolves.toMatch(/^ws:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{64}$/);
     expect(relaySpy).toHaveBeenCalledWith(
       `${url.replace("http:", "ws:")}/api/ws?token=dashboard-token&profile=work`,
+      expect.any(Function),
     );
     expect(sshMocks.ensureDashboard).toHaveBeenCalledTimes(1);
     expect(sshMocks.ensureTunnel).toHaveBeenCalledTimes(1);

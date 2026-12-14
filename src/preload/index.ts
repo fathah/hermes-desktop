@@ -14,6 +14,7 @@ import type {
   CronRunsResult,
 } from "../shared/cronjobs";
 import type { ProfileEditorTarget } from "../shared/profile-editor-target";
+import type { ReviewTarget } from "../shared/review-target";
 import type { ProviderRequestTarget } from "../shared/provider-target";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { AppLocale } from "../shared/i18n/types";
@@ -110,15 +111,9 @@ interface GatewayStartResult {
 
 interface DashboardConnection {
   baseUrl: string;
-  wsUrl: string;
-  token: string;
   authMode?: "token" | "oauth";
   mode: "local" | "remote" | "ssh";
   profile?: string;
-  pid?: number;
-  port?: number;
-  logPath?: string;
-  alreadyRunning?: boolean;
 }
 
 interface DashboardStatus {
@@ -635,7 +630,17 @@ const hermesAPI = {
   startSshTunnel: (): Promise<boolean> =>
     ipcRenderer.invoke("start-ssh-tunnel"),
 
-  stopSshTunnel: (): Promise<boolean> => ipcRenderer.invoke("stop-ssh-tunnel"),
+  stopSshTunnel: (
+    connectionId?: string,
+    expectedRevision?: string,
+    profile?: string,
+  ): Promise<boolean> =>
+    ipcRenderer.invoke(
+      "stop-ssh-tunnel",
+      connectionId,
+      expectedRevision,
+      profile,
+    ),
 
   // Chat
   sendMessage: (
@@ -1039,8 +1044,16 @@ const hermesAPI = {
   startDashboard: (
     profile?: string,
     connectionId?: string,
+    expectedRevision?: string,
   ): Promise<DashboardStatus> =>
-    ipcRenderer.invoke("start-dashboard", profile, connectionId),
+    expectedRevision === undefined
+      ? ipcRenderer.invoke("start-dashboard", profile, connectionId)
+      : ipcRenderer.invoke(
+          "start-dashboard",
+          profile,
+          connectionId,
+          expectedRevision,
+        ),
   stopDashboard: (profile?: string): Promise<boolean> =>
     ipcRenderer.invoke("stop-dashboard", profile),
   delegationAutoResume: (
@@ -1745,6 +1758,25 @@ const hermesAPI = {
     ipcRenderer.on("menu-search-sessions", handler);
     return () => ipcRenderer.removeListener("menu-search-sessions", handler);
   },
+
+  // Read-only work review
+  getReviewTarget: (connectionId: string, profile: string) =>
+    ipcRenderer.invoke("get-review-target", connectionId, profile),
+  listReviewRuns: (target: ReviewTarget) =>
+    ipcRenderer.invoke("list-review-runs", target),
+  getReviewOutput: (
+    target: ReviewTarget,
+    jobId: string,
+    runId: string,
+    executionId: string,
+  ) =>
+    ipcRenderer.invoke("get-review-output", target, jobId, runId, executionId),
+  listReviewBoards: (target: ReviewTarget) =>
+    ipcRenderer.invoke("list-review-boards", target),
+  listReviewTasks: (target: ReviewTarget, board: string) =>
+    ipcRenderer.invoke("list-review-tasks", target, board),
+  getReviewTask: (target: ReviewTarget, board: string, taskId: string) =>
+    ipcRenderer.invoke("get-review-task", target, board, taskId),
 
   // Cron Jobs
   listCronJobs: (

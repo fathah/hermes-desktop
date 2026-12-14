@@ -38,12 +38,14 @@ const DELIVER_TARGETS = [
 type FrequencyType = "minutes" | "hourly" | "daily" | "weekly" | "custom";
 
 interface SchedulesProps {
+  onReview?: () => void;
   connectionId?: string;
   profile?: string;
   inboxAvailable?: boolean;
 }
 
 function Schedules({
+  onReview,
   profile,
   connectionId,
   inboxAvailable = false,
@@ -519,6 +521,11 @@ function Schedules({
           <p className="schedules-subtitle">{t("schedules.subtitle")}</p>
         </div>
         <div className="schedules-header-actions">
+          {onReview && !inboxAvailable && (
+            <button className="btn btn-secondary" onClick={onReview}>
+              {t("schedules.review.title")}
+            </button>
+          )}
           <button className="btn btn-secondary" onClick={loadJobs}>
             <Refresh size={14} />
             {t("schedules.refresh")}

@@ -19,6 +19,7 @@ import {
 } from "./ssh-env-update";
 import type { SshConfig } from "./ssh-tunnel";
 import type { KanbanTask } from "./kanban";
+import { sshMachineKey } from "./ssh-identity";
 import { buildSshControlOptions } from "./ssh-options";
 import {
   classifySkillCliOutput,
@@ -60,7 +61,11 @@ function buildExecArgs(config: SshConfig): string[] {
     "StrictHostKeyChecking=accept-new",
     "-o",
     "ConnectTimeout=15",
-    ...buildSshControlOptions(),
+    ...buildSshControlOptions(process.platform, {
+      machineKey: sshMachineKey(config),
+    }),
+    "-o",
+    "IdentitiesOnly=yes",
     "-i",
     keyPath,
     "-p",
@@ -2227,7 +2232,7 @@ export async function sshStartGateway(
   config: SshConfig,
   profile?: string,
 ): Promise<void> {
-  const key = `${config.host}:${config.port || 22}:${config.username}:${profile || "default"}`;
+  const key = `${sshMachineKey(config)}:${profile || "default"}`;
   const inflight = gatewayStartPromises.get(key);
   if (inflight) return inflight;
 
@@ -2437,7 +2442,7 @@ export async function sshEnsureApiServerKey(
   config: SshConfig,
   profile?: string,
 ): Promise<SshApiServerKeyResult> {
-  const cacheKey = `${config.host}:${config.port || 22}:${config.username}:${profile || "default"}`;
+  const cacheKey = `${sshMachineKey(config)}:${profile || "default"}`;
   const inflight = apiServerKeyPromises.get(cacheKey);
   if (inflight) return inflight;
 
@@ -2531,7 +2536,7 @@ export async function sshEnsureDashboardToken(
   profile?: string,
 ): Promise<string> {
   const envPath = remoteEnvPath(profile);
-  const cacheKey = `${config.host}:${config.port || 22}:${config.username}:${envPath}`;
+  const cacheKey = `${sshMachineKey(config)}:${envPath}`;
   const inflight = dashboardTokenPromises.get(cacheKey);
   if (inflight) return inflight;
 
@@ -2816,7 +2821,7 @@ export async function sshEnsureDashboardDist(
   if (await exists()) return true;
   // Keyed by host (like the other in-flight maps): a stale in-flight build for
   // a PREVIOUS remote must not be handed to a caller targeting a new one.
-  const buildKey = `${config.host}:${config.port || 22}:${config.username}`;
+  const buildKey = sshMachineKey(config);
   const inflight = dashboardDistBuildPromises.get(buildKey);
   if (inflight) return inflight;
   const run = (async () => {
@@ -2849,9 +2854,8 @@ export async function sshEnsureDashboardDist(
 // can't build one (a gateway-only install) — so we don't re-run the heavy build
 // probe every call. A TRANSIENT failure (the dashboard is still starting, a
 // readiness/auth blip) must NOT be cached: caching it would force chat's
-// `prepareSshTunnel` onto the gateway /v1 tunnel (8642) while model-library still
-// targets the dashboard port, and the single global SSH tunnel would thrash
-// between them ("SSH tunnel is not active" / 405). In-flight dedup collapses a
+// `prepareSshTunnel` onto the gateway /v1 tunnel (8642) while model-library
+// clients expect the authenticated dashboard. In-flight dedup collapses a
 // connect storm into one probe regardless.
 const DASHBOARD_UNAVAILABLE_TTL_MS = 60_000;
 const dashboardUnavailableUntil = new Map<string, number>();
@@ -2868,14 +2872,19 @@ const dashboardEnsurePromises = new Map<
 function dashboardCacheKey(config: SshConfig, _profile?: string): string {
   // Machine-scoped (NOT per-profile): the unified dashboard is one server for
   // all profiles, so all profiles share one cache/in-flight entry and one tunnel
-  // target. Keying per-profile would let concurrent profiles each ensure/tunnel
-  // separately and thrash the single global tunnel.
-  return `${config.host}:${config.port || 22}:${config.username}`;
+  // target. Credential changes must isolate both cached and in-flight probes.
+  return sshMachineKey(config);
 }
 
 // Clear the dashboard negative cache — call when the connection config changes
 // so a freshly (re)configured remote is probed immediately, not after the TTL.
-export function resetSshDashboardAvailability(): void {
+export function resetSshDashboardAvailability(config?: SshConfig): void {
+  if (config) {
+    const key = dashboardCacheKey(config);
+    dashboardUnavailableUntil.delete(key);
+    pendingDashboardPorts.delete(key);
+    return;
+  }
   dashboardUnavailableUntil.clear();
   pendingDashboardPorts.clear();
 }

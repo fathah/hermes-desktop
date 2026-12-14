@@ -1,3 +1,5 @@
+import { useReviewRequests } from "../Review/useReviewRequests";
+import type { ReportRequests } from "../Review/reviewModel";
 import {
   useCallback,
   useEffect,
@@ -111,6 +113,8 @@ function playFinishChime(): void {
 }
 
 interface ChatProps {
+  onReviewRequests?: ReportRequests;
+  reviewMessageId?: string;
   /** Stable id for this conversation/run. One <Chat> is mounted per run; all
    *  remain mounted (background sessions) and only the active one is shown. */
   runId: string;
@@ -146,6 +150,8 @@ interface ChatProps {
 }
 
 function Chat({
+  onReviewRequests,
+  reviewMessageId,
   runId,
   connectionId,
   initialMessages,
@@ -242,6 +248,9 @@ function Chat({
   // persisted per session so a re-opened conversation restores its folder, and
   // reset on new chat below.
   const [contextFolder, setContextFolder] = useState<string | null>(null);
+  // The legacy folder cache is keyed by session ID alone. Only show folders
+  // explicitly picked for this chat and authority in cross-machine review.
+  const [folderAuthority, setFolderAuthority] = useState<string | null>(null);
   // Gate folder persistence until the stored value for a resumed session has
   // been loaded — otherwise the initial null would overwrite the saved folder
   // before the load resolves. A brand-new chat (no initialSessionId) has
@@ -256,7 +265,10 @@ function Chat({
       try {
         const folder =
           await window.hermesAPI.getSessionContextFolder(initialSessionId);
-        if (!cancelled && folder) setContextFolder(folder);
+        if (!cancelled && folder) {
+          setFolderAuthority(null);
+          setContextFolder(folder);
+        }
       } catch {
         /* best-effort — a missing folder just leaves the session unlinked */
       } finally {
@@ -365,23 +377,29 @@ function Chat({
     return !!revision && revision === acceptedAuthority;
   }, [acceptedAuthority, getConnectionAuthority]);
 
+  const readAuthorityRevision = useCallback(async (): Promise<
+    string | null
+  > => {
+    if (!connectionId) return null;
+    try {
+      const target =
+        await window.hermesAPI.getProviderRequestTarget(connectionId);
+      return target?.connectionId === connectionId && target.revision
+        ? target.revision
+        : null;
+    } catch {
+      // An unknown or changing account must still invalidate old transport.
+      return null;
+    }
+  }, [connectionId]);
+  const reviewAuthority = useCallback(async (): Promise<string | null> => {
+    const fresh = await readAuthorityRevision();
+    return fresh && fresh === (await getConnectionAuthority()) ? fresh : null;
+  }, [readAuthorityRevision, getConnectionAuthority]);
   useEffect(() => {
     let cancelled = false;
     let readGeneration = 0;
     let authorityRevision: string | null = null;
-    const readAuthorityRevision = async (): Promise<string | null> => {
-      if (!connectionId) return null;
-      try {
-        const target =
-          await window.hermesAPI.getProviderRequestTarget(connectionId);
-        return target?.connectionId === connectionId && target.revision
-          ? target.revision
-          : null;
-      } catch {
-        // An unknown or changing account must still invalidate old transport.
-        return null;
-      }
-    };
     const loadConnectionConfig = async (): Promise<void> => {
       const generation = ++readGeneration;
       const revisionRead = readAuthorityRevision();
@@ -476,7 +494,7 @@ function Chat({
       setConnectionAuthority(Promise.resolve(null));
       unsubscribe();
     };
-  }, [connectionId, setConnectionAuthority]);
+  }, [connectionId, setConnectionAuthority, readAuthorityRevision]);
 
   const {
     containerRef,
@@ -1203,6 +1221,34 @@ function Chat({
     pauseFollowing,
   ]);
 
+  useReviewRequests({
+    connectionId,
+    profile: profile ?? "default",
+    runId,
+    sessionId: hermesSessionId,
+    authority: acceptedAuthority,
+    getAuthority: reviewAuthority,
+    folder:
+      folderAuthority && folderAuthority === acceptedAuthority
+        ? contextFolder
+        : null,
+    messages,
+    messagesRef,
+    report: onReviewRequests,
+  });
+  useLayoutEffect(() => {
+    if (!active || !reviewMessageId) return;
+    const card = Array.from(
+      contentRef.current?.querySelectorAll<HTMLElement>(
+        "[data-review-message]",
+      ) ?? [],
+    ).find((element) => element.dataset.reviewMessage === reviewMessageId);
+    if (!card) return;
+    pauseFollowing();
+    card.scrollIntoView({ block: "center", behavior: "instant" });
+    card.focus({ preventScroll: true });
+  }, [active, reviewMessageId, contentRef, pauseFollowing]);
+
   const handleSearchClose = useCallback(() => {
     setSearchOpen(false);
     setSearchQuery("");
@@ -1224,14 +1270,22 @@ function Chat({
     setSearchMatchIndex(0);
   }, []);
 
+  const handleSelectRecentFolder = useCallback(
+    (path: string) => {
+      setFolderAuthority(acceptedAuthority);
+      setContextFolder(path);
+    },
+    [acceptedAuthority],
+  );
+
   const handlePickFolder = useCallback(async () => {
     if (remoteMode) {
       setFolderPickerOpen(true);
       return;
     }
     const path = await window.hermesAPI.selectFolder();
-    if (path) setContextFolder(path);
-  }, [remoteMode]);
+    if (path) handleSelectRecentFolder(path);
+  }, [remoteMode, handleSelectRecentFolder]);
 
   const handleClearFolder = useCallback(() => {
     setContextFolder(null);
@@ -1259,10 +1313,6 @@ function Chat({
     },
     [selectModel],
   );
-
-  const handleSelectRecentFolder = useCallback((path: string) => {
-    setContextFolder(path);
-  }, []);
 
   const handleToggleWorktree = useCallback(() => {
     setWorktreeVisible((v) => !v);
@@ -1696,7 +1746,7 @@ function Chat({
         open={folderPickerOpen}
         onCancel={() => setFolderPickerOpen(false)}
         onSelect={(path) => {
-          setContextFolder(path);
+          handleSelectRecentFolder(path);
           setFolderPickerOpen(false);
         }}
       />

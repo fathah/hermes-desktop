@@ -9,6 +9,7 @@ import {
 
 export interface DashboardWebSocketRelayOptions {
   acceptTimeoutMs?: number;
+  targetCurrent?: () => boolean;
   connectTimeoutMs?: number;
   collectSensitiveRequest?: (
     request: GatewayServerRequest,
@@ -288,6 +289,13 @@ export function createLoopbackWebSocketRelay(
       accepted = true;
       if (acceptTimer) clearTimeout(acceptTimer);
 
+      // A local tunnel can move between URL issuance and the renderer
+      // handshake. Never send the previous token to a replacement listener.
+      if (options.targetCurrent && !options.targetCurrent()) {
+        rejectUpgrade(socket, "410 Gone");
+        closeListener();
+        return;
+      }
       const upstream = new WebSocket(target.toString());
       let handshakeSettled = false;
       const failHandshake = (status: string): void => {
@@ -344,8 +352,9 @@ export function createLoopbackWebSocketRelay(
 
 export async function dashboardWebSocketUrlForRenderer(
   targetUrl: string,
+  targetCurrent?: () => boolean,
 ): Promise<string> {
   // All transports use the main-process boundary, including Local and WSS:
   // sudo/password answers must never cross the chat renderer.
-  return createLoopbackWebSocketRelay(targetUrl);
+  return createLoopbackWebSocketRelay(targetUrl, { targetCurrent });
 }

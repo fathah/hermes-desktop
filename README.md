@@ -129,6 +129,10 @@ sudo dnf install ./hermes-desktop-<version>.rpm
 </tr>
 </table>
 
+**Development preview · Needs review**
+
+Find the saved output of a failed delivery, return to a waiting approval and reconnect an offline machine. [Watch the sample workflow](previews/needs-review.mp4) or [check availability by connection type](docs/recovery-2026-12-14.md).
+
 ## Features
 
 - **Guided first-run install** for Hermes Agent with progress tracking and dependency resolution
@@ -218,7 +222,7 @@ Exa Search, Parallel API, Tavily, Firecrawl, FAL.ai (image generation), Honcho, 
 
 ## First-Time Setup
 
-When the app opens for the first time, it will either detect an existing Hermes installation or offer to install it for you.
+Already running Hermes Agent? [Adopt your existing installation and compare Local, Remote and SSH support](docs/recovery-2026-12-14.md). The guide also covers the experimental Needs review workflow in the development build.
 
 Supported setup paths in the UI:
 

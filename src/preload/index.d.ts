@@ -14,6 +14,14 @@ import type {
   CronRunsResult,
 } from "../shared/cronjobs";
 import type { ProfileEditorTarget } from "../shared/profile-editor-target";
+import type {
+  ReviewBoard,
+  ReviewOutput,
+  ReviewPage,
+  ReviewRun,
+  ReviewTarget,
+  ReviewTask,
+} from "../shared/review-target";
 import type { ProviderRequestTarget } from "../shared/provider-target";
 import type { AppLocale } from "../shared/i18n/types";
 import type { BotGroupAPI } from "../shared/bot-groups";
@@ -169,15 +177,9 @@ interface GatewayStartResult {
 
 interface DashboardConnection {
   baseUrl: string;
-  wsUrl: string;
-  token: string;
   authMode?: "token" | "oauth";
   mode: "local" | "remote" | "ssh";
   profile?: string;
-  pid?: number;
-  port?: number;
-  logPath?: string;
-  alreadyRunning?: boolean;
 }
 
 interface DashboardStatus {
@@ -542,7 +544,11 @@ interface HermesAPI {
   ) => Promise<boolean>;
   isSshTunnelActive: () => Promise<boolean>;
   startSshTunnel: () => Promise<boolean>;
-  stopSshTunnel: () => Promise<boolean>;
+  stopSshTunnel: (
+    connectionId?: string,
+    expectedRevision?: string,
+    profile?: string,
+  ) => Promise<boolean>;
 
   // Chat
   sendMessage: (
@@ -714,6 +720,7 @@ interface HermesAPI {
   startDashboard: (
     profile?: string,
     connectionId?: string,
+    expectedRevision?: string,
   ) => Promise<DashboardStatus>;
   stopDashboard: (profile?: string) => Promise<boolean>;
   delegationAutoResume: (
@@ -1235,6 +1242,29 @@ interface HermesAPI {
   // Menu events
   onMenuNewChat: (callback: () => void) => () => void;
   onMenuSearchSessions: (callback: () => void) => () => void;
+
+  // Read-only work review
+  getReviewTarget: (
+    connectionId: string,
+    profile: string,
+  ) => Promise<ReviewTarget>;
+  listReviewRuns: (target: ReviewTarget) => Promise<ReviewPage<ReviewRun>>;
+  getReviewOutput: (
+    target: ReviewTarget,
+    jobId: string,
+    runId: string,
+    executionId: string,
+  ) => Promise<ReviewOutput>;
+  listReviewBoards: (target: ReviewTarget) => Promise<ReviewBoard[]>;
+  listReviewTasks: (
+    target: ReviewTarget,
+    board: string,
+  ) => Promise<ReviewPage<ReviewTask>>;
+  getReviewTask: (
+    target: ReviewTarget,
+    board: string,
+    taskId: string,
+  ) => Promise<KanbanTaskDetail>;
 
   // Cron Jobs
   listCronJobs: (

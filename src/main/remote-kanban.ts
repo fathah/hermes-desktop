@@ -220,28 +220,41 @@ export function remoteListTasks(opts: {
   });
 }
 
+export interface DashboardTaskDetail {
+  task: KanbanTask & { latest_summary?: string | null };
+  comments?: KanbanTaskDetail["comments"];
+  events?: KanbanTaskDetail["events"];
+  links?: { parents?: string[]; children?: string[] };
+  runs?: KanbanTaskDetail["runs"];
+}
+
+export function dashboardTaskDetail(
+  res: DashboardTaskDetail,
+): KanbanTaskDetail {
+  return {
+    task: res.task,
+    comments: res.comments ?? [],
+    events: res.events ?? [],
+    parents: res.links?.parents ?? [],
+    children: res.links?.children ?? [],
+    runs: res.runs ?? [],
+    latest_summary: res.task?.latest_summary ?? null,
+  };
+}
+
 export function remoteGetTask(
   taskId: string,
   profile?: string,
 ): Promise<KanbanResult<KanbanTaskDetail>> {
-  return run(async () => {
-    const res = await api<{
-      task: KanbanTask & { latest_summary?: string | null };
-      comments?: KanbanTaskDetail["comments"];
-      events?: KanbanTaskDetail["events"];
-      links?: { parents?: string[]; children?: string[] };
-      runs?: KanbanTaskDetail["runs"];
-    }>("GET", `/tasks/${encodeURIComponent(taskId)}`, { profile });
-    return {
-      task: res.task,
-      comments: res.comments ?? [],
-      events: res.events ?? [],
-      parents: res.links?.parents ?? [],
-      children: res.links?.children ?? [],
-      runs: res.runs ?? [],
-      latest_summary: res.task?.latest_summary ?? null,
-    };
-  });
+  return run(async () =>
+    dashboardTaskDetail(
+      await api<DashboardTaskDetail>(
+        "GET",
+        `/tasks/${encodeURIComponent(taskId)}`,
+        { profile },
+      ),
+    ),
+  );
 }
 
 function workspaceFields(workspace?: string): {

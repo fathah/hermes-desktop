@@ -4,11 +4,13 @@ import { useI18n } from "../../components/useI18n";
 import type { ScheduleInboxItem, useScheduleInbox } from "./useScheduleInbox";
 
 interface ScheduleInboxProps {
+  onReview?: () => void;
   inbox: ReturnType<typeof useScheduleInbox>;
   openSession: (sessionId: string) => Promise<boolean>;
 }
 
 export function ScheduleInbox({
+  onReview,
   inbox,
   openSession,
 }: ScheduleInboxProps): React.JSX.Element {
@@ -30,21 +32,32 @@ export function ScheduleInbox({
   }
 
   return (
-    <section className="schedules-page">
+    <section className="schedules-container">
       <div className="schedules-header">
         <div>
           <h1 className="schedules-title">{t("navigation.inbox")}</h1>
           <p className="schedules-subtitle">{t("schedules.inbox.subtitle")}</p>
         </div>
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          onClick={() => inbox.actions?.refresh()}
-          aria-label={t("schedules.refresh")}
-          title={t("schedules.refresh")}
-        >
-          <RefreshCw size={16} />
-        </button>
+        <div className="schedules-header-actions">
+          {onReview && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={onReview}
+            >
+              {t("schedules.review.title")}
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => inbox.actions?.refresh()}
+            aria-label={t("schedules.refresh")}
+            title={t("schedules.refresh")}
+          >
+            <RefreshCw size={16} />
+          </button>
+        </div>
       </div>
       {(!inbox.available || inbox.error || openError) && (
         <p className="schedule-inbox-error" role="status">

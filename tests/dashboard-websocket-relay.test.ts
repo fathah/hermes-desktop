@@ -127,6 +127,29 @@ describe("dashboard WebSocket loopback relay", () => {
     );
   });
 
+  // @lat: [[connections#Test specifications#Retired relay targets]]
+  it("rejects a stale SSH relay before sharing a token with a replacement port", async () => {
+    const target = await listeningServer();
+    const address = target.address();
+    if (!address || typeof address === "string")
+      throw new Error("Expected an IP server.");
+    const connected = vi.fn();
+    target.on("connection", connected);
+    let valid = true;
+    try {
+      const url = await createLoopbackWebSocketRelay(
+        `ws://127.0.0.1:${address.port}/api/ws?token=fixture`,
+        { targetCurrent: () => valid },
+      );
+      valid = false;
+      await waitForFailure(url);
+      expect(connected).not.toHaveBeenCalled();
+    } finally {
+      for (const client of target.clients) client.terminate();
+      await closeServer(target);
+    }
+  });
+
   // @lat: [[remote-dashboard-oauth#Test specifications#Loopback WebSocket confinement]]
   it("forwards one connection without exposing the target URL or ticket", async () => {
     const target = await listeningServer();

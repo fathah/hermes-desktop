@@ -192,7 +192,7 @@ function fixture(): {
     checkChatReadiness: vi.fn().mockResolvedValue({ ok: true, issues: [] }),
     startDashboard: vi.fn().mockResolvedValue({
       running: true,
-      connection: { wsUrl: "ws://fixture" },
+      connection: { baseUrl: "https://fixture", mode: "remote" },
     }),
     freshDashboardWsUrl: vi.fn().mockResolvedValue("ws://fixture"),
   };
@@ -344,6 +344,81 @@ async function complete(input: number, output: number): Promise<void> {
     }),
   );
 }
+// @lat: [[work-review#Inbox to chat]]
+it("returns from Inbox review to the live approval without reading a delivery or resuming the chat twice", async () => {
+  const { api } = fixture();
+  const original = gateway.request.getMockImplementation()!;
+  gateway.request.mockImplementation(async (method, params) => {
+    if (method === "inbox.list")
+      return {
+        items: [
+          {
+            session_id: "unrelated",
+            job_id: "j",
+            job_name: "Morning report",
+            delivered_at: 100,
+            preview: "Unread result",
+            unread: true,
+            running: false,
+          },
+        ],
+        unread_count: 1,
+      };
+    return original(method, params);
+  });
+  api.getConnectionRegistry = vi.fn().mockResolvedValue({
+    connections: [{ connectionId: "a", name: "Laptop", mode: "remote" }],
+  });
+  api.getReviewTarget = vi.fn(async (connectionId, profile) => ({
+    connectionId,
+    profile,
+    revision: "test",
+  }));
+  api.listReviewRuns = vi.fn().mockResolvedValue({ items: [], partial: false });
+  render(<Layout connectionId="a" />);
+  await resumeForSend();
+  await send();
+  const sender = gateway.clients.find((client) =>
+    client.methods.has("prompt.submit"),
+  );
+  await act(async () =>
+    sender?.onEvent?.({
+      type: "approval.request",
+      session_id: "runtime-saved-a",
+      payload: {
+        request_id: "approval-a",
+        command: "echo sample",
+        description: "Inspect result",
+        choices: ["once", "deny"],
+      },
+    }),
+  );
+  const card = (await screen.findByText("Inspect result")).closest(
+    "[data-review-message]",
+  );
+  expect(card).toBeTruthy();
+  const resumes = (): number =>
+    gateway.request.mock.calls.filter(([method]) => method === "session.resume")
+      .length;
+  const before = resumes();
+  fireEvent.click(
+    await screen.findByRole("button", { name: /navigation.inbox/ }),
+  );
+  expect(await screen.findByText("Unread result")).toBeVisible();
+  fireEvent.click(screen.getByText("schedules.review.title"));
+  fireEvent.click(await screen.findByText("schedules.review.approval"));
+  const open = await screen.findByText("schedules.review.openChat");
+  fireEvent.click(open);
+  await waitFor(() => expect(card).toHaveFocus());
+  expect(resumes()).toBe(before);
+  expect(gateway.request.mock.calls.map(([method]) => method)).not.toContain(
+    "inbox.read",
+  );
+  expect(gateway.request.mock.calls.map(([method]) => method)).not.toContain(
+    "approval.respond",
+  );
+});
+
 // @lat: [[model-context#Tests#Saved totals and delayed completed turns]]
 it("actual Chat to Layout to StatusBar retains saved totals when a live reply overtakes the metadata read", async () => {
   const { api } = fixture();

@@ -1,3 +1,4 @@
+import { providerTargetRevision } from "./provider-request-target";
 import { ChildProcess, spawn } from "child_process";
 import { createHash, randomUUID } from "crypto";
 import {
@@ -39,6 +40,7 @@ import {
 } from "./config";
 import {
   getSshTunnelUrl,
+  getSshTunnelGeneration,
   isSshTunnelActive,
   isSshTunnelHealthy,
   ensureSshTunnel,
@@ -157,7 +159,7 @@ export function getApiUrl(
   conn: ConnectionConfig = getConnectionConfig(),
 ): string {
   if (conn.mode === "ssh") {
-    const sshUrl = getSshTunnelUrl();
+    const sshUrl = getSshTunnelUrl(sshCredential(conn)?.owner, conn.ssh);
     if (sshUrl) return normaliseRemoteUrl(sshUrl);
     throw new Error("SSH tunnel is not active");
   }
@@ -185,19 +187,50 @@ export function isRemoteOnlyMode(
   return conn.mode === "remote";
 }
 
-// Cached API key read from the remote .env when SSH tunnel starts
-let _sshRemoteApiKey = "";
+// Compatibility API calls use the selected machine only. Never combine a
+// credential from one forward with a replacement port or another SSH host.
+let selectedSshCredential:
+  | {
+      owner: string;
+      generation: number;
+      revision: string;
+      key: string;
+    }
+  | undefined;
 
-export function setSshRemoteApiKey(key: string): void {
-  _sshRemoteApiKey = key;
+export function setSshRemoteApiKey(
+  key: string,
+  conn: ConnectionConfig,
+  owner = "",
+): void {
+  if (conn.mode !== "ssh" || !getSshTunnelUrl(owner, conn.ssh)) return;
+  selectedSshCredential = {
+    owner,
+    key,
+    generation: getSshTunnelGeneration(owner),
+    revision: providerTargetRevision(conn),
+  };
+}
+
+function sshCredential(conn: ConnectionConfig): typeof selectedSshCredential {
+  const saved = selectedSshCredential;
+  if (
+    saved &&
+    saved.revision === providerTargetRevision(conn) &&
+    (!saved.owner || getActiveConnection().connectionId === saved.owner) &&
+    saved.generation === getSshTunnelGeneration(saved.owner) &&
+    getSshTunnelUrl(saved.owner, conn.ssh)
+  )
+    return saved;
+  return undefined;
 }
 
 export function getRemoteAuthHeader(
   conn: ConnectionConfig = getConnectionConfig(),
 ): Record<string, string> {
   if (conn.mode === "ssh") {
-    if (_sshRemoteApiKey)
-      return { Authorization: `Bearer ${_sshRemoteApiKey}` };
+    const key = sshCredential(conn)?.key;
+    if (key) return { Authorization: `Bearer ${key}` };
     return {};
   }
   if (

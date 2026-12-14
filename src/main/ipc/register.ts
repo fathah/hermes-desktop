@@ -1,3 +1,4 @@
+import { getReviewTarget } from "../review-target";
 import type { ProfileEditorTarget } from "../../shared/profile-editor-target";
 import {
   captureProfileEditorTarget,
@@ -184,7 +185,12 @@ import type {
 } from "../../shared/minimax-speech";
 import {
   freshDashboardWebSocketUrl,
+  sshDashboardConnectionFromConfig,
+  stopSshDashboard,
+  disconnectSshTarget,
+  resumeSshDashboard,
   getDashboardStatus,
+  publicDashboardStatus,
   startDashboard,
   stopDashboard,
 } from "../dashboard";
@@ -199,11 +205,12 @@ import {
 import {
   startSshTunnel,
   ensureSshTunnel,
-  getSshTunnelUrl,
+  getSshTunnelGeneration,
   stopSshTunnel,
   testSshConnection,
   isSshTunnelActive,
 } from "../ssh-tunnel";
+import { captureSelectedSsh } from "../ssh-identity";
 import {
   getClaw3dStatus,
   setupClaw3d,
@@ -414,6 +421,14 @@ import {
   resumeCronJob,
   triggerCronJob,
 } from "../cronjobs";
+import type { ReviewTarget } from "../../shared/review-target";
+import {
+  getReviewOutput,
+  getReviewTask,
+  listReviewBoards,
+  listReviewRuns,
+  listReviewTasks,
+} from "../review";
 import {
   applyMessagingPlatformUpdate,
   buildDesktopMessagingPlatforms,
@@ -484,7 +499,6 @@ import {
   sshGatewayStatus,
   sshStartGateway,
   sshStopGateway,
-  sshEnsureDashboard,
   sshEnsureApiServerKey,
   sshWaitGatewayApiReady,
   resetSshDashboardAvailability,
@@ -534,26 +548,15 @@ async function getSshDashboardSessionConfig(
 ): Promise<RemoteSessionBridgeConfig> {
   if (conn.mode !== "ssh" || !conn.ssh)
     throw new Error("SSH connection is not configured.");
-  // Start the UNIFIED machine `hermes dashboard` on the remote and tunnel to it.
-  // It serves /api/* + the /api/ws chat WS for EVERY profile (scoped via
-  // ?profile=, see RemoteSessionConfig.profile), NOT /v1 — chat over /v1 is the
-  // gateway api_server (prepareSshTunnel gateway branch). All profiles share one
-  // dashboard port + token so the single global SSH tunnel never thrashes. The
-  // /api/* routes are gated by the dashboard session token (the api_server key is
-  // rejected there). Returns null when the remote can't run the dashboard (no
-  // web dist); we throw so callers fall back to legacy.
-  const dash = await sshEnsureDashboard(conn.ssh, profile);
+  const id = getActiveConnection().connectionId;
+  const dash = await sshDashboardConnectionFromConfig(conn, profile, id);
   if (!dash)
     throw new Error(
       "Hermes dashboard is unavailable on this SSH remote (needs Node + the dashboard web dist).",
     );
-  await ensureSshTunnel({ ...conn.ssh, remotePort: dash.port });
-  const remoteUrl = getSshTunnelUrl();
-  if (!remoteUrl) throw new Error("SSH tunnel is not active.");
-  setSshRemoteApiKey(dash.token);
-  // The tunnel + token are the shared machine dashboard's; scope data to the
-  // requested profile via `?profile=` (handled in dashboardApiUrl).
-  return { remoteUrl, apiKey: dash.token, profile };
+  if (getActiveConnection().connectionId === id)
+    setSshRemoteApiKey(dash.token, conn, id);
+  return { remoteUrl: dash.baseUrl, apiKey: dash.token, profile };
 }
 
 // Most session/metadata IPC calls don't carry a profile, but the unified SSH
@@ -586,9 +589,7 @@ function sessionConnection(connectionId?: unknown): ConnectionConfig {
     connectionId &&
     connectionId !== getActiveConnection().connectionId
   ) {
-    throw new Error(
-      "Select this SSH connection before reading its sessions; Hermes Desktop uses one SSH tunnel at a time.",
-    );
+    throw new Error("Select this SSH connection before managing its sessions.");
   }
   return conn;
 }
@@ -625,23 +626,26 @@ async function hermesVersionForConnection(
  * Establish the SSH tunnel to the correct endpoint and cache the matching
  * credential — the remote dashboard (/api/* + chat WS; dashboard-token auth)
  * when available, else the gateway api_server (/v1; api_server-key auth) —
- * the dashboard is NOT a /v1 superset, the two are disjoint. EVERY SSH
- * tunnel entry point routes through this so they never target different ports
- * on the single global tunnel and thrash it (each `startSshTunnel` first calls
- * `stopSshTunnel`, so a 9119↔8642 flip-flop yields "SSH tunnel is not active").
+ * the dashboard is NOT a /v1 superset. Dashboard forwards are named by
+ * connection. The legacy gateway remains selected-only.
  */
 async function prepareSshTunnel(
   conn: ConnectionConfig,
   profile?: string,
 ): Promise<void> {
   if (conn.mode !== "ssh" || !conn.ssh) return;
+  const { connectionId: id, check } = captureSelectedSsh(
+    conn,
+    getActiveConnection,
+    getSshTunnelGeneration,
+  );
   const dash =
     conn.sshChatTransport === "legacy"
       ? null
-      : await sshEnsureDashboard(conn.ssh, profile);
+      : await sshDashboardConnectionFromConfig(conn, profile, id);
+  check();
   if (dash) {
-    await ensureSshTunnel({ ...conn.ssh, remotePort: dash.port });
-    setSshRemoteApiKey(dash.token);
+    setSshRemoteApiKey(dash.token, conn, id);
     return;
   }
   // Gateway /v1 path — the no-build chat transport used when the remote has no
@@ -651,8 +655,10 @@ async function prepareSshTunnel(
   // refuses to bind; API_SERVER_ENABLED unset → gateway never loads it). Ensure
   // both, then tunnel to the api_server and use that key.
   const { key, created } = await sshEnsureApiServerKey(conn.ssh, profile);
+  check();
   const remotePort = await sshResolveApiServerPort(conn.ssh, profile);
   const running = await sshGatewayStatus(conn.ssh, profile);
+  check();
   let apiReady = true;
   if (!running) {
     // Down → start it. (A cold tunnel must not take over a healthy gateway,
@@ -674,8 +680,10 @@ async function prepareSshTunnel(
       `Remote gateway api_server did not become ready on port ${remotePort} ` +
         "(/health never answered). Check the gateway logs on the remote and retry.",
     );
+  check();
   await ensureSshTunnel({ ...conn.ssh, remotePort });
-  setSshRemoteApiKey(key);
+  check();
+  setSshRemoteApiKey(key, conn);
 }
 
 async function withSshDashboardSessions<T>(
@@ -976,16 +984,23 @@ export function registerIpcHandlers(context: IpcContext): void {
         };
       }
       if (conn.mode === "ssh" && conn.ssh) {
+        const selected = captureSelectedSsh(
+          conn,
+          getActiveConnection,
+          getSshTunnelGeneration,
+        );
         phase(
           "Updating remote Hermes Agent",
           "Running hermes update over SSH...",
         );
         await sshRunUpdate(conn.ssh);
+        selected.check();
         phase(
           "Checking dashboard compatibility",
           "Validating the updated remote Agent...",
         );
         const compat = await ensureSshDashboardCompatibility(conn.ssh);
+        selected.check();
         if (!compat.ok)
           phase(
             "Dashboard compatibility needs attention",
@@ -993,8 +1008,10 @@ export function registerIpcHandlers(context: IpcContext): void {
           );
         phase("Restarting gateway", "Starting the updated remote gateway...");
         await sshStartGateway(conn.ssh);
+        selected.check();
         phase("Reconnecting tunnel", "Restoring the SSH connection...");
         await startSshTunnel(conn.ssh);
+        selected.bindTunnel();
         // Authoritative SSH credential is the remote API_SERVER_KEY (see
         // getSshDashboardSessionConfig); conn.apiKey is remote-mode-only.
         phase(
@@ -1002,8 +1019,9 @@ export function registerIpcHandlers(context: IpcContext): void {
           "Reading the remote gateway credential...",
         );
         const key = (await sshReadRemoteApiKey(conn.ssh)).trim();
-        setSshRemoteApiKey(key);
-        clearAgentCapabilityEvidence(getActiveConnection().connectionId);
+        selected.check();
+        setSshRemoteApiKey(key, conn);
+        clearAgentCapabilityEvidence(selected.connectionId);
         return { success: true };
       }
       await runHermesUpdate((progress: InstallProgress) => {
@@ -1616,6 +1634,24 @@ export function registerIpcHandlers(context: IpcContext): void {
     },
   );
 
+  // Preserve connected dashboards while switching the sidebar. Only the
+  // selected-only gateway/Office compatibility tunnel follows selection.
+  function saveConnection(next: ConnectionConfig): void {
+    const previous = getActiveConnection();
+    setConnectionConfig(next);
+    if (previous.config.mode !== "ssh") return;
+    const current = getConnectionConfig(previous.connectionId);
+    if (
+      current.mode !== "ssh" ||
+      providerTargetRevision(previous.config) !==
+        providerTargetRevision(current)
+    ) {
+      stopSshDashboard(previous.connectionId);
+      stopSshTunnel();
+      resetSshDashboardAvailability(previous.config.ssh);
+    }
+  }
+
   // Connection mode (local / remote / ssh)
   ipcMain.handle("is-remote-mode", () => isRemoteMode());
   ipcMain.handle("is-remote-only-mode", () => isRemoteOnlyMode());
@@ -1631,7 +1667,6 @@ export function registerIpcHandlers(context: IpcContext): void {
   ipcMain.handle("create-connection", () => {
     stopSshTunnel();
     createConnection();
-    resetSshDashboardAvailability();
     notifyConnectionConfigChanged();
     return true;
   });
@@ -1643,26 +1678,37 @@ export function registerIpcHandlers(context: IpcContext): void {
   ipcMain.handle("select-connection", (_event, connectionId) => {
     const changed = getActiveConnection().connectionId !== connectionId;
     selectConnection(connectionId);
-    if (changed) stopSshTunnel();
-    resetSshDashboardAvailability();
+    if (changed) {
+      stopSshTunnel();
+      resumeSshDashboard(connectionId);
+    }
     notifyConnectionConfigChanged();
     return true;
   });
   ipcMain.handle("remove-connection", (_event, connectionId) => {
     const removedActive = getActiveConnection().connectionId === connectionId;
+    const removed = getConnectionConfig(connectionId);
     removeConnection(connectionId);
+    if (removed.mode === "ssh") {
+      stopSshDashboard(connectionId);
+      resetSshDashboardAvailability(removed.ssh);
+    }
     if (removedActive) stopSshTunnel();
     for (const [runKey, abort] of activeRuns) {
       if (!runKey.startsWith(`${connectionId}:`)) continue;
       abort();
       activeRuns.delete(runKey);
     }
-    resetSshDashboardAvailability();
     clearAgentCapabilityEvidence(connectionId);
     notifyConnectionConfigChanged();
     return true;
   });
-  ipcMain.handle("is-ssh-tunnel-active", () => isSshTunnelActive());
+  ipcMain.handle(
+    "is-ssh-tunnel-active",
+    () =>
+      isSshTunnelActive() ||
+      isSshTunnelActive(getActiveConnection().connectionId),
+  );
 
   ipcMain.handle(
     "set-connection-config",
@@ -1673,7 +1719,7 @@ export function registerIpcHandlers(context: IpcContext): void {
       apiKey?: string,
     ) => {
       const existing = getConnectionConfig();
-      setConnectionConfig({
+      saveConnection({
         ...existing,
         mode,
         remoteUrl,
@@ -1686,7 +1732,6 @@ export function registerIpcHandlers(context: IpcContext): void {
           apiKey,
         ),
       });
-      resetSshDashboardAvailability();
       clearAgentCapabilityEvidence(getActiveConnection().connectionId);
       notifyConnectionConfigChanged();
       return true;
@@ -1697,12 +1742,11 @@ export function registerIpcHandlers(context: IpcContext): void {
     "set-connection-chat-transports",
     (_event, remoteChatTransport: unknown, sshChatTransport: unknown) => {
       const current = getConnectionConfig();
-      setConnectionConfig({
+      saveConnection({
         ...current,
         remoteChatTransport: normalizeRemoteChatTransport(remoteChatTransport),
         sshChatTransport: normalizeRemoteChatTransport(sshChatTransport),
       });
-      resetSshDashboardAvailability();
       clearAgentCapabilityEvidence(getActiveConnection().connectionId);
       notifyConnectionConfigChanged();
       return true;
@@ -1722,7 +1766,7 @@ export function registerIpcHandlers(context: IpcContext): void {
       dockerContainerName?: string,
     ) => {
       const current = getConnectionConfig();
-      setConnectionConfig({
+      saveConnection({
         ...current,
         mode: "ssh",
         ssh: {
@@ -1735,7 +1779,6 @@ export function registerIpcHandlers(context: IpcContext): void {
           dockerContainerName: dockerContainerName?.trim() || "",
         },
       });
-      resetSshDashboardAvailability();
       clearAgentCapabilityEvidence(getActiveConnection().connectionId);
       notifyConnectionConfigChanged();
       return true;
@@ -1761,7 +1804,7 @@ export function registerIpcHandlers(context: IpcContext): void {
       }
 
       const current = getConnectionConfig();
-      setConnectionConfig({
+      saveConnection({
         ...current,
         mode: "remote",
         remoteUrl: url,
@@ -1773,7 +1816,6 @@ export function registerIpcHandlers(context: IpcContext): void {
           detected.authMode === "token" ? apiKey?.trim() : undefined,
         ),
       });
-      resetSshDashboardAvailability();
       clearAgentCapabilityEvidence(getActiveConnection().connectionId);
       notifyConnectionConfigChanged();
       return { connected: true, authMode: detected.authMode };
@@ -1925,18 +1967,20 @@ export function registerIpcHandlers(context: IpcContext): void {
   ipcMain.handle("start-ssh-tunnel", async () => {
     const conn = getConnectionConfig();
     if (conn.mode !== "ssh") return false;
-    // Route through the shared preparer so this targets the SAME endpoint
-    // (dashboard 9119, else gateway api_server) as every other SSH path — a
-    // bare ensureSshTunnel(conn.ssh) here would tunnel to the gateway port and
-    // fight the dashboard tunnel.
+    resumeSshDashboard(getActiveConnection().connectionId);
     await prepareSshTunnel(conn);
     return true;
   });
 
-  ipcMain.handle("stop-ssh-tunnel", () => {
-    stopSshTunnel();
-    return true;
-  });
+  ipcMain.handle(
+    "stop-ssh-tunnel",
+    (
+      _event,
+      connectionId?: string,
+      expectedRevision?: string,
+      profile?: string,
+    ) => disconnectSshTarget(connectionId, expectedRevision, profile),
+  );
 
   // Chat — lazy-start gateway on first message
   ipcMain.handle(
@@ -1994,7 +2038,7 @@ export function registerIpcHandlers(context: IpcContext): void {
       const conn = getConnectionConfig(chatConnectionId);
       if (conn.mode === "ssh" && chatConnectionId !== activeConnectionId) {
         throw new Error(
-          "Select this SSH connection before sending; Hermes Desktop uses one SSH tunnel at a time.",
+          "Select this SSH connection before sending via the legacy gateway.",
         );
       }
       const chatRunKey = `${chatConnectionId}:${chatRunId}`;
@@ -2539,7 +2583,7 @@ export function registerIpcHandlers(context: IpcContext): void {
   ipcMain.handle(
     "dashboard-status",
     (_event, profile?: string, connectionId?: unknown) =>
-      getDashboardStatus(profile, connectionId),
+      getDashboardStatus(profile, connectionId).then(publicDashboardStatus),
   );
   ipcMain.handle(
     "fresh-dashboard-ws-url",
@@ -2553,8 +2597,15 @@ export function registerIpcHandlers(context: IpcContext): void {
   );
   ipcMain.handle(
     "start-dashboard",
-    (_event, profile?: string, connectionId?: unknown) =>
-      startDashboard(profile, connectionId),
+    (
+      _event,
+      profile?: string,
+      connectionId?: unknown,
+      expectedRevision?: string,
+    ) =>
+      startDashboard(profile, connectionId, expectedRevision).then(
+        publicDashboardStatus,
+      ),
   );
   ipcMain.handle("stop-dashboard", (_event, profile?: string) =>
     stopDashboard(profile),
@@ -3693,7 +3744,8 @@ export function registerIpcHandlers(context: IpcContext): void {
 
   ipcMain.handle("claw3d-start-all", (_event, profile?: string) =>
     startOfficeStack(profile, {
-      getConnectionConfig,
+      getActiveConnection,
+      getSshTunnelGeneration,
       isGatewayRunning,
       startGateway,
       sshGatewayStatus,
@@ -3723,6 +3775,39 @@ export function registerIpcHandlers(context: IpcContext): void {
     stopAdapter();
     return true;
   });
+
+  // Read-only work review
+  ipcMain.handle(
+    "get-review-target",
+    (_event, connectionId: string, profile: string) =>
+      getReviewTarget(connectionId, profile),
+  );
+  ipcMain.handle("list-review-runs", (_event, target: ReviewTarget) =>
+    listReviewRuns(target),
+  );
+  ipcMain.handle(
+    "get-review-output",
+    (
+      _event,
+      target: ReviewTarget,
+      jobId: string,
+      runId: string,
+      executionId: string,
+    ) => getReviewOutput(target, jobId, runId, executionId),
+  );
+  ipcMain.handle("list-review-boards", (_event, target: ReviewTarget) =>
+    listReviewBoards(target),
+  );
+  ipcMain.handle(
+    "list-review-tasks",
+    (_event, target: ReviewTarget, board: string) =>
+      listReviewTasks(target, board),
+  );
+  ipcMain.handle(
+    "get-review-task",
+    (_event, target: ReviewTarget, board: string, taskId: string) =>
+      getReviewTask(target, board, taskId),
+  );
 
   // Cron Jobs
   ipcMain.handle(
