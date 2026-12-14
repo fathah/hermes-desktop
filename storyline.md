@@ -20,6 +20,7 @@ Read [How to run](#how-to-run) first. Use the ID prefixes to resume a long run. 
 | Preferences and connections | [Settings](#settings-and-diagnostics) → [diagnostics and updates](#configuration-health-and-updates) → [data](#data-and-migration) → [saved connections](#saved-connections-network-and-transport). Repeat the applicable journeys per connection. | SET, CON |
 | Tasks and collaboration | [Kanban](#kanban) → [Schedules and Inbox](#schedules-and-inbox) → [Bot groups](#bot-groups) | KAN, JOB, BOT |
 | Interactive views | [Office](#office) → [Pets](#pets-in-settings-and-chat) → [World preview](#world-preview) | OFF, PET, WORLD |
+| Paired admin release only | [Admin email](#admin-email) in the isolated Hermes One admin panel | MAIL |
 | Finish | [Restart and upgrade](#restart-upgrade-and-final-sweep) → [automated evidence](#automated-evidence) → [cleanup](#clean-up-the-test-run) → [report](#report-and-release-decision) | END, AUTO |
 
 ## How to run
@@ -625,6 +626,14 @@ The sidebar World entry requires a development build or a build made with `VITE_
 - [ ] **WORLD-12** Open the Connections icon with no linked agents and then with a linked agent. Check Connected, Received and Sent empty states, Refresh connections, Home, End, arrow navigation including RTL and Find agents nearby. Verify it closes the panel and zooms in when necessary. Test outside click and Escape with focus return.
 - [ ] **WORLD-13** On a test peer's pin choose Connect and check the selected sender, pending state, unchanged connection count and Sent row. Withdraw it. Stage inbound requests and Decline one, Accept another. Verify Connected and badge changes, then Remove the test connection. Repeat applicable actions in the marker bubble and Connections panel.
 - [ ] **WORLD-14** Seed more than 30 test connections. Use Next and Previous, switch tabs and switch the active agent with the panel open. Check page boundaries, timestamps, counts and correct ownership. Simulate a changed relationship and a failed update, refresh, then hide all test pins and clear pending test requests.
+
+## Admin email
+
+Run only when the release includes the Hermes One admin panel. Use a disposable backend with more than one page of synthetic accounts, a duplicate address and a missing address. Point ZeptoMail at a local recording stub and verify external delivery is disabled.
+
+- [ ] **MAIL-01** Sign in to the test admin panel → Users, filter to one account and click **Email all users**. Expect **All users**, **Simple** and blank Subject and Message fields. Check whitespace keeps **Review email** disabled. Enter a multiline notice containing `<Settings> & more`, switch to **HTML template** and back, and verify each format retains its own edits.
+- [ ] **MAIL-02** Use **Send test email** with one fixture address. Expect exactly one private request. Choose **Review email** and verify the sender, literal text, line breaks and distinct address count across all pages. Press Escape immediately after the dialog opens. Verify the preview does not trap focus, the editor retains its contents and nothing queues. Repeat with Close. Reopen and confirm **Send to N recipients** twice in quick succession. Check one request per reviewed address, no other recipients in each request, a cleared simple form and matching **Recent emails** counts.
+- [ ] **MAIL-03** Open the admin sidebar → **Email** with the fixture sender disabled. Expect setup guidance and disabled actions. Restore the stub sender and click **Refresh**. Simulate a rejected test request, verify the error and retained draft, then retry successfully without queuing a group send.
 
 ## Restart, upgrade and final sweep
 
