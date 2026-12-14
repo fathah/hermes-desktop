@@ -17730,12 +17730,25 @@ body:has(.shell-vibrant),
   width: 100%;
   height: 100%;
   object-fit: cover;
-  opacity: 50%;
+  opacity: 0;
   /* Overscan slightly past the viewport so the video's bright top/bottom edge
      rows are clipped by the container's overflow:hidden instead of showing as
      thin white lines at the frame boundary. */
   transform: scale(1.04);
   background: #000;
+}
+
+.splash-bg[data-started="true"] {
+  animation: splashVideoFadeIn 1s linear forwards;
+}
+
+@keyframes splashVideoFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.5;
+  }
 }
 
 .splash-logo {

@@ -52,4 +52,6 @@ The running effect is keyed only by its phase. A current translation reference s
 
 ## Startup splash
 
-The very first frame on launch is still [[src/renderer/src/screens/SplashScreen/SplashScreen.tsx]], shown by [[src/renderer/src/App.tsx#App]] while `runInstallCheck` runs. It is separate from the onboarding chrome above — see [[main-process]] for its "Switch to local mode" escape hatch.
+[[src/renderer/src/App.tsx#App]] shows [[src/renderer/src/screens/SplashScreen/SplashScreen.tsx]] during the launch checks. The splash has its own logo and status animations and the [[main-process|Switch to local mode escape hatch]].
+
+The background stays black until `startvid.mp4` starts playing. The video fades from 0% to 50% opacity over one second and stays at 50% across loops. Playback never gates startup or extends the three-second minimum.

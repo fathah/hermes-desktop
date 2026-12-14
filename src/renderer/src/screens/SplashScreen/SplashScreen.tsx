@@ -22,6 +22,7 @@ function SplashScreen({
   onSwitchToLocal,
 }: SplashScreenProps): React.JSX.Element {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const [videoStarted, setVideoStarted] = useState(false);
   const [showEscape, setShowEscape] = useState(false);
   // Stable boolean so the timer below isn't reset every time the parent
   // re-renders and passes a fresh onSwitchToLocal function identity.
@@ -51,6 +52,8 @@ function SplashScreen({
       <video
         ref={videoRef}
         className="splash-bg"
+        data-started={videoStarted}
+        onPlaying={() => setVideoStarted(true)}
         src={startVid}
         autoPlay
         muted

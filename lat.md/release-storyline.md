@@ -13,3 +13,9 @@ The tester compares the candidate's actual controls with the checklist, exercise
 Each case ID identifies a repeatable check. The results sheet separates observed successes, failures, missing prerequisites, intentionally unavailable variants and unfinished work. Destructive branches use disposable copies.
 
 Keep packaged UI observations separate from [[compatibility-validation]] and [[native-release-acceptance]]. A source test, mock or installer result covers only the behavior it exercises. When a screen or action changes, update its steps and expected outcomes in the root checklist.
+
+## Session tests on the release branch
+
+The release hook can select a different Node installation from the interactive shell. The session suites use `node:sqlite` to exercise real databases even when Electron's native SQLite binding is incompatible with the test runner.
+
+[[vitest.config.ts]] supplies `--experimental-sqlite` to test workers only when Node supports the flag and does not already expose the module. This lets Node 22.12 collect the same [[sidebar-navigation#Session cache provenance|session cache tests]] as newer runtimes without changing the app or shell environment.
