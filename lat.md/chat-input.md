@@ -22,6 +22,20 @@ The ChatInput integration test verifies the requested preset, strength, and them
 
 [[src/renderer/src/screens/Chat/ChatInput.test.tsx]] protects the component boundary and configuration without coupling tests to the dependency's generated animation CSS.
 
+## Add menu
+
+The first toolbar button opens a two-item menu above the composer. Attach Files stages files for one message. Folder manages the conversation's [[context-folder#Linked working folder|working folder]].
+
+[[src/renderer/src/screens/Chat/AttachmentMenu.tsx#AttachmentMenu]] keeps the folder picker available while a reply disables the file chooser. Only a linked folder has a chip, beside the plus button. The hidden multi-file input remains mounted so cancelling or picking the same file again keeps working.
+
+### File selection and dismissal
+
+Opening the menu leaves the file chooser closed. Arrow keys move focus, Escape returns focus to the button and an outside click dismisses the menu without changing the draft.
+
+### Folder access during replies
+
+Only Attach Files is disabled during generation. Focus stays in the menu when the reply ends, and recent paths and the folder chooser remain available.
+
 ## Attachment capacity
 
 The composer counts only attachments successfully prepared for a message toward its per-message limit.
@@ -56,9 +70,17 @@ Dropping an operating-system file over an attachment chip reaches the outer file
 
 ## Submission acknowledgement
 
-The composer clears only an accepted submission snapshot. Refused Send, Quick Ask and slash selections keep their draft and staged files and show the rejection for retry.
+Plain sends, side questions and slash actions with a user bubble release their draft when it appears. Other submissions clear on acceptance. Pre-dispatch refusals preserve text and files.
 
-[[src/renderer/src/screens/Chat/ChatInput.tsx#ChatInput]] awaits the parent admission callback, suppresses duplicate pending payloads, and preserves later edits or added files when an earlier submission succeeds. Composer resets and run/profile scope changes fence obsolete acknowledgements. Validated Legacy dispatch acknowledges admission without waiting for its streamed reply; native transport retains its existing handled-result contract.
+[[src/renderer/src/screens/Chat/ChatInput.tsx#ChatInput]] suppresses duplicate pending payloads and records history on acceptance. Composer resets and run/profile changes fence obsolete acknowledgements. A handled Dashboard failure stays in the transcript. A rejected callback restores a displayed draft only while the composer still belongs to it.
+
+### Visible prompts release the composer
+
+The submitted text and its files leave the composer together when the user bubble appears. A later acknowledgement cannot erase the next draft, even if it contains the same text.
+
+### Native transport timing
+
+[[src/renderer/src/screens/Chat/hooks/useChatActions.ts#useChatActions]] calls the submitting composer's display callback after the authority and busy checks, alongside the user bubble. Native setup and model selection may still be in flight.
 
 ### Refusal preserves text and attachments
 
@@ -73,3 +95,7 @@ An accepted earlier submission removes only its staged files and leaves a newer 
 Each downsampling step applies its cumulative scale to the original image once. The 64-pixel minimum checks the next actual dimensions, allowing useful smaller attachments instead of rejecting them early.
 
 [[src/renderer/src/screens/Chat/attachmentUtils.ts#compressImageToFit]] preserves the size target and alpha format policy. [[src/renderer/src/screens/Chat/imageCompression.test.ts]] verifies continued reduction to 104 pixels and refusal when a sub-64-pixel image would be required.
+
+## Legacy fallback history
+
+If Dashboard falls back after the current prompt renders, [[src/renderer/src/screens/Chat/hooks/useChatActions.ts#useChatActions]] excludes that bubble by ID from legacy history. IPC sends its text separately. Earlier identical prompts stay in history.

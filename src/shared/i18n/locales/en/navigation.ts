@@ -7,6 +7,9 @@ export default {
   office: "Office",
   world: "World",
   worldMap: {
+    density: "Agent density",
+    densityScale: "Blue means fewer agents and red means more.",
+    densityEmpty: "No shared agents in this area",
     myLocation: "My location",
     locationHint:
       "Use your device location or estimate your city from your network address.",

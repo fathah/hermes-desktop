@@ -35,7 +35,10 @@ import {
   setRemoteSelectedProfile,
 } from "../remote-profile-selection";
 import type { Attachment } from "../../shared/attachments";
-import type { SessionModelOverride } from "../../shared/model-override";
+import type {
+  ChatModelView,
+  SessionModelOverride,
+} from "../../shared/model-override";
 import type { SessionLocation } from "../../shared/session-location";
 import type { AppLocale } from "../../shared/i18n/types";
 import { normalizeModelEndpointUrl } from "../../shared/model-endpoint";
@@ -50,6 +53,7 @@ import {
   getModelContextWindow,
 } from "../model-discovery";
 import { resolveActiveModelContextWindow } from "../model-context";
+import { filterChatModels } from "../chat-models";
 import {
   persistSessionContinuation,
   persistSessionLocalError,
@@ -127,6 +131,7 @@ import {
   updateWorldConnection,
   worldAccess,
   worldConnections,
+  worldDensity,
   worldOwnAgents,
   worldPetLibrary,
   worldPins,
@@ -149,7 +154,15 @@ import {
   getAccount,
   clearAllAccounts,
   findAccountProfile,
+  getChatRoutingConsent,
+  setChatRoutingConsent,
 } from "../account-store";
+import {
+  cancelChatRoute,
+  clearChatRoutes,
+  getChatRoutingQuota,
+  prepareChatRoute,
+} from "../chat-routing";
 import {
   isRemoteMode,
   isRemoteOnlyMode,
@@ -1145,9 +1158,28 @@ export function registerIpcHandlers(context: IpcContext): void {
     getAccount(findAccountProfile() ?? profile),
   );
   ipcMain.handle("hermes-account-logout", () => {
+    clearChatRoutes();
     clearAllAccounts();
     return { success: true };
   });
+  ipcMain.handle("hermes-chat-routing-get", () => getChatRoutingConsent());
+  ipcMain.handle("hermes-chat-routing-quota", (_event, accountId: string) =>
+    getChatRoutingQuota(accountId),
+  );
+  ipcMain.handle(
+    "hermes-chat-routing-set",
+    (_event, enabled: boolean, accountId: string) => {
+      const confirmed = setChatRoutingConsent(enabled, accountId);
+      if (!confirmed) clearChatRoutes();
+      return confirmed;
+    },
+  );
+  ipcMain.handle("hermes-chat-routing-prepare", (_event, input) =>
+    prepareChatRoute(input),
+  );
+  ipcMain.handle("hermes-chat-routing-cancel", (_event, ticket: string) =>
+    cancelChatRoute(ticket),
+  );
   // Auto-provision a Hermes One Inference key from the signed-in account when
   // the profile has none (idempotent — an existing key is never replaced, the
   // backend shows the raw key only once). Local mode only: the key is written
@@ -1186,6 +1218,7 @@ export function registerIpcHandlers(context: IpcContext): void {
     withWorldSessionNotice(updateWorldConnection),
   );
   ipcMain.handle("world-pins", withWorldSessionNotice(worldPins));
+  ipcMain.handle("world-density", withWorldSessionNotice(worldDensity));
   ipcMain.handle("world-share", withWorldSessionNotice(worldShare));
 
   // Cloud agent sync — reconciles local profiles with the signed-in Hermes One
@@ -1324,7 +1357,13 @@ export function registerIpcHandlers(context: IpcContext): void {
         return remoteSetEnv(key, value, profile, conn);
       }
       assertLocalGatewayKeyMutationAllowed(key, profile);
+      // Removing or restoring a key changes Chat's view of the library.
+      // A replacement key or a second save on blur needs no picker reload.
+      const refreshModels =
+        (key.endsWith("_API_KEY") || key === "HF_TOKEN") &&
+        Boolean(readEnv(profile)[key]?.trim()) !== Boolean(value.trim());
       setEnvValue(key, value, profile);
+      if (refreshModels) notifyModelLibraryChanged();
       // Restart gateway so it picks up the new API key.
       // The earlier condition had a precedence bug —
       //   `(isGatewayRunning() && _API_KEY) || _TOKEN || HF_TOKEN`
@@ -3490,7 +3529,7 @@ export function registerIpcHandlers(context: IpcContext): void {
   );
 
   // Models
-  ipcMain.handle("list-models", () => {
+  ipcMain.handle("list-models", (_event, options?: ChatModelView) => {
     const conn = getConnectionConfig();
     if (conn.mode === "remote") {
       if (
@@ -3515,9 +3554,12 @@ export function registerIpcHandlers(context: IpcContext): void {
         getActiveProfileNameSync(),
       );
     }
-    // Pass the active profile so terminal-added `custom_providers:` entries in
-    // that profile's config.yaml are merged into the library on read.
-    return listModels(getActiveProfileNameSync());
+    // A retained chat can belong to a different profile than the active tab.
+    // Use its profile for both config.yaml import and key visibility.
+    if (options?.view !== "chat") return listModels(getActiveProfileNameSync());
+    const profile = options.profile || getActiveProfileNameSync();
+    if (!isValidProfileName(profile)) throw new Error(PROFILE_NAME_ERROR);
+    return filterChatModels(listModels(profile), profile);
   });
   ipcMain.handle(
     "add-model",

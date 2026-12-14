@@ -13,6 +13,7 @@
 
 .world-map-screen {
   --world-map-inset: 14px;
+  --world-attribution-size: 26px;
   --world-map-button-size: 44px;
   --world-map-control-gap: 8px;
   --world-map-panel-edge: calc(var(--world-map-inset) + var(--world-map-button-size) + 12px);
@@ -304,6 +305,44 @@
   box-shadow: 0 0 0 5px #287ed13b;
 }
 
+.world-density {
+  --legend-left: calc(var(--world-map-inset) + var(--world-attribution-size) + 8px);
+
+  position: absolute;
+  left: var(--legend-left);
+  bottom: var(--world-map-inset);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 9px;
+  box-sizing: border-box;
+  min-block-size: var(--world-attribution-size);
+  max-inline-size: calc(100% - var(--legend-left) - var(--world-map-panel-edge));
+  padding: 5px 9px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 11px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.world-density-scale {
+  inline-size: 72px;
+  block-size: 6px;
+  border-radius: 99px;
+}
+
+.world-density-scale:dir(rtl) {
+  transform: scaleX(-1);
+}
+
+.world-map-screen:has(.world-attribution[open]) .world-density {
+  display: none;
+}
+
 .world-attribution {
   position: absolute;
   left: var(--world-map-inset);
@@ -315,8 +354,8 @@
 
 .world-attribution summary {
   display: grid;
-  inline-size: 26px;
-  block-size: 26px;
+  inline-size: var(--world-attribution-size);
+  block-size: var(--world-attribution-size);
   margin: 0 auto 0 0;
   place-items: center;
   border: 1px solid var(--border-color);
@@ -973,6 +1012,10 @@
 }
 
 @container (max-width: 720px) {
+  .world-map-screen:has(.world-agent-manager) .world-density {
+    display: none;
+  }
+
   .world-map-screen:has(.world-agent-switcher) .world-agent-manager,
   .world-agent-manager {
     inset-block-start: auto;

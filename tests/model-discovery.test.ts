@@ -142,6 +142,23 @@ describe("model-discovery", () => {
     expect(result.models).toEqual([]);
   });
 
+  // @lat: [[model-selection#Removing a provider from Chat#Cached live models]]
+  it("stops returning a warm Ollama Cloud catalog after removing its key", async () => {
+    server = http.createServer((_req, res) => {
+      res.end(JSON.stringify({ data: [{ id: "cloud" }] }));
+    });
+    await listen();
+    const { discoverProviderModels } = await loadDiscovery();
+    const { setEnvValue } = await import("../src/main/config");
+    const read = (): ReturnType<typeof discoverProviderModels> =>
+      discoverProviderModels("ollama-cloud", baseUrl, undefined, "default");
+    setEnvValue("OLLAMA_API_KEY", "test");
+    expect((await read()).models).toEqual(["cloud"]);
+    expect((await read()).cached).toBe(true);
+    setEnvValue("OLLAMA_API_KEY", "");
+    expect(await read()).toMatchObject({ status: "no-key", models: [] });
+  });
+
   it("discovers loopback custom models without an API key", async () => {
     let receivedAuth = "not-called";
     server = http.createServer((req, res) => {

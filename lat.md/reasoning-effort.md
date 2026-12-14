@@ -1,17 +1,61 @@
 # Reasoning effort control
 
-The composer's reasoning-effort control sets how hard the model thinks for the current chat: a `Brain` trigger opens a glass popover with a Faster⟷Smarter slider over six ordered levels (auto → minimal → low → medium → high → xhigh).
+The brain button in the chat composer opens the Faster–Smarter slider and the Fast Mode toggle. The active profile stores Off, Auto or one of seven explicit reasoning levels.
 
-[[src/renderer/src/screens/Chat/ReasoningEffortPicker.tsx#ReasoningEffortPicker]] renders it. The label reads from each API value's `labelKey` (the `medium` API value shows "Standard", `xhigh` shows "Max"); the hint warns that manual levels may be ignored by models that lack effort support.
+[[src/renderer/src/screens/Chat/ReasoningEffortPicker.tsx#ReasoningEffortPicker]] uses the theme foreground for Auto, Minimal and Low. Medium, High and Extra High use blue. Max adds a violet gradient that brightens at Ultra.
+
+## Fast Mode in the header
+
+The lightning button in the reasoning popover header toggles Fast Mode independently of the slider. It stays in the open dialog until dismissal, and reopening shows the current profile's setting.
+
+[[src/renderer/src/screens/Chat/ReasoningEffortPicker.test.tsx]] verifies that the button saves only the service tier, keeps focus and returns focus to the brain button on Escape. See [[window-chrome#Fast Mode tooltip]] for button states.
+
+## Thinking and extended levels
+
+The first stop at zero saves `none` and requests thinking off. The slider stays active. The next stop is Auto, which restores the model default. Minimal through Ultra select explicit effort.
+
+[[src/shared/reasoning-effort.ts#normalizeReasoningEffort]] keeps `medium`, `xhigh`, `max` and `ultra` distinct. Older profiles with `xhigh` retain that effort, now labeled Extra High. The hint describes provider limits because a model can lower the requested level or require thinking.
 
 ## Slider interaction
 
-The panel is a single `role="slider"` track, not a list of options — the six stops are non-focusable visual dots, and the track owns all input.
+The thumb and fill follow the pointer continuously. The label, accessible value and saved preference change only when the nearest level changes. On release the thumb settles on that level.
 
-Pointer drag: pressing anywhere on the track and moving maps the pointer x to the nearest stop and applies it live (the rail spans the first/last dot centres, 9px in from each track edge; `indexFromClientX` does the math). Keyboard: the focused track handles ←/→ plus ↑/↓, Home, and End. Every path funnels through `commit(index)`, which clamps to range, dedupes against the last-applied index (a ref kept in sync with the selected value), and calls `select` — so a drag fires **one** `onChange` per real level change, not one per pixel, and the click that follows a pointer release is a no-op. The `--effort-frac` custom property (selectedIndex / (n−1)) drives the accent rail-fill and knob position in CSS.
+[[src/renderer/src/screens/Chat/ReasoningEffortPicker.tsx#EffortSlider]] measures the span between the first and last thumb centers. Its motion value drives `--effort-frac` for both the thumb and fill. Clicks, key presses and releases use a spring. Reduced motion keeps direct tracking and applies the final position immediately.
+
+## Drag ownership and cancellation
+
+The slider captures one primary pointer so dragging beyond the rail clamps the value at the ends. Release, cancellation and lost capture end tracking. A second pointer cannot change the level or end the first drag.
+
+## Keyboard and direction
+
+Opening the dialog always focuses the slider. Left and Right follow the rail, reversing in right-to-left layouts. Up increases effort and Down decreases it. Home and End select Off and Ultra.
 
 ## Stays open until dismissed
 
-Choosing a level no longer closes the popover, so the user can nudge the level several times in a row without it vanishing.
+The popover stays open across changes. Escape returns focus to the brain button. Pressing that button again or clicking outside also dismisses the popover.
 
-`select` only awaits `onChange` and clears or sets the save-error flag; it never toggles `isOpen`. Dismissal is explicit: a `mousedown` outside `pickerRef`, or Escape (which the slider's key handler ignores so it bubbles to the dropdown's `onKeyDown`). A failed save keeps the panel open with an inline error. See [[model-selection#Reasoning selection rollback ownership]] for how the picker restores the saved selection.
+## Retry after a refused save
+
+A refused change restores the saved selection and displays an inline alert. Selecting that level again retries the save without reopening the popover. The latest change owns the error state.
+
+See [[model-selection#Reasoning selection rollback ownership]] for how the hook chooses the saved level during overlapping requests.
+
+## Rollback while dragging
+
+The slider records the last stop crossed during a drag independently of the saved value. Moving within a refused stop cannot repeatedly submit it. Crossing away and back or starting a new drag allows another attempt.
+
+## Composer focus during a reply
+
+When streaming finishes, [[src/renderer/src/screens/Chat/ChatInput.tsx]] preserves keyboard focus inside the reasoning dialog, including on its Fast Mode button, or on the [[model-context#Context popover|context ring]]. This lets the user finish the interaction.
+
+## Legacy HTTP request options
+
+[[src/main/hermes.ts#reasoningRequestForProfile]] sends the profile's explicit effort in both `model_options.reasoning` and the older `reasoning_effort` field. Off disables reasoning. Auto and unknown values omit both fields.
+
+Chat completions, the non-streaming error probe and runs use the same mapping. The gateway adapts each level from Minimal through Ultra to the provider's supported vocabulary.
+
+## Dashboard session overrides
+
+Only a picker change in the current conversation overrides a shared Dashboard session's reasoning. The next prompt or queued follow-up waits for this change. Auto releases the pin, and Off pins `none`.
+
+[[src/renderer/src/screens/Chat/hooks/useDashboardChatTransport.ts#useDashboardChatTransport]] remembers acknowledged choices per session. [[src/renderer/src/screens/Chat/dashboardGatewayClient.ts#DashboardGatewayClient#prepareAuthorityRequest]] uses the same revision and execution generation guards as model changes. Standalone Dashboard sessions skip this mutation.

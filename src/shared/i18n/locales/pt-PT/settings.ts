@@ -22,9 +22,29 @@ export default {
     community: "Comunidade",
     logs: "Registos e diagnóstico",
   },
+  chatRouting: {
+    providerUnavailable:
+      "A seleção na nuvem não está disponível. A conversa continua normalmente.",
+    restart: "Feche e reabra o Hermes One para carregar esta definição.",
+    allowance:
+      "Restam {{remaining}} de {{limit}} pedidos à nuvem · Renova às {{time}}",
+    exhausted: "Limite diário atingido. A conversa continua normalmente.",
+    zeroLimit: "Seleção na nuvem desativada. A conversa continua normalmente.",
+    unavailable: "Limite diário indisponível.",
+    label: "Hermes One Decision Model",
+    hint: "Escolhe ferramentas e competências no dispositivo. Pode enviar até 512 caracteres para a nuvem.",
+    detailsLabel: "O que é enviado para a nuvem?",
+    details:
+      "Em algumas conversas locais, o Hermes One envia a um fornecedor de serviços na nuvem até 10 nomes de ferramentas e competências e uma amostra da mensagem. Em mensagens longas, envia apenas os primeiros e os últimos 256 caracteres. Todos os dispositivos partilham o limite diário. O Hermes Agent recebe a mensagem completa mesmo que o pedido expire.",
+    signedOut:
+      "Inicie sessão no Hermes One em {{providers}} para utilizar esta funcionalidade.",
+    readFailed: "Não foi possível carregar a preferência de partilha.",
+    saveFailed:
+      "Não foi possível guardar a preferência de partilha. Tente novamente.",
+  },
   analytics: {
     label: "Enviar análises de utilização anónimas",
-    hint: "Ajuda a melhorar o Hermes ao enviar dados de utilização anónimos e agregados para o serviço de análise do projecto. Pode desactivar a qualquer momento.",
+    hint: "Ajuda a melhorar o Hermes One sem partilhar conversas ou ficheiros.",
     disclosure: {
       uuid: "Um identificador aleatório por instalação guardado apenas neste dispositivo (sem nome, e-mail ou dados de conta).",
       platform:

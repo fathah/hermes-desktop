@@ -13,6 +13,20 @@ export interface WorldViewport {
   zoom: number;
 }
 
+export const WORLD_DENSITY_STEPS = [2.5, 1, 0.25, 0.05] as const;
+export const WORLD_DENSITY_MAX_CELLS = 16_384;
+
+export interface WorldDensityQuery {
+  step: (typeof WORLD_DENSITY_STEPS)[number];
+  bounds: WorldBounds;
+}
+
+export interface WorldDensityCell {
+  longitude: number;
+  latitude: number;
+  count: number;
+}
+
 export interface WorldOwnAgent {
   id: string;
   name: string;

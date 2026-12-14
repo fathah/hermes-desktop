@@ -4,6 +4,7 @@ This directory defines the high-level concepts, business logic, and architecture
 
 - [[chat-commands]] — how typed slash commands are routed through the gateway's `slash.exec`/`command.dispatch` pipeline instead of being sent as prompt text.
 - [[bot-groups]] — experimental, local-only Agent group UI over the Hermes-owned groups protocol; no second coordination runtime.
+- [[chat-routing]] — the opt-in Hermes One Decision Model picks tools and skills locally and can ask a cloud provider about a shortlist.
 - [[chat-input]] — the unified chat composer surface and its theme-aware animated border treatment.
 - [[chat-media]] — image URL classification, signed query preservation, and download filenames.
 - [[chat-performance]] — how chat rendering stays responsive through contained transcript rows, batched textarea resizing, and fixed-row slash-command virtualization.
@@ -12,7 +13,7 @@ This directory defines the high-level concepts, business logic, and architecture
 - [[shared-pets]] — the official Hermes pet gateway contract shared across profiles, gallery selection, sprite rendering, and live activity.
 - [[model-context]] — the per-model context-window override that drives the context gauge and the agent's auto-compaction.
 - [[model-selection]] — the session-scoped in-chat model override that switches the model (and provider) for one conversation without touching the global default.
-- [[reasoning-effort]] — the composer's Faster⟷Smarter effort control: a draggable `role="slider"` over six ordered levels that stays open until dismissed and commits one `onChange` per real change.
+- [[reasoning-effort]] — the composer's draggable slider with Off at zero, Auto and seven levels from Minimal through Ultra. The popover stays open across changes.
 - [[web-preview]] — the in-app split-screen webview and the `partition`-based gate that lets only it load remote HTTPS while staying sandboxed.
 - [[code-blocks]] — collapsible long code blocks, and why expansion state is keyed on source position to survive react-markdown's streaming remounts.
 - [[chat-math-rendering]] — KaTeX for `$$…$$` only, and why a lone `$` stays literal.

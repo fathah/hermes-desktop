@@ -5,6 +5,12 @@ export default {
   discover: "اكتشف",
   agents: "الملفات الشخصية",
   office: "المكتب",
+  worldMap: {
+    density: "كثافة الوكلاء",
+    densityScale: "يشير الأزرق إلى عدد أقل من الوكلاء والأحمر إلى عدد أكبر.",
+    densityEmpty: "لا يوجد وكلاء يشاركون مواقعهم في هذه المنطقة",
+    pinsUnavailable: "تعذّر تحميل الوكلاء في هذه المنطقة.",
+  },
   models: "النماذج",
   providers: "المزوّدون",
   projects: "المشاريع",

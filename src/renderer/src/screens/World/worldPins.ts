@@ -9,12 +9,15 @@ import {
   WORLD_PIN_MIN_ZOOM,
   type WorldBounds,
   type WorldCoordinates,
+  type WorldDensityCell,
+  type WorldDensityQuery,
   type WorldLibraryPetId,
   type WorldPin,
   type WorldPinIdentity,
   type WorldViewport,
 } from "../../../../shared/world";
 
+import { densityQuery, WorldDensity, type DensityStatus } from "./worldDensity";
 import { loadWorldPetFrame } from "./worldPetFrame";
 import { worldPetSprites } from "./worldPetSprites";
 
@@ -43,15 +46,21 @@ export interface WorldPinSelection {
 
 export interface WorldPresenceOptions {
   load: (viewport: WorldViewport) => Promise<WorldPin[]>;
+  loadDensity: (query: WorldDensityQuery) => Promise<WorldDensityCell[]>;
+  setDensityStatus?: (status: DensityStatus) => void;
   select: (selection: WorldPinSelection | null) => void;
   setLoadError?: (failed: boolean) => void;
 }
 
-function getViewport(map: MapLibre): WorldViewport | null {
+type Viewport = WorldViewport | WorldDensityQuery;
+
+function getViewport(map: MapLibre): Viewport | null {
   const zoom = map.getZoom();
-  if (zoom < WORLD_PIN_MIN_ZOOM) return null;
-  const { lng: rawWest, lat: rawSouth } = map.getBounds().getSouthWest();
-  const { lng: rawEast, lat: rawNorth } = map.getBounds().getNorthEast();
+  const region = map.getBounds();
+  const { lng: rawWest, lat: rawSouth } = region.getSouthWest();
+  const { lng: rawEast, lat: rawNorth } = region.getNorthEast();
+  if (zoom < WORLD_PIN_MIN_ZOOM)
+    return densityQuery(zoom, [rawWest, rawSouth, rawEast, rawNorth]);
   const west = Math.floor(rawWest * 100) / 100;
   const east = Math.ceil(rawEast * 100) / 100;
   const south = Math.max(-90, Math.floor(rawSouth * 100) / 100);
@@ -84,9 +93,9 @@ export function attachWorldPins(
 } {
   let generation = 0;
   let disposed = false;
-  let ready = false;
+  let density: WorldDensity | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let requested = "";
+  let pinBounds = "";
   let inFlight = false;
   let pending = false;
   let rendered = "";
@@ -180,54 +189,65 @@ export function attachWorldPins(
     map.getSource<GeoJSONSource>(SOURCE)?.setData(features);
   }
 
+  async function request(next: Viewport, key: string): Promise<void> {
+    if (inFlight) {
+      pending = true;
+      return;
+    }
+    inFlight = true;
+    const id = generation;
+    const current = (): boolean => !disposed && id === generation && !pending;
+    try {
+      if ("step" in next) {
+        const cells = await options.loadDensity(next);
+        if (current()) density?.update(key, cells);
+      } else {
+        const pins = await options.load(next);
+        if (current()) {
+          pinBounds = key;
+          replacePins(pins);
+        }
+      }
+    } catch {
+      if (current()) {
+        density?.hide();
+        options.setLoadError?.(true);
+      }
+    } finally {
+      inFlight = false;
+      if (pending) {
+        pending = false;
+        queue();
+      }
+    }
+  }
+
   function queue(force = false): void {
-    if (disposed || !ready) return;
+    if (disposed || !density) return;
     if (force) {
-      requested = "";
+      pinBounds = "";
+      density.invalidate();
       generation++;
     }
     if (map.isMoving()) return;
     clearTimeout(timer);
+    options.setLoadError?.(false);
     const next = getViewport(map);
-    if (!next) {
-      options.setLoadError?.(false);
-      if (map.getZoom() < WORLD_PIN_MIN_ZOOM && rendered !== "[]")
+    if (!next || "step" in next) {
+      pinBounds = "";
+      if (rendered !== "[]") {
         options.select(null);
-      generation++;
-      requested = "";
-      pending = false;
-      replacePins([]);
-      return;
-    }
-    timer = setTimeout(() => {
-      const key = next.bounds.join(",");
-      if (key === requested) return;
-      if (inFlight) {
-        pending = true;
-        return;
+        replacePins([]);
       }
-      requested = key;
-      inFlight = true;
-      const id = generation;
-      options.setLoadError?.(false);
-      void options
-        .load(next)
-        .then((pins) => {
-          if (!disposed && id === generation && !pending) replacePins(pins);
-        })
-        .catch(() => {
-          if (requested === key) requested = "";
-          if (!disposed && id === generation && !pending)
-            options.setLoadError?.(true);
-        })
-        .finally(() => {
-          inFlight = false;
-          if (pending) {
-            pending = false;
-            queue();
-          }
-        });
-    }, 250);
+    }
+    if (!next || "zoom" in next) density.hide();
+    if (!next) return;
+    const key =
+      "step" in next
+        ? [next.step, ...next.bounds].join(",")
+        : next.bounds.join(",");
+    if ("step" in next ? density.restore(key) : key === pinBounds) return;
+    timer = setTimeout(() => void request(next, key), 250);
   }
 
   async function initialize(): Promise<void> {
@@ -246,6 +266,7 @@ export function attachWorldPins(
         map.addImage(id, image, { pixelRatio: PET_PIXEL_RATIO });
       }
     }
+    density = new WorldDensity(map, appearance, options.setDensityStatus);
     map.addSource(SOURCE, {
       type: "geojson",
       data: { type: "FeatureCollection", features: [] },
@@ -293,7 +314,6 @@ export function attachWorldPins(
       },
     });
     rendered = "[]";
-    ready = true;
     queue();
   }
 
@@ -303,7 +323,6 @@ export function attachWorldPins(
     options.setLoadError?.(false);
     generation++;
     pending = false;
-    if (inFlight) requested = "";
   });
   map.on("moveend", () => queue());
   map.on("click", (event) => {
@@ -333,7 +352,8 @@ export function attachWorldPins(
     setAppearance(next) {
       if (next === appearance) return;
       appearance = next;
-      if (!ready || disposed) return;
+      if (!density || disposed) return;
+      density.setAppearance(next);
       for (const [property, color] of Object.entries(pinPaint[next])) {
         map.setPaintProperty(WORLD_PIN_LAYER, property, color);
       }
@@ -346,6 +366,7 @@ export function attachWorldPins(
     dispose() {
       disposed = true;
       clearTimeout(timer);
+      density?.invalidate();
       libraryLoad?.abort();
     },
   };

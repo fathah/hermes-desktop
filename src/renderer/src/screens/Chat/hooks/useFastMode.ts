@@ -7,6 +7,14 @@ interface UseFastModeResult {
   set: (next: boolean) => Promise<void>;
 }
 
+interface FastModeScope {
+  profile: string | undefined;
+  latest: number;
+  pending: boolean;
+  savedRevision: number;
+  saved: boolean;
+}
+
 function isFastTier(val: unknown): boolean {
   return val === "fast" || val === "priority";
 }
@@ -14,34 +22,53 @@ function isFastTier(val: unknown): boolean {
 export function useFastMode(profile?: string): UseFastModeResult {
   const [fastMode, setFastMode] = useState(false);
 
-  const revisionRef = useRef(0);
+  const scopeRef = useRef<FastModeScope | null>(null);
   useEffect(() => {
-    const revision = ++revisionRef.current;
-    let cancelled = false;
+    const scope: FastModeScope = {
+      profile,
+      latest: 0,
+      pending: false,
+      savedRevision: 0,
+      saved: false,
+    };
+    scopeRef.current = scope;
     setFastMode(false);
-    window.hermesAPI
+    void window.hermesAPI
       .getConfig("agent.service_tier", profile)
-      .then((val) => {
-        if (!cancelled && revision === revisionRef.current)
-          setFastMode(isFastTier(val));
-      })
-      .catch(() => {
-        if (!cancelled && revision === revisionRef.current) setFastMode(false);
+      .then(isFastTier, () => false)
+      .then((saved) => {
+        if (scopeRef.current !== scope || scope.savedRevision > 0) return;
+        scope.saved = saved;
+        if (!scope.pending) setFastMode(saved);
       });
     return (): void => {
-      cancelled = true;
+      scopeRef.current = null;
     };
   }, [profile]);
 
   const set = useCallback(
     async (next: boolean): Promise<void> => {
-      ++revisionRef.current;
+      const scope = scopeRef.current;
+      if (!scope || scope.profile !== profile) return;
+      const revision = ++scope.latest;
+      scope.pending = true;
       setFastMode(next);
-      await window.hermesAPI.setConfig(
-        "agent.service_tier",
-        next ? "fast" : "normal",
-        profile,
-      );
+      try {
+        await window.hermesAPI.setConfig(
+          "agent.service_tier",
+          next ? "fast" : "normal",
+          profile,
+        );
+        // An earlier successful write can supply the fallback for a later one.
+        if (revision > scope.savedRevision) {
+          scope.savedRevision = revision;
+          scope.saved = next;
+        }
+      } finally {
+        if (revision === scope.latest) scope.pending = false;
+        if (scopeRef.current === scope && !scope.pending)
+          setFastMode(scope.saved);
+      }
     },
     [profile],
   );

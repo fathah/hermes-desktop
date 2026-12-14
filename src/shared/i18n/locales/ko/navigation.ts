@@ -5,6 +5,13 @@ export default {
   discover: "탐색",
   agents: "프로필",
   office: "오피스",
+  worldMap: {
+    density: "에이전트 밀도",
+    densityScale:
+      "파란색은 에이전트가 적은 곳을, 빨간색은 많은 곳을 나타냅니다.",
+    densityEmpty: "이 지역에는 위치를 공유하는 에이전트가 없습니다",
+    pinsUnavailable: "이 지역의 에이전트를 불러올 수 없습니다.",
+  },
   models: "모델",
   providers: "제공자",
   projects: "프로젝트",

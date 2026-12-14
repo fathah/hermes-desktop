@@ -1,10 +1,12 @@
 // @vitest-environment node
 import http from "node:http";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import ts from "typescript";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ConnectionConfig } from "./config";
+import type { SavedModel } from "./models";
 import { remoteListModels } from "./remote-models";
 
 function handler(
@@ -162,6 +164,75 @@ function modelReader(connection: ConnectionConfig): {
   });
   return { read, local };
 }
+
+// @lat: [[model-selection#Removing a provider from Chat]]
+it("filters removed branded rows only for Chat in the affected local profile", async () => {
+  const home = mkdtempSync(join(tmpdir(), "hermes-chat-models-"));
+  vi.stubEnv("HERMES_HOME", home);
+  vi.resetModules();
+  try {
+    const { addModel, listModels } = await import("./models");
+    const { filterChatModels } = await import("./chat-models");
+    const { isValidProfileName, PROFILE_NAME_ERROR } = await import("./utils");
+    const { readEnv, setEnvValue } = await import("./config");
+    const changed = vi.fn();
+    const profile = "default";
+    const read = handler("list-models", {
+      getConnectionConfig: () => ({ mode: "local" }),
+      getActiveProfileNameSync: () => profile,
+      isValidProfileName,
+      PROFILE_NAME_ERROR,
+      listModels,
+      filterChatModels,
+    });
+    const setKey = handler("set-env", {
+      providerConnection: () => ({ mode: "local" }),
+      assertLocalGatewayKeyMutationAllowed: vi.fn(),
+      isGatewayRunning: () => false,
+      readEnv,
+      setEnvValue,
+      notifyModelLibraryChanged: changed,
+    });
+    const chat = (profile?: string): SavedModel[] =>
+      read({ view: "chat", profile }) as SavedModel[];
+    const endpoint = "https://API.atlascloud.ai:443/v1/";
+    const seeded = chat().filter((m) => m.provider === "atlascloud");
+    expect(seeded.length).toBeGreaterThan(0);
+    const added = addModel("Atlas", "custom", "shared", endpoint);
+    addModel("Other", "custom", "shared", "https://other.test/v1");
+    addModel("Local", "custom", "local", "http://localhost:1234/v1");
+    addModel("Named", "custom", "named", endpoint, undefined, "Private");
+    addModel("Nous", "nous", "oauth", "");
+    writeFileSync(
+      join(home, "auth.json"),
+      JSON.stringify({
+        providers: { nous: { access_token: "test" } },
+      }),
+    );
+    await setKey("NOUS_API_KEY", "", profile);
+    await setKey("ATLASCLOUD_API_KEY", "test", profile);
+    const original = chat();
+    expect(original).toEqual(read());
+    changed.mockClear();
+    await setKey("ATLASCLOUD_API_KEY", "", profile);
+    expect(changed).toHaveBeenCalledOnce();
+    const expected = original.filter(
+      (m) => m.provider !== "atlascloud" && m.id !== added.id,
+    );
+    expect(chat()).toEqual(expected);
+    expect(read()).toEqual(original);
+    expect(chat("other")).toEqual(original);
+    expect(chat("default")).toEqual(expected);
+    expect(() => chat("../other")).toThrow(PROFILE_NAME_ERROR);
+    await setKey("ATLASCLOUD_API_KEY", "restored", profile);
+    await setKey("ATLASCLOUD_API_KEY", "restored", profile);
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(chat()).toEqual(original);
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
 
 // @lat: [[model-selection#Remote picker catalog#Legacy gateway read-only inventory]]
 it("actual Legacy Remote list-models IPC reads the authenticated raw gateway catalog through the real HTTP adapter", async () => {

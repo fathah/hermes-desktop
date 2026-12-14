@@ -20,6 +20,20 @@ Crucially, each model row keeps its **raw** `provider`/`baseUrl` for selection â
 
 A **Configure** button is pinned at the bottom of the provider rail (below the scrollable brand list), replacing the old free-text model input: it closes the picker and dispatches the `navigation:goto` window event (detail `"providers"`) that [[src/renderer/src/screens/Layout/Layout.tsx]] listens for, taking the user to the Providers screen to manage keys and the model library.
 
+## Removing a provider from Chat
+
+Removing a keyed provider in a Local profile hides its saved and bundled models in Chat. Reconnecting that provider restores them because the shared model library stays intact.
+
+[[src/main/chat-models.ts#filterChatModels]] applies to the Chat view of `list-models` using each tab's profile. It matches provider IDs and compatible endpoints, including both AtlasCloud formats. The Providers screen writes a blank key on removal. An absent entry alone leaves the model available, as do independent named custom providers and usable OAuth or credential pool entries. Remote and SSH catalogs remain connection-owned.
+
+### Open picker refresh
+
+When a selected provider disappears, the open picker falls back to All models. Its count and search results reflect the remaining entries. [[src/renderer/src/screens/Chat/hooks/useModelConfig.test.tsx]] checks this with an AtlasCloud endpoint.
+
+### Cached live models
+
+Key changes refresh the Chat catalog, including live Ollama Cloud entries. [[src/main/model-discovery.ts#discoverProviderModels]] checks key availability before returning cached model IDs so a cleared key cannot bring a provider back through discovery.
+
 ## Remote picker catalog
 
 Remote and SSH pickers combine the profile's saved model library with the current provider's models from `/api/model/options`, keeping saved labels first and deduplicating by routing identity.

@@ -79,7 +79,7 @@ vi.mock("../Chat/hooks/useFastMode", () => ({
 }));
 vi.mock("../Chat/hooks/useReasoningEffort", () => ({
   useReasoningEffort: () => ({
-    reasoningEffort: "",
+    reasoningEffort: "auto",
     setReasoningEffort: vi.fn(),
   }),
 }));

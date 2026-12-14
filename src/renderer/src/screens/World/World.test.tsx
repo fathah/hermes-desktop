@@ -134,14 +134,91 @@ function clickLocation(): void {
   );
 }
 
-// @lat: [[world-preview#Verification#Failed pin requests can retry]]
-it("offers a retry after a pin request fails and reloads the same viewport", async () => {
+async function loadCommunityMap(): Promise<void> {
   vi.stubGlobal(
     "Image",
     class {
       decode = vi.fn().mockResolvedValue(undefined);
     },
   );
+  render(<World visible manageAgents />);
+  await act(async () => {
+    for (const [type, callback] of mapEngine.once.mock.calls) {
+      if (type === "load") callback();
+    }
+  });
+}
+
+// @lat: [[world-preview#Verification#Density legend follows the map]]
+it("labels populated density and removes the scale at city zoom", async () => {
+  mapEngine.zoom = 4;
+  const worldPins = vi.fn().mockResolvedValue([]);
+  vi.stubGlobal("hermesAPI", {
+    worldPins,
+    worldDensity: vi
+      .fn()
+      .mockResolvedValue([{ longitude: 77.5, latitude: 13.5, count: 4 }]),
+    worldOwnAgents: vi.fn().mockResolvedValue([]),
+  });
+  await loadCommunityMap();
+
+  const legend = await screen.findByRole("status");
+  expect(legend).toHaveTextContent("navigation.worldMap.density");
+  expect(
+    within(legend).getByRole("img", {
+      name: "navigation.worldMap.densityScale",
+    }),
+  ).toBeVisible();
+  expect(worldPins).not.toHaveBeenCalled();
+
+  act(() => {
+    mapEngine.zoom = 10;
+    for (const [type, callback] of mapEngine.on.mock.calls) {
+      if (type === "moveend") callback();
+    }
+  });
+  await waitFor(() => expect(worldPins).toHaveBeenCalledOnce());
+  expect(legend).not.toBeInTheDocument();
+});
+
+// @lat: [[world-preview#Verification#Density requests can retry]]
+it("retries the same density area and clears an empty result on hide", async () => {
+  mapEngine.zoom = 2;
+  const worldDensity = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Request timed out"))
+    .mockResolvedValueOnce([]);
+  const worldPins = vi.fn();
+  vi.stubGlobal("hermesAPI", {
+    worldDensity,
+    worldPins,
+    worldOwnAgents: vi.fn().mockResolvedValue([]),
+  });
+  await loadCommunityMap();
+
+  const retry = await screen.findByRole("button", { name: "common.retry" });
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "navigation.worldMap.pinsUnavailable",
+  );
+  expect(screen.queryByText("navigation.worldMap.densityEmpty")).toBeNull();
+  fireEvent.click(retry);
+  const empty = await screen.findByText("navigation.worldMap.densityEmpty");
+  expect(worldDensity).toHaveBeenCalledTimes(2);
+  expect(worldDensity).toHaveBeenNthCalledWith(
+    2,
+    worldDensity.mock.calls[0][0],
+  );
+  expect(worldPins).not.toHaveBeenCalled();
+  expect(retry).not.toBeInTheDocument();
+  expect(
+    screen.queryByLabelText("navigation.worldMap.densityScale"),
+  ).toBeNull();
+  setDocumentVisibility("hidden");
+  expect(empty).not.toBeInTheDocument();
+});
+
+// @lat: [[world-preview#Verification#Failed pin requests can retry]]
+it("offers a retry after a pin request fails and reloads the same viewport", async () => {
   const worldPins = vi
     .fn()
     .mockRejectedValueOnce(new Error("Request timed out"))
@@ -150,12 +227,7 @@ it("offers a retry after a pin request fails and reloads the same viewport", asy
     worldPins,
     worldOwnAgents: vi.fn().mockResolvedValue([]),
   });
-  render(<World visible manageAgents />);
-  await act(async () => {
-    for (const [type, callback] of mapEngine.once.mock.calls) {
-      if (type === "load") callback();
-    }
-  });
+  await loadCommunityMap();
 
   const retry = await screen.findByRole("button", { name: "common.retry" });
   expect(screen.getByRole("status")).toHaveTextContent(

@@ -609,9 +609,6 @@ export async function discoverProviderModels(
   const baseUrl = explicitBase || canonicalBaseUrl(lowerProvider) || "";
   if (!baseUrl) return { models: [], status: "unknown-host", cached: false };
 
-  const cached = fromCache(lowerProvider, baseUrl);
-  if (cached) return { models: cached, status: "ok", cached: true };
-
   const apiKey =
     (apiKeyOverride || "").trim() ||
     envApiKeyFor(lowerProvider, baseUrl, profile);
@@ -621,6 +618,10 @@ export async function discoverProviderModels(
   if (!apiKey && !canDiscoverWithoutKey) {
     return { models: [], status: "no-key", cached: false };
   }
+
+  // A warm catalog can outlive a removed provider key.
+  const cached = fromCache(lowerProvider, baseUrl);
+  if (cached) return { models: cached, status: "ok", cached: true };
 
   const result = await fetchAndCacheModels(lowerProvider, baseUrl, apiKey);
   if (!result.reachable) {

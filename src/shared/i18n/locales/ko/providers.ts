@@ -57,6 +57,10 @@ export default {
     sectionHint:
       "API 키 대신 제공자 구독으로 로그인하세요. 브라우저에서 인증이 진행됩니다.",
     signIn: "로그인",
+    signedIn: "로그인됨",
+    reconnect: "다시 연결",
+    statusUnavailable: "로그인 상태를 확인할 수 없습니다.",
+    sshHint: "SSH 호스트에서 해당 플랜에 로그인하세요.",
     runningHint: "아래 단계를 따라 로그인을 완료하세요.",
     successHint: "로그인 성공. 이제 이 제공자를 선택할 수 있습니다.",
     failed: "로그인 실패.",

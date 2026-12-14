@@ -1,4 +1,9 @@
-import { isWorldPetId, roundWorldCoordinates } from "../shared/world";
+import {
+  WORLD_DENSITY_MAX_CELLS,
+  WORLD_DENSITY_STEPS,
+  isWorldPetId,
+  roundWorldCoordinates,
+} from "../shared/world";
 import type {
   WorldAccess,
   WorldConnectionAction,
@@ -6,6 +11,8 @@ import type {
   WorldConnectionsPage,
   WorldConnectionsQuery,
   WorldCoordinates,
+  WorldDensityCell,
+  WorldDensityQuery,
   WorldOwnAgent,
   WorldPetId,
   WorldPetLibraryPage,
@@ -27,7 +34,7 @@ import { resolveLinkedAgent } from "./wallet-sync";
 type WorldConnection = { apiUrl: string; token: string };
 type WorldResource =
   | "/api/auth/me"
-  | `/api/world/${"agents" | "presence" | "settings" | "connections" | "pets"}`;
+  | `/api/world/${"agents" | "presence" | "density" | "settings" | "connections" | "pets"}`;
 
 export class WorldSessionRequiredError extends Error {
   constructor() {
@@ -124,6 +131,78 @@ export async function worldPins({
   requireWorldResponse(response, "Nearby agents are unavailable.");
   const result = (await response.json()) as { agents: WorldPin[] };
   return result.agents;
+}
+
+// A 0.05° grid needs three decimal places for its centers. Accept only
+// floating-point roundoff from grid arithmetic, never arbitrary coordinates.
+function densityCoordinate(
+  value: number,
+  limit: number,
+  step: number,
+  center = false,
+): number {
+  if (!Number.isFinite(value) || Math.abs(value) > limit)
+    throw new Error("Invalid World density coordinate.");
+  const index = value / step - (center ? 0.5 : 0);
+  if (Math.abs(index - Math.round(index)) > 1e-9)
+    throw new Error("Invalid World density coordinate.");
+  return Math.round(value * 1000) / 1000;
+}
+
+export async function worldDensity(
+  query: WorldDensityQuery,
+): Promise<WorldDensityCell[]> {
+  if (
+    !WORLD_DENSITY_STEPS.includes(query?.step) ||
+    !Array.isArray(query.bounds) ||
+    query.bounds.length !== 4
+  )
+    throw new Error("Invalid World density query.");
+  const { step, bounds } = query;
+  const west = densityCoordinate(bounds[0], 180, step);
+  const south = densityCoordinate(bounds[1], 90, step);
+  const east = densityCoordinate(bounds[2], 180, step);
+  const north = densityCoordinate(bounds[3], 90, step);
+  const width = east - west + (west > east ? 360 : 0);
+  const size = Math.round(width / step) * Math.round((north - south) / step);
+  if (size <= 0 || size > WORLD_DENSITY_MAX_CELLS)
+    throw new Error("Invalid World density query.");
+
+  const response = await fetchWorld(
+    "/api/world/density",
+    "GET",
+    new URLSearchParams({
+      step: String(step),
+      bounds: [west, south, east, north].join(","),
+    }),
+  );
+  requireWorldResponse(response, "World density is unavailable.");
+  const result = (await response.json()) as {
+    cells: WorldDensityCell[];
+  } | null;
+  if (!Array.isArray(result?.cells) || result.cells.length > size)
+    throw new Error("Invalid World density response.");
+  const seen = new Set<string>();
+  return result.cells.map((cell) => {
+    const longitude = densityCoordinate(cell?.longitude, 180, step, true);
+    const latitude = densityCoordinate(cell?.latitude, 90, step, true);
+    const key = `${longitude},${latitude}`;
+    const inLongitude =
+      west > east
+        ? longitude > west || longitude < east
+        : longitude > west && longitude < east;
+    if (
+      !inLongitude ||
+      latitude <= south ||
+      latitude >= north ||
+      !Number.isSafeInteger(cell.count) ||
+      cell.count <= 0 ||
+      seen.has(key)
+    )
+      throw new Error("Invalid World density response.");
+    seen.add(key);
+    return { longitude, latitude, count: cell.count };
+  });
 }
 
 export async function worldShare(

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Toaster } from "react-hot-toast";
+import { AppToaster } from "./components/AppToaster";
 import { ThemeProvider } from "./components/ThemeProvider";
 import { FontProvider } from "./components/FontProvider";
 import { ProfileModalProvider } from "./components/profile/ProfileModalProvider";
@@ -274,18 +274,7 @@ function App(): React.JSX.Element {
                   {isMac && <div className="drag-region" />}
                   <div className="app-content">{renderScreen()}</div>
                 </div>
-                <Toaster
-                  position="bottom-right"
-                  reverseOrder={false}
-                  toastOptions={{
-                    style: {
-                      background: "var(--bg-elevated)",
-                      color: "var(--text-primary)",
-                      border: "1px solid var(--border-bright)",
-                      fontSize: 13,
-                    },
-                  }}
-                />
+                <AppToaster />
               </ErrorBoundary>
             </SettingsModalProvider>
           </ProfileModalProvider>

@@ -108,9 +108,28 @@ export default {
       "설치된 사전을 하나 이상 선택하세요. 선택하는 즉시 적용됩니다.",
     unavailable: "이 설치에는 사용할 수 있는 맞춤법 사전이 없습니다.",
   },
+  chatRouting: {
+    providerUnavailable:
+      "클라우드 선택을 사용할 수 없습니다. 채팅은 계속됩니다.",
+    restart: "이 설정을 불러오려면 Hermes One을 종료한 후 다시 여세요.",
+    allowance:
+      "클라우드 요청 {{limit}}회 중 {{remaining}}회 남음 · {{time}}에 초기화",
+    exhausted: "일일 한도에 도달했습니다. 채팅은 계속됩니다.",
+    zeroLimit: "클라우드 선택이 꺼져 있습니다. 채팅은 계속됩니다.",
+    unavailable: "일일 한도를 불러올 수 없습니다.",
+    label: "Hermes One Decision Model",
+    hint: "기기에서 도구와 스킬을 선택합니다. 필요하면 클라우드에 최대 512자를 보냅니다.",
+    detailsLabel: "클라우드에 어떤 정보가 전송되나요?",
+    details:
+      "일부 로컬 채팅에서 Hermes One은 클라우드 제공업체에 도구 및 스킬 이름을 합쳐 최대 10개와 메시지 일부를 보냅니다. 긴 메시지는 처음과 마지막 256자씩만 전송합니다. 일일 한도는 모든 기기에서 공유됩니다. 요청 시간이 초과되어도 Hermes Agent에는 전체 메시지가 전달됩니다.",
+    signedOut:
+      "이 기능을 사용하려면 {{providers}} 메뉴에서 Hermes One에 로그인하세요.",
+    readFailed: "공유 설정을 불러올 수 없습니다.",
+    saveFailed: "공유 설정을 저장할 수 없습니다. 다시 시도하세요.",
+  },
   analytics: {
     label: "익명 사용 통계 전송",
-    hint: "익명으로 수집되며 Hermes One 개선에만 사용됩니다. 채팅, 파일, 프롬프트를 비롯한 개인 데이터는 절대 수집하지 않습니다.",
+    hint: "채팅이나 파일을 공유하지 않고 Hermes One 개선에 참여합니다.",
   },
   notDetected: "감지되지 않음",
   updatedSuccessfully: "업데이트 성공!",

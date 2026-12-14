@@ -1,4 +1,9 @@
 import type {
+  ChatRoutingConsent,
+  ChatRoutingQuota,
+  ChatRouteInput,
+} from "../shared/chat-routing";
+import type {
   DownloadProgress,
   InstallProgress,
 } from "../shared/update-progress";
@@ -23,7 +28,10 @@ import type {
   RemoteGatewayActionResult,
   RemoteGatewayCommandStatus,
 } from "../shared/gateway";
-import type { SessionModelOverride } from "../shared/model-override";
+import type {
+  ChatModelView,
+  SessionModelOverride,
+} from "../shared/model-override";
 import type { DesktopSessionContinuationItem } from "../shared/session-continuation";
 import type { DesktopSessionLocalError } from "../shared/session-continuation";
 import type {
@@ -51,6 +59,8 @@ import type {
   WorldConnectionsPage,
   WorldConnectionsQuery,
   WorldCoordinates,
+  WorldDensityCell,
+  WorldDensityQuery,
   WorldOwnAgent,
   WorldPetId,
   WorldPetLibraryPage,
@@ -168,6 +178,7 @@ interface GatewayStartResult {
 }
 
 interface DashboardConnection {
+  routingId?: string;
   baseUrl: string;
   wsUrl: string;
   token: string;
@@ -307,6 +318,7 @@ interface HermesAPI {
   ) => Promise<WorldPetLibraryPage>;
   worldSetPet: (agentId: string, petId: WorldPetId) => Promise<void>;
   worldPins: (viewport: WorldViewport) => Promise<WorldPin[]>;
+  worldDensity: (query: WorldDensityQuery) => Promise<WorldDensityCell[]>;
   worldConnections: (
     query: WorldConnectionsQuery,
   ) => Promise<WorldConnectionsPage>;
@@ -381,6 +393,14 @@ interface HermesAPI {
   cancelAccountLogin: () => Promise<boolean>;
   onAccountLoginCode: (callback: (info: DeviceCodeInfo) => void) => () => void;
   onAccountLoginProgress: (callback: (chunk: string) => void) => () => void;
+  getChatRoutingConsent: () => Promise<ChatRoutingConsent | null>;
+  getChatRoutingQuota: (accountId: string) => Promise<ChatRoutingQuota | null>;
+  setChatRoutingConsent: (
+    enabled: boolean,
+    accountId: string,
+  ) => Promise<boolean>;
+  prepareChatRoute: (input: ChatRouteInput) => Promise<string | null>;
+  cancelChatRoute: (ticket: string) => Promise<void>;
   getAccount: (profile?: string) => Promise<HermesAccount | null>;
   accountLogout: (profile?: string) => Promise<{ success: boolean }>;
   ensureHermesOneKey: (profile?: string) => Promise<EnsureHermesOneKeyResult>;
@@ -1100,7 +1120,7 @@ interface HermesAPI {
   invalidateSecretsCache: () => Promise<void>;
 
   // Models
-  listModels: () => Promise<
+  listModels: (options?: ChatModelView) => Promise<
     Array<{
       id: string;
       name: string;

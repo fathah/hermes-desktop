@@ -1,4 +1,9 @@
 import type {
+  ChatRoutingConsent,
+  ChatRoutingQuota,
+  ChatRouteInput,
+} from "../shared/chat-routing";
+import type {
   DownloadProgress,
   InstallProgress,
 } from "../shared/update-progress";
@@ -24,7 +29,10 @@ import type {
   RemoteGatewayActionResult,
   RemoteGatewayCommandStatus,
 } from "../shared/gateway";
-import type { SessionModelOverride } from "../shared/model-override";
+import type {
+  ChatModelView,
+  SessionModelOverride,
+} from "../shared/model-override";
 import type { DesktopSessionContinuationItem } from "../shared/session-continuation";
 import type { DesktopSessionLocalError } from "../shared/session-continuation";
 import type {
@@ -61,6 +69,8 @@ import type {
   WorldConnectionsPage,
   WorldConnectionsQuery,
   WorldCoordinates,
+  WorldDensityCell,
+  WorldDensityQuery,
   WorldOwnAgent,
   WorldPetId,
   WorldPetLibraryPage,
@@ -109,6 +119,7 @@ interface GatewayStartResult {
 }
 
 interface DashboardConnection {
+  routingId?: string;
   baseUrl: string;
   wsUrl: string;
   token: string;
@@ -307,6 +318,19 @@ const hermesAPI = {
     return () =>
       ipcRenderer.removeListener("hermes-account-login-progress", handler);
   },
+  getChatRoutingConsent: (): Promise<ChatRoutingConsent | null> =>
+    ipcRenderer.invoke("hermes-chat-routing-get"),
+  getChatRoutingQuota: (accountId: string): Promise<ChatRoutingQuota | null> =>
+    ipcRenderer.invoke("hermes-chat-routing-quota", accountId),
+  setChatRoutingConsent: (
+    enabled: boolean,
+    accountId: string,
+  ): Promise<boolean> =>
+    ipcRenderer.invoke("hermes-chat-routing-set", enabled, accountId),
+  prepareChatRoute: (input: ChatRouteInput): Promise<string | null> =>
+    ipcRenderer.invoke("hermes-chat-routing-prepare", input),
+  cancelChatRoute: (ticket: string): Promise<void> =>
+    ipcRenderer.invoke("hermes-chat-routing-cancel", ticket),
   getAccount: (profile?: string): Promise<HermesAccount | null> =>
     ipcRenderer.invoke("hermes-account-get", profile),
   accountLogout: (profile?: string): Promise<{ success: boolean }> =>
@@ -340,6 +364,8 @@ const hermesAPI = {
     ipcRenderer.invoke("world-set-pet", agentId, petId),
   worldPins: (viewport: WorldViewport): Promise<WorldPin[]> =>
     ipcRenderer.invoke("world-pins", viewport),
+  worldDensity: (query: WorldDensityQuery): Promise<WorldDensityCell[]> =>
+    ipcRenderer.invoke("world-density", query),
   worldConnections: (
     query: WorldConnectionsQuery,
   ): Promise<WorldConnectionsPage> =>
@@ -1510,7 +1536,9 @@ const hermesAPI = {
     ),
 
   // Models
-  listModels: (): Promise<
+  listModels: (
+    options?: ChatModelView,
+  ): Promise<
     Array<{
       id: string;
       name: string;
@@ -1523,7 +1551,7 @@ const hermesAPI = {
       modalities?: { input?: string[]; output?: string[] };
       createdAt: number;
     }>
-  > => ipcRenderer.invoke("list-models"),
+  > => ipcRenderer.invoke("list-models", options),
 
   addModel: (
     name: string,

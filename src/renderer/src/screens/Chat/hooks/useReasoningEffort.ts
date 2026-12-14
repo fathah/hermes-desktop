@@ -1,28 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-
-export type ReasoningEffort =
-  | "auto"
-  | "minimal"
-  | "low"
-  | "medium"
-  | "high"
-  | "xhigh";
-
-export const DEFAULT_REASONING_EFFORT: ReasoningEffort = "auto";
-
-export function normalizeReasoningEffort(value: unknown): ReasoningEffort {
-  return value === "auto" ||
-    value === "minimal" ||
-    value === "low" ||
-    value === "medium" ||
-    value === "high" ||
-    value === "xhigh"
-    ? value
-    : DEFAULT_REASONING_EFFORT;
-}
+import {
+  DEFAULT_REASONING_EFFORT,
+  normalizeReasoningEffort,
+  type ReasoningEffort,
+} from "../../../../../shared/reasoning-effort";
 
 interface UseReasoningEffortResult {
   reasoningEffort: ReasoningEffort;
+  /** Only an explicit choice in this chat may override a resumed conversation. */
+  selectedReasoningEffort?: ReasoningEffort;
   setReasoningEffort: (next: ReasoningEffort) => Promise<void>;
 }
 
@@ -38,6 +24,7 @@ export function useReasoningEffort(profile?: string): UseReasoningEffortResult {
   const [reasoningEffort, setReasoningEffortState] = useState<ReasoningEffort>(
     DEFAULT_REASONING_EFFORT,
   );
+  const [selectedReasoningEffort, setSelected] = useState<ReasoningEffort>();
   const lifetimeRef = useRef<ReasoningEffortLifetime | null>(null);
 
   useEffect(() => {
@@ -49,6 +36,7 @@ export function useReasoningEffort(profile?: string): UseReasoningEffortResult {
       savedEffort: DEFAULT_REASONING_EFFORT,
     };
     lifetimeRef.current = lifetime;
+    setSelected(undefined);
     setReasoningEffortState(DEFAULT_REASONING_EFFORT);
 
     void window.hermesAPI
@@ -75,6 +63,7 @@ export function useReasoningEffort(profile?: string): UseReasoningEffortResult {
       const revision = ++lifetime.latestRevision;
       lifetime.latestSavePending = true;
       setReasoningEffortState(next);
+      setSelected(next);
 
       try {
         await window.hermesAPI.setConfig(
@@ -89,6 +78,9 @@ export function useReasoningEffort(profile?: string): UseReasoningEffortResult {
         ) {
           lifetime.latestSavePending = false;
           setReasoningEffortState(lifetime.savedEffort);
+          setSelected(
+            lifetime.savedRevision ? lifetime.savedEffort : undefined,
+          );
         }
         throw error;
       }
@@ -104,10 +96,13 @@ export function useReasoningEffort(profile?: string): UseReasoningEffortResult {
       lifetime.savedEffort = next;
       if (revision === lifetime.latestRevision)
         lifetime.latestSavePending = false;
-      if (!lifetime.latestSavePending) setReasoningEffortState(next);
+      if (!lifetime.latestSavePending) {
+        setReasoningEffortState(next);
+        setSelected(next);
+      }
     },
     [profile],
   );
 
-  return { reasoningEffort, setReasoningEffort };
+  return { reasoningEffort, setReasoningEffort, selectedReasoningEffort };
 }

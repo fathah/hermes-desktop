@@ -516,7 +516,11 @@ export class DashboardGatewayClient {
         },
       ];
     }
-    if (method === "session.cwd.set" || method === "session.model") {
+    if (
+      method === "session.cwd.set" ||
+      method === "session.model" ||
+      method === "session.reasoning"
+    ) {
       if (
         typeof snapshot?.revision !== "number" ||
         typeof snapshot.execution_generation !== "number"
@@ -530,9 +534,12 @@ export class DashboardGatewayClient {
           request_id: crypto.randomUUID(),
           expected_revision: snapshot.revision,
           expected_generation: snapshot.execution_generation,
-          operation: method === "session.model" ? "model" : "workspace",
+          operation:
+            method === "session.cwd.set"
+              ? "workspace"
+              : method.slice("session.".length),
           payload:
-            method === "session.model" ? params.payload : { cwd: params.cwd },
+            method === "session.cwd.set" ? { cwd: params.cwd } : params.payload,
         },
       ];
     }
@@ -856,6 +863,11 @@ export class DashboardGatewayClient {
         const snapshot = this.sessions.get(sessionId);
         if (snapshot && typeof result.revision === "number")
           snapshot.revision = Math.max(snapshot.revision ?? 0, result.revision);
+        if (snapshot && typeof result.execution_generation === "number")
+          snapshot.execution_generation = Math.max(
+            snapshot.execution_generation ?? 0,
+            result.execution_generation,
+          );
         if (
           snapshot &&
           pending.method === "session.detach" &&

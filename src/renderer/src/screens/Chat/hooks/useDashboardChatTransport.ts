@@ -35,6 +35,8 @@ import {
 } from "../subagents";
 import type { AgentCommandsCatalogResponse } from "../slash/types";
 import type { ActiveTurn, Attachment, ChatMessage, UsageState } from "../types";
+import type { ReasoningEffort } from "../../../../../shared/reasoning-effort";
+import { DashboardRouting } from "../dashboardRouting";
 import type { DesktopSessionContinuationItem } from "../../../../../shared/session-continuation";
 import {
   gatewayApprovalRequestId,
@@ -136,6 +138,8 @@ interface UseDashboardChatTransportArgs {
   modelBaseUrl?: string;
   profile?: string;
   provider?: string;
+  /** Only a user choice in this conversation may replace a resumed session's pin. */
+  reasoningEffort?: ReasoningEffort;
   setHermesSessionId: (id: string) => void;
   setIsLoading: (loading: boolean) => void;
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
@@ -1164,6 +1168,7 @@ export function useDashboardChatTransport({
   modelBaseUrl,
   profile,
   provider,
+  reasoningEffort,
   setHermesSessionId,
   setIsLoading,
   setMessages,
@@ -1174,6 +1179,7 @@ export function useDashboardChatTransport({
   onPetFailure,
 }: UseDashboardChatTransportArgs): UseDashboardChatTransportResult {
   const clientRef = useRef<DashboardGatewayClient | null>(null);
+  const routingRef = useRef<DashboardRouting | null>(null);
   const connectingRef = useRef<Promise<DashboardGatewayClient> | null>(null);
   const clientGenerationRef = useRef(0);
   const recoveryRef = useRef<symbol | null>(null);
@@ -1271,6 +1277,10 @@ export function useDashboardChatTransport({
   } | null>(null);
   const reasoningSegmentClosedRef = useRef(false);
   const appliedModelRef = useRef<string | null>(null);
+  const appliedReasoningRef = useRef<{
+    sessionId: string;
+    effort: ReasoningEffort;
+  } | null>(null);
   const recreateRuntimeSessionRef = useRef(false);
   const lastRuntimeSessionWasCreatedRef = useRef(false);
   const pendingClarifyRef = useRef<{
@@ -1428,6 +1438,7 @@ export function useDashboardChatTransport({
         .catch(() => undefined);
     }
     conversationGenerationRef.current += 1;
+    appliedReasoningRef.current = null;
     recoveryRef.current = null;
     replayCursorRef.current = null;
     unconfirmedSubmissionRef.current = null;
@@ -1451,6 +1462,7 @@ export function useDashboardChatTransport({
 
   useEffect(() => {
     clientGenerationRef.current += 1;
+    appliedReasoningRef.current = null;
     recoveryRef.current = null;
     replayCursorRef.current = null;
     unconfirmedSubmissionRef.current = null;
@@ -1584,6 +1596,8 @@ export function useDashboardChatTransport({
       }
 
       if (event.type === "session.info") {
+        if (event.session_id)
+          routingRef.current?.update(event.session_id, event.payload);
         const recordRuntimeInfo = window.hermesAPI.recordAgentRuntimeInfo;
         if (typeof recordRuntimeInfo === "function") {
           void recordRuntimeInfo(event.payload, profile, connectionId).catch(
@@ -2047,6 +2061,10 @@ export function useDashboardChatTransport({
             throw new Error("Hermes dashboard connection was superseded");
           }
           clientRef.current = client;
+          routingRef.current =
+            status.connection.mode === "local" && status.connection.routingId
+              ? new DashboardRouting(status.connection.routingId)
+              : null;
           eventTailRef.current = eventTail;
           return client;
         }
@@ -2130,6 +2148,7 @@ export function useDashboardChatTransport({
         }
 
         targetSessionId = response.runtimeSessionId;
+        routingRef.current?.update(targetSessionId, response.info);
         // A resumed live runtime may already have counters. Its response is
         // captured before this prompt; do not count those historical tokens again.
         if (cumulativeUsagePayload(response.info))
@@ -2555,19 +2574,59 @@ export function useDashboardChatTransport({
     [ensureRuntimeSession, model, modelBaseUrl, provider],
   );
 
-  const enqueueOnAgent = useCallback(async (text: string): Promise<boolean> => {
-    const client = clientRef.current;
-    const sessionId = runtimeSessionIdRef.current;
-    if (!client?.connected || !client.usesSessionAuthority || !sessionId)
-      return false;
-    await client.request("prompt.submit", {
-      session_id: sessionId,
-      text,
-      submission_id: crypto.randomUUID(),
-      queued: true,
-    });
-    return true;
-  }, []);
+  const ensureSelectedReasoning = useCallback(
+    async (client: DashboardPromptClient, sessionId: string): Promise<void> => {
+      const applied = appliedReasoningRef.current;
+      if (
+        !client.usesSessionAuthority ||
+        reasoningEffort === undefined ||
+        (applied?.sessionId === sessionId && applied.effort === reasoningEffort)
+      )
+        return;
+
+      // The shared gateway freezes policy when a session is created. Auto
+      // releases a previous session pin back to the current profile default.
+      const owner = clientRef.current;
+      await client.request("session.reasoning", {
+        session_id: sessionId,
+        payload: {
+          effort: reasoningEffort === "auto" ? null : reasoningEffort,
+        },
+      });
+      if (
+        clientRef.current === owner &&
+        runtimeSessionIdRef.current === sessionId
+      )
+        appliedReasoningRef.current = { sessionId, effort: reasoningEffort };
+    },
+    [reasoningEffort],
+  );
+
+  const enqueueOnAgent = useCallback(
+    async (text: string): Promise<boolean> => {
+      const client = clientRef.current;
+      const sessionId = runtimeSessionIdRef.current;
+      if (!client?.connected || !client.usesSessionAuthority || !sessionId)
+        return false;
+      // The gateway defers a pick while a turn is running to the next claim.
+      await ensureSelectedReasoning(client, sessionId);
+      if (
+        client !== clientRef.current ||
+        sessionId !== runtimeSessionIdRef.current
+      )
+        throw new Error(
+          "The Hermes conversation changed before queueing this message.",
+        );
+      await client.request("prompt.submit", {
+        session_id: sessionId,
+        text,
+        submission_id: crypto.randomUUID(),
+        queued: true,
+      });
+      return true;
+    },
+    [ensureSelectedReasoning],
+  );
   const cancelAgentInput = useCallback(
     async (admissionId: string): Promise<void> => {
       const client = clientRef.current;
@@ -2904,6 +2963,7 @@ export function useDashboardChatTransport({
         },
       };
       let submitAttempted = false;
+      let routingTicket: string | null = null;
       try {
         let continuationItems: DesktopSessionContinuationItem[] = [];
         const forceCreateRuntime = recreateRuntimeSessionRef.current;
@@ -2945,6 +3005,8 @@ export function useDashboardChatTransport({
           assertSubmission,
         );
         assertSubmission();
+        await ensureSelectedReasoning(submissionClient, selectedSessionId);
+        assertSubmission();
         await recordContinuationItems(mergePendingRecoveredContinuation([]));
         const syncedAttachments = await syncDashboardAttachments(
           submissionClient,
@@ -2963,6 +3025,21 @@ export function useDashboardChatTransport({
           dashboardText,
           syncedAttachments.refs,
         );
+        // @lat: [[chat-routing#Prompt admission]]
+        const routing = routingRef.current;
+        const storedId = storedSessionIdRef.current;
+        if (
+          connectionMode === "local" &&
+          routing &&
+          submittedTurn?.routeEligible &&
+          storedId &&
+          !attachments?.length
+        ) {
+          routingTicket = await routing
+            .prepare(selectedSessionId, storedId, submitText, ownsSubmission)
+            .catch(() => null);
+          assertSubmission();
+        }
         const approvalNonceBeforeSubmit = approvalNonceRef.current;
         submitAttempted = true;
         await submitDashboardPromptWithRecovery(submissionClient, {
@@ -2976,6 +3053,7 @@ export function useDashboardChatTransport({
           onRecoveredSessionId: (recoveredSessionId, info) => {
             assertSubmission();
             runtimeSessionIdRef.current = recoveredSessionId;
+            routingRef.current?.update(recoveredSessionId, info);
             client?.activateServerRequests?.(recoveredSessionId);
             if (cumulativeUsagePayload(info))
               cumulativeUsageRef.current.set(
@@ -2986,6 +3064,11 @@ export function useDashboardChatTransport({
         });
         return true;
       } catch (err) {
+        if (routingTicket) {
+          void window.hermesAPI
+            .cancelChatRoute(routingTicket)
+            .catch(() => undefined);
+        }
         if (!ownsSubmission()) return retireSupersededSubmission();
         if (
           (client.usesSessionAuthority || client.replayEpoch) &&
@@ -3010,6 +3093,7 @@ export function useDashboardChatTransport({
       ensureClient,
       ensureRuntimeSession,
       ensureSelectedModel,
+      ensureSelectedReasoning,
       syncDashboardAttachments,
       messagesRef,
       onPetFailure,
@@ -3248,6 +3332,7 @@ export function useDashboardChatTransport({
                   usageFromPayload(resumed.info) || {},
                 );
               runtimeSessionIdRef.current = resumed.session_id;
+              routingRef.current?.update(resumed.session_id, resumed.info);
               if (client.usesSessionAuthority) applyAgentQueue(resumed);
             }
             client.activateServerRequests?.(runtimeSessionIdRef.current);

@@ -12,6 +12,32 @@ export default {
   custom: "Personalizado",
   searchModels: "Buscar modelos...",
   typeModelName: "Escribe el nombre del modelo...",
+  reasoningEffort: {
+    title: "Nivel de razonamiento",
+    auto: "Automático",
+    autoDescription: "Deja que Hermes y el modelo decidan.",
+    hint: "El modo automático usa el nivel predeterminado del modelo. Hermes puede reducir el nivel solicitado al máximo admitido. Algunos modelos requieren razonamiento.",
+    none: "Desactivado",
+    saveError:
+      "No se pudo guardar el nivel de razonamiento. Se restauró la selección anterior.",
+    minimal: "Mínimo",
+    minimalDescription:
+      "Las respuestas más rápidas con el mínimo razonamiento.",
+    low: "Bajo",
+    lowDescription: "Respuestas rápidas con menos razonamiento.",
+    medium: "Medio",
+    mediumDescription:
+      "Razonamiento equilibrado para la mayoría de las consultas.",
+    high: "Alto",
+    highDescription: "Razonamiento más profundo para tareas complejas.",
+    xhigh: "Muy alto",
+    max: "Máximo",
+    ultra: "Ultra",
+    maxDescription:
+      "Máxima profundidad de razonamiento si el modelo la admite.",
+    faster: "Más rápido",
+    smarter: "Más inteligente",
+  },
   emptyTitle: "¿Cómo puedo ayudarte hoy?",
   emptyHint:
     "Pídeme que escriba código, responda preguntas, busque en la web y más",
@@ -32,7 +58,8 @@ export default {
   clearChatConfirm:
     "¿Borrar esta conversación? Esta acción no se puede deshacer.",
   setContextFolder: "Establecer carpeta de contexto",
-  contextFolderChip: "Elegir carpeta",
+  folder: "Carpeta",
+  recentFolders: "Carpetas recientes",
   contextFolderActive: "Carpeta de contexto: {{path}}",
   removeContextFolder: "Quitar carpeta de contexto",
   attach: "Adjuntar archivos",
@@ -41,11 +68,17 @@ export default {
   voiceTranscribing: "Transcribiendo…",
   contextWindow: "Ventana de contexto",
   contextUsed: "{{pct}}% usado ({{left}}% restante)",
+  contextLeft: "{{left}}% restante",
+  contextPercent: "{{pct}}%",
   contextTokens: "{{used}} / {{total}} tokens usados",
+  contextEstimated: "Estimación basada en la conversación",
   contextCache:
     "Caché: {{pct}}% de aciertos ({{read}} leídos / {{write}} escritos)",
   removeAttachment: "Quitar adjunto",
   dropToAttach: "Suelta los archivos para adjuntarlos",
+  dashboardFallbackTitle: "Chat básico activo",
+  dashboardUnavailableFallback:
+    "El panel no está disponible. El cambio de perfil y el historial de chat están limitados.",
   attachUnsupported: "{{name}}: tipo de archivo no admitido",
   attachImageTooLarge: "{{name}}: imagen demasiado grande (máx. 50 MB)",
   attachImageUncompressible:
@@ -66,11 +99,11 @@ export default {
     fixInSetup: "Ejecutar configuración →",
   },
   fastMode: "Modo rápido",
-  fastModeOn: "Modo rápido ACTIVADO",
-  fastModeActive:
-    "Procesamiento prioritario activo — menor latencia en los modelos compatibles. Haz clic para desactivarlo.",
+  fastModeEnabled: "Activo",
+  fastModeDisabled: "Inactivo",
+  fastModeActive: "Respuestas más rápidas en modelos compatibles.",
   fastModeInactive:
-    "Activa el procesamiento prioritario para reducir la latencia en los modelos de OpenAI y Anthropic.",
+    "Obtén respuestas más rápidas con los modelos compatibles de OpenAI y Anthropic.",
   availableCommands: "Comandos disponibles",
   categoryChat: "Chat",
   categoryAgent: "Agente",

@@ -55,6 +55,7 @@ vi.mock("../../components/useI18n", () => ({
 }));
 
 import { ChatInput } from "./ChatInput";
+import { ReasoningEffortPicker } from "./ReasoningEffortPicker";
 
 afterEach(() => {
   cleanup();
@@ -99,7 +100,11 @@ it("uses automatic direction and submits the original mixed-direction prompt", a
   await act(async () => {
     fireEvent.keyDown(textarea, { key: "Enter" });
   });
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(prompt, []);
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(
+    prompt,
+    [],
+    expect.any(Function),
+  );
 });
 
 describe("ChatInput — border beam", () => {
@@ -171,7 +176,11 @@ describe("ChatInput — CJK IME Enter handling", () => {
     fireEvent.keyDown(textarea, { key: "Enter" }); // now a real submit
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
-    expect(onSubmit).toHaveBeenCalledWith("안녕하세요", []);
+    expect(onSubmit).toHaveBeenCalledWith(
+      "안녕하세요",
+      [],
+      expect.any(Function),
+    );
   });
 });
 
@@ -269,3 +278,37 @@ it("keeps typing in Find when the agent finishes streaming", () => {
   rerender(view(false));
   expect(find).toHaveFocus();
 });
+
+// @lat: [[reasoning-effort#Composer focus during a reply]]
+it.each(["slider", "img", "button"] as const)(
+  "keeps focus on the composer %s when a reply finishes",
+  (role) => {
+    const view = (loading: boolean): React.JSX.Element => (
+      <ChatInput
+        isLoading={loading}
+        hasSession
+        onSubmit={vi.fn()}
+        onQuickAsk={vi.fn()}
+        onAbort={vi.fn()}
+        contextUsage={{ used: 12000, window: 128000 }}
+        toolbarExtras={
+          <ReasoningEffortPicker
+            value="medium"
+            onChange={vi.fn()}
+            fastMode={false}
+            onToggleFastMode={vi.fn()}
+          />
+        }
+      />
+    );
+    const { rerender } = render(view(true));
+    if (role !== "img")
+      fireEvent.click(screen.getByTitle("chat.reasoningEffort.title"));
+    const control = screen.getByRole(role, {
+      name: role === "button" ? "chat.fastMode" : undefined,
+    });
+    control.focus();
+    rerender(view(false));
+    expect(control).toHaveFocus();
+  },
+);

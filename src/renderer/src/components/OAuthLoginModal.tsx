@@ -6,6 +6,7 @@ interface OAuthLoginModalProps {
   provider: string;
   providerLabel: string;
   profile?: string;
+  onSignedIn: () => void;
   onClose: () => void;
 }
 
@@ -21,6 +22,7 @@ function OAuthLoginModal({
   provider,
   providerLabel,
   profile,
+  onSignedIn,
   onClose,
 }: OAuthLoginModalProps): React.JSX.Element {
   const { t } = useI18n();
@@ -44,6 +46,7 @@ function OAuthLoginModal({
         .then((res) => {
           if (res.success) {
             setStatus("success");
+            onSignedIn();
           } else {
             setStatus("error");
             setError(res.error || t("providers.oauth.failed"));
@@ -55,7 +58,7 @@ function OAuthLoginModal({
         });
     }
     return cleanup;
-  }, [provider, profile, t]);
+  }, [provider, profile, t, onSignedIn]);
 
   // Keep the streamed log scrolled to the newest line.
   useEffect(() => {

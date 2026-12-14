@@ -1,7 +1,12 @@
 import type { Map as MapLibre } from "maplibre-gl";
 import type { FeatureCollection, Point } from "geojson";
 import { afterEach, expect, it, vi, type Mock } from "vitest";
-import type { WorldLibraryPet, WorldPin } from "../../../../shared/world";
+import type {
+  WorldDensityCell,
+  WorldLibraryPet,
+  WorldPin,
+} from "../../../../shared/world";
+import { densityQuery } from "./worldDensity";
 import { loadWorldPetFrame } from "./worldPetFrame";
 import { attachWorldPins } from "./worldPins";
 
@@ -18,6 +23,7 @@ function createPinMap(view: { zoom: number; west: number }): {
   map: MapLibre;
   events: Map<string, Listener>;
   setData: Mock<(data: FeatureCollection<Point>) => void>;
+  setDensity: Mock<(data: FeatureCollection<Point>) => void>;
 } {
   vi.useFakeTimers();
   vi.stubGlobal(
@@ -28,6 +34,7 @@ function createPinMap(view: { zoom: number; west: number }): {
   );
   const events = new Map<string, Listener>();
   const setData = vi.fn<(data: FeatureCollection<Point>) => void>();
+  const setDensity = vi.fn<(data: FeatureCollection<Point>) => void>();
   const map = {
     once: (type: string, callback: Listener) => events.set(type, callback),
     on: (type: string, callback: Listener) => events.set(type, callback),
@@ -36,7 +43,9 @@ function createPinMap(view: { zoom: number; west: number }): {
     addLayer: vi.fn(),
     setPaintProperty: vi.fn(),
     getLayer: () => ({}),
-    getSource: () => ({ setData }),
+    getSource: (source: string) => ({
+      setData: source === "world-density" ? setDensity : setData,
+    }),
     queryRenderedFeatures: () => setData.mock.lastCall?.[0].features ?? [],
     isMoving: () => false,
     getZoom: () => view.zoom,
@@ -45,8 +54,144 @@ function createPinMap(view: { zoom: number; west: number }): {
       getNorthEast: () => ({ lng: 180.25, lat: 1 }),
     }),
   } as unknown as MapLibre;
-  return { map, events, setData };
+  return { map, events, setData, setDensity };
 }
+
+// @lat: [[world-preview#Verification#Density grids follow the camera]]
+it("refines full cells across the dateline and coarsens oversized views", () => {
+  const globe = { step: 2.5, bounds: [-180, -90, 180, 90] };
+  expect(densityQuery(3.99, [51, 24, 52, 25])).toEqual(globe);
+  expect(densityQuery(4, [51, 24, 52, 25])).toEqual({
+    step: 1,
+    bounds: [48, 16, 56, 32],
+  });
+  expect(densityQuery(6, [51, 24, 52, 25])).toEqual({
+    step: 0.25,
+    bounds: [50, 22, 54, 26],
+  });
+  const seam = { step: 0.05, bounds: [179.2, -1.2, -179.6, 1.2] };
+  expect(densityQuery(8, [179.45, -1, 180.25, 1])).toEqual(seam);
+  expect(densityQuery(9.99, [179.45, -1, -179.75, 1])).toEqual(seam);
+  expect(densityQuery(8, [-180.55, -1, -179.75, 1])).toEqual(seam);
+  expect(densityQuery(8, [-10, -10, 10, 10]).step).toBe(0.25);
+  expect(densityQuery(6, [-180, 85, 180, 90])).toEqual({
+    step: 1,
+    bounds: [-180, 80, 180, 90],
+  });
+  expect(densityQuery(6, [-185, -90, 185, 90])).toEqual(globe);
+});
+
+// @lat: [[world-preview#Verification#Density reuses recent counts]]
+it("draws weighted cells below place names and reuses fresh grids until refresh or expiry", async () => {
+  const view = { zoom: 2, west: 179.45 };
+  const { map, events, setDensity, setData } = createPinMap(view);
+  const load = vi.fn();
+  const loadDensity = vi
+    .fn()
+    .mockResolvedValueOnce([{ longitude: 178.75, latitude: 1.25, count: 7 }])
+    .mockResolvedValue([]);
+  const layer = attachWorldPins(map, { load, loadDensity, select: vi.fn() });
+  events.get("load")?.();
+  await vi.runAllTimersAsync();
+  expect(map.addLayer).toHaveBeenCalledWith(
+    expect.objectContaining({
+      id: "world-agent-heatmap",
+      type: "heatmap",
+      maxzoom: 10,
+      paint: expect.objectContaining({
+        "heatmap-weight": expect.arrayContaining([["get", "count"]]),
+      }),
+    }),
+    "places",
+  );
+  expect(setDensity).toHaveBeenCalledWith({
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [178.75, 1.25] },
+        properties: { count: 7 },
+      },
+    ],
+  });
+  layer.setAppearance("light");
+  expect(map.setPaintProperty).toHaveBeenCalledWith(
+    "world-agent-heatmap",
+    "heatmap-color",
+    expect.arrayContaining([["heatmap-density"]]),
+  );
+  async function move(zoom: number): Promise<void> {
+    events.get("movestart")?.();
+    view.zoom = zoom;
+    events.get("moveend")?.();
+    await vi.runAllTimersAsync();
+  }
+  await move(3);
+  expect(setDensity).toHaveBeenCalledOnce();
+  await move(6);
+  expect(setDensity.mock.lastCall?.[0].features).toEqual([]);
+  await move(2);
+  expect(setDensity.mock.lastCall?.[0].features[0].properties).toEqual({
+    count: 7,
+  });
+  expect(loadDensity).toHaveBeenCalledTimes(2);
+  layer.refresh();
+  await vi.runAllTimersAsync();
+  expect(loadDensity).toHaveBeenCalledTimes(3);
+  expect(setDensity.mock.lastCall?.[0].features).toEqual([]);
+  await move(6);
+  expect(loadDensity).toHaveBeenCalledTimes(4);
+  await vi.advanceTimersByTimeAsync(15_001);
+  await move(6);
+  expect(loadDensity).toHaveBeenCalledTimes(5);
+  expect(load).not.toHaveBeenCalled();
+  expect(setData).not.toHaveBeenCalled();
+  layer.dispose();
+});
+
+// @lat: [[world-preview#Verification#Late counts cannot replace pins]]
+it("coalesces moves during a density read and discards late replies at city zoom and on disposal", async () => {
+  const view = { zoom: 4, west: 179.45 };
+  const { map, events, setDensity } = createPinMap(view);
+  const load = vi.fn().mockResolvedValue([]);
+  let resolve!: (cells: WorldDensityCell[]) => void;
+  const loadDensity = vi.fn(
+    () =>
+      new Promise<WorldDensityCell[]>((done) => {
+        resolve = done;
+      }),
+  );
+  const setDensityStatus = vi.fn();
+  const layer = attachWorldPins(map, {
+    load,
+    loadDensity,
+    select: vi.fn(),
+    setDensityStatus,
+  });
+  events.get("load")?.();
+  await vi.runAllTimersAsync();
+  for (const zoom of [6, 8, 10]) {
+    events.get("movestart")?.();
+    view.zoom = zoom;
+    events.get("moveend")?.();
+    await vi.advanceTimersByTimeAsync(300);
+  }
+  expect(loadDensity).toHaveBeenCalledOnce();
+  expect(load).not.toHaveBeenCalled();
+  resolve([{ longitude: 179.5, latitude: 0.5, count: 1 }]);
+  await vi.runAllTimersAsync();
+  expect(load).toHaveBeenCalledOnce();
+  events.get("movestart")?.();
+  view.zoom = 4;
+  events.get("moveend")?.();
+  await vi.runAllTimersAsync();
+  expect(loadDensity).toHaveBeenCalledTimes(2);
+  layer.dispose();
+  resolve([]);
+  await vi.runAllTimersAsync();
+  expect(setDensity).not.toHaveBeenCalled();
+  expect(setDensityStatus).not.toHaveBeenCalled();
+});
 
 // @lat: [[world-preview#Verification#Viewport reads pause when zoomed out]]
 it("queries settled city bounds once and drops a late result after zooming out", async () => {
@@ -73,11 +218,13 @@ it("queries settled city bounds once and drops a late result after zooming out",
           resolveLate = resolve;
         }),
     );
-  const pinLayer = attachWorldPins(map, { load, select: vi.fn() });
+  const loadDensity = vi.fn().mockResolvedValue([]);
+  const pinLayer = attachWorldPins(map, { load, loadDensity, select: vi.fn() });
 
   events.get("load")?.();
   await vi.runAllTimersAsync();
   expect(load).not.toHaveBeenCalled();
+  expect(loadDensity).toHaveBeenCalledOnce();
 
   view.zoom = 12;
   events.get("moveend")?.();
@@ -198,7 +345,7 @@ it("selects the Petdex identity under its fallback and retries missing artwork o
     } satisfies WorldPin,
   ]);
   const select = vi.fn();
-  const pinLayer = attachWorldPins(map, { load, select });
+  const pinLayer = attachWorldPins(map, { load, loadDensity: vi.fn(), select });
 
   events.get("load")?.();
   await vi.runAllTimersAsync();
@@ -263,7 +410,11 @@ it("lists every agent at a clicked pin even when rendered features have no id", 
     ]),
   } as unknown as MapLibre;
   const select = vi.fn();
-  const pinLayer = attachWorldPins(map, { load: vi.fn(), select });
+  const pinLayer = attachWorldPins(map, {
+    load: vi.fn(),
+    loadDensity: vi.fn(),
+    select,
+  });
 
   click?.({ point: [12, 13] });
 

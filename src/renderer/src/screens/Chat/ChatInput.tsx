@@ -11,7 +11,6 @@ import {
 import {
   Square as Stop,
   Search,
-  Paperclip,
   Mic,
   ArrowUp,
   GripVertical,
@@ -39,6 +38,7 @@ import {
   type AttachmentError,
 } from "./attachmentUtils";
 import { AttachmentChip } from "../../components/AttachmentChip";
+import { AttachmentMenu, type FolderControls } from "./AttachmentMenu";
 import { ContextGauge, type ContextUsage } from "./ContextGauge";
 import type { Attachment } from "../../../../shared/attachments";
 
@@ -95,12 +95,16 @@ interface ChatInputProps {
   /** Pre-send validation state. When `ok` is false, Send is disabled
    * and an inline banner explains why + how to fix it. */
   readiness?: ChatInputReadiness;
-  /** Controls rendered inline in the bottom toolbar row (model + folder
-   * pickers) so they share the composer's single bordered container. */
+  folder?: FolderControls;
+  /** Model, reasoning and preview controls in the bottom toolbar row. */
   toolbarExtras?: React.ReactNode;
   slashCommands?: SlashCommand[];
-  onSubmit: (text: string, attachments: Attachment[]) => void | Promise<void>;
-  onQuickAsk: (text: string, attachments: Attachment[]) => void | Promise<void>;
+  onSubmit: (
+    text: string,
+    attachments: Attachment[],
+    onDisplayed: () => void,
+  ) => void | Promise<void>;
+  onQuickAsk: ChatInputProps["onSubmit"];
   onAbort: () => void;
 }
 
@@ -115,6 +119,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       submissionScope,
       contextUsage,
       readiness,
+      folder,
       toolbarExtras,
       slashCommands = SLASH_COMMANDS,
       onSubmit,
@@ -140,6 +145,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     const [slashFilter, setSlashFilter] = useState("");
     const [slashSelectedIndex, setSlashSelectedIndex] = useState(0);
     const [attachments, setAttachments] = useState<Attachment[]>([]);
+    const addedFilesRevisionRef = useRef(0);
     const [attachmentError, setAttachmentError] = useState<string | null>(null);
     const [attachmentDrag, setAttachmentDrag] = useState<AttachmentDrag | null>(
       null,
@@ -273,6 +279,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
           },
         );
         if (added.length > 0) {
+          addedFilesRevisionRef.current += 1;
           setAttachments((prev) => [...prev, ...added]);
         }
         if (errors.length > 0) {
@@ -329,9 +336,14 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       [ingestFiles, setInput],
     );
 
-    // Refocus the textarea when a streaming response ends
+    // Don't interrupt a keyboard interaction when a streaming response ends.
     useEffect(() => {
-      if (!isLoading && !document.activeElement?.closest(".chat-search-bar"))
+      if (
+        !isLoading &&
+        !document.activeElement?.closest(
+          ".chat-search-bar, .chat-effort, .chat-ctx-gauge, .chat-attach-menu",
+        )
+      )
         inputRef.current?.focus();
     }, [isLoading]);
 
@@ -446,24 +458,6 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       }
     }
 
-    function clearAfterSend(
-      text: string,
-      draft: string,
-      sentAttachments: Attachment[],
-      draftRevision: number,
-    ): void {
-      history.push(text);
-      if (inputRevisionRef.current === draftRevision)
-        setInput((current) => (current === draft ? "" : current));
-      const sentIds = new Set(
-        sentAttachments.map((attachment) => attachment.id),
-      );
-      setAttachments((current) =>
-        current.filter((attachment) => !sentIds.has(attachment.id)),
-      );
-      setAttachmentError(null);
-    }
-
     // @lat: [[chat-input#Submission acknowledgement]]
     async function submit(
       text: string,
@@ -474,6 +468,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       const scope = submissionScopeRef.current;
       const generation = submissionGenerationRef.current;
       const draftRevision = inputRevisionRef.current;
+      const filesRevision = addedFilesRevisionRef.current;
       const key = pendingSubmissionKey(
         scope,
         generation,
@@ -484,21 +479,43 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       pendingSubmissionsRef.current.add(key);
       setPendingSubmissions(new Set(pendingSubmissionsRef.current));
       setSubmissionError(null);
+      const ownsComposer = (): boolean =>
+        submissionScopeRef.current === scope &&
+        submissionGenerationRef.current === generation;
+      let clearedRevision: number | undefined;
+      let displayed = false;
+      // A native send can show its user bubble well before the gateway replies.
+      // Move only this snapshot out of the way, once, while admission is pending.
+      function clearSnapshot(): void {
+        if (displayed || !ownsComposer()) return;
+        displayed = true;
+        if (inputRevisionRef.current === draftRevision) {
+          setInput("");
+          clearedRevision = inputRevisionRef.current;
+        }
+        const sentIds = new Set(sendAttachments.map((file) => file.id));
+        setAttachments((current) =>
+          current.filter((file) => !sentIds.has(file.id)),
+        );
+        setAttachmentError(null);
+      }
       try {
-        await callback(text, sendAttachments);
-        if (
-          submissionScopeRef.current === scope &&
-          submissionGenerationRef.current === generation
-        )
-          clearAfterSend(text, draft, sendAttachments, draftRevision);
+        await callback(text, sendAttachments, clearSnapshot);
+        if (!ownsComposer()) return;
+        clearSnapshot();
+        history.push(text);
       } catch (error) {
+        if (!ownsComposer()) return;
         if (
-          submissionScopeRef.current === scope &&
-          submissionGenerationRef.current === generation
-        )
-          setSubmissionError(
-            error instanceof Error ? error.message : String(error),
-          );
+          clearedRevision === inputRevisionRef.current &&
+          filesRevision === addedFilesRevisionRef.current
+        ) {
+          setInput(draft);
+          setAttachments((current) => [...sendAttachments, ...current]);
+        }
+        setSubmissionError(
+          error instanceof Error ? error.message : String(error),
+        );
       } finally {
         pendingSubmissionsRef.current.delete(key);
         setPendingSubmissions(new Set(pendingSubmissionsRef.current));
@@ -956,16 +973,12 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
               autoFocus
             />
             <div className="chat-input-toolbar">
-              <button
-                className="chat-attach-btn"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isLoading}
-                title={t("chat.attach")}
-                aria-label={t("chat.attach")}
-                type="button"
-              >
-                <Paperclip size={16} />
-              </button>
+              <AttachmentMenu
+                key={submissionScope}
+                filesDisabled={isLoading}
+                onAttach={() => fileInputRef.current?.click()}
+                folder={folder}
+              />
               {voice.supported && (
                 <button
                   className={`chat-mic-btn${

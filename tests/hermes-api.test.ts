@@ -231,7 +231,17 @@ describe("sendMessageViaApi forwards resumeSessionId", () => {
     },
   );
 
-  it.each(["low", "medium", "high", "xhigh"])(
+  // @lat: [[reasoning-effort#Legacy HTTP request options]]
+  it.each([
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+    "ultra",
+  ])(
     "preserves configured reasoning effort %s in the Hermes HTTP payload",
     async (effort) => {
       configuredModel.model = "MiniMax-M3.1-Flash";
@@ -248,8 +258,49 @@ describe("sendMessageViaApi forwards resumeSessionId", () => {
       const payload = JSON.parse(request!.body);
       expect(payload.model).toBe("MiniMax-M3.1-Flash");
       expect(payload.reasoning_effort).toBe(effort);
+      expect(payload.model_options).toEqual({
+        reasoning:
+          effort === "none" ? { enabled: false } : { enabled: true, effort },
+      });
       expect(payload).not.toHaveProperty("thinking");
       expect(payload).not.toHaveProperty("service_tier");
+    },
+  );
+
+  it.each(["disabled", "false"])(
+    "normalizes the legacy profile value %j to Thinking Off",
+    async (effort) => {
+      reasoning.effort = effort;
+      await sendMessage(
+        "hello",
+        { onChunk: vi.fn(), onDone: vi.fn(), onError: vi.fn() },
+        "default",
+      );
+      const request = capturedRequests.find((r) =>
+        r.url.endsWith("/v1/chat/completions"),
+      );
+      expect(JSON.parse(request!.body)).toMatchObject({
+        reasoning_effort: "none",
+        model_options: { reasoning: { enabled: false } },
+      });
+    },
+  );
+
+  it.each(["auto", "", "unsupported"])(
+    "omits reasoning overrides for %j",
+    async (effort) => {
+      reasoning.effort = effort;
+      await sendMessage(
+        "hello",
+        { onChunk: vi.fn(), onDone: vi.fn(), onError: vi.fn() },
+        "default",
+      );
+      const request = capturedRequests.find((r) =>
+        r.url.endsWith("/v1/chat/completions"),
+      );
+      const payload = JSON.parse(request!.body);
+      expect(payload).not.toHaveProperty("reasoning_effort");
+      expect(payload).not.toHaveProperty("model_options");
     },
   );
 

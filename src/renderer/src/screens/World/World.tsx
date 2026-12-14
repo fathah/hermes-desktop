@@ -19,6 +19,7 @@ import {
   readWorldLocation,
 } from "./worldLocation";
 import { createWorldMap } from "./worldMap";
+import { worldDensityColors, type DensityStatus } from "./worldDensity";
 import WorldAgentBubble from "./WorldAgentBubble";
 import WorldAgentAvatar from "./WorldAgentAvatar";
 import WorldAgents from "./WorldAgents";
@@ -64,6 +65,7 @@ const World = memo(function World({
   const connectionsOpen = panel?.type === "connections";
   const [selection, setSelection] = useState<WorldPinSelection | null>(null);
   const [pinLoadFailed, setPinLoadFailed] = useState(false);
+  const [densityStatus, setDensityStatus] = useState<DensityStatus>(null);
   const [locationState, setLocationState] = useState<LocationState>("idle");
   const refreshPins = useCallback((): void => map.current?.refreshPins(), []);
   const { agents, agent, rosterState, selectAgent, reloadAgents, updateAgent } =
@@ -127,6 +129,7 @@ const World = memo(function World({
         setPanel(null);
         setSelection(null);
         setPinLoadFailed(false);
+        setDensityStatus(null);
         if (lookup.current) {
           lookup.current.abort();
           lookup.current = null;
@@ -141,6 +144,8 @@ const World = memo(function World({
           manageAgents
             ? {
                 load: (viewport) => window.hermesAPI.worldPins(viewport),
+                loadDensity: (query) => window.hermesAPI.worldDensity(query),
+                setDensityStatus,
                 select: (pins) => {
                   setSelection(pins);
                   if (pins) setPanel(null);
@@ -286,6 +291,25 @@ const World = memo(function World({
                   },
                 }}
               />
+            </div>
+          )}
+          {visible && densityStatus && !pinLoadFailed && (
+            <div className="world-density" role="status">
+              {densityStatus === "visible" ? (
+                <>
+                  <span>{t("navigation.worldMap.density")}</span>
+                  <span
+                    className="world-density-scale"
+                    role="img"
+                    aria-label={t("navigation.worldMap.densityScale")}
+                    style={{
+                      backgroundImage: `linear-gradient(to right, ${worldDensityColors[appearance].join(", ")})`,
+                    }}
+                  />
+                </>
+              ) : (
+                t("navigation.worldMap.densityEmpty")
+              )}
             </div>
           )}
           <div className="world-map-navigation">

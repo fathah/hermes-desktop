@@ -60,6 +60,7 @@ import {
 } from "./gatewayPrompt";
 import { getSecret } from "./secrets";
 import { readModels } from "./models";
+import { normalizeReasoningEffort } from "../shared/reasoning-effort";
 import { normalizeModelEndpointUrl } from "../shared/model-endpoint";
 import { providerListSafe } from "./secrets";
 import { HIDDEN_SUBPROCESS_OPTIONS } from "./process-options";
@@ -1626,20 +1627,20 @@ export function contextFolderSystemMessage(
   };
 }
 
-function reasoningEffortForProfile(
-  profile?: string,
-): "minimal" | "low" | "medium" | "high" | "xhigh" | null {
-  const value = (getConfigValue("agent.reasoning_effort", profile) || "")
-    .trim()
-    .toLowerCase();
+function reasoningRequestForProfile(profile?: string): Record<string, unknown> {
+  const effort = normalizeReasoningEffort(
+    getConfigValue("agent.reasoning_effort", profile),
+  );
+  if (effort === "auto") return {};
 
-  return value === "minimal" ||
-    value === "low" ||
-    value === "medium" ||
-    value === "high" ||
-    value === "xhigh"
-    ? value
-    : null;
+  // Current Hermes reads model_options. Keep the flat field for older servers.
+  return {
+    reasoning_effort: effort,
+    model_options: {
+      reasoning:
+        effort === "none" ? { enabled: false } : { enabled: true, effort },
+    },
+  };
 }
 
 function sendMessageViaApi(
@@ -1679,14 +1680,14 @@ function sendMessageViaApi(
   const ctxSystem = contextFolderSystemMessage(contextFolder);
   if (ctxSystem) messages.unshift(ctxSystem);
 
-  const reasoningEffort = reasoningEffortForProfile(profile);
+  const reasoningOptions = reasoningRequestForProfile(profile);
   const bodyObj: Record<string, unknown> = {
     model: mc.model || "hermes-agent",
     messages,
     stream: true,
+    ...reasoningOptions,
     ...(_resumeSessionId ? { session_id: _resumeSessionId } : {}),
   };
-  if (reasoningEffort) bodyObj.reasoning_effort = reasoningEffort;
   const body = JSON.stringify(bodyObj);
 
   // Encode the body up-front into a Buffer so we can:
@@ -1773,8 +1774,8 @@ function sendMessageViaApi(
       model: mc.model || "hermes-agent",
       messages: [{ role: "user", content: userContent }],
       stream: false,
+      ...reasoningOptions,
     };
-    if (reasoningEffort) probeBodyObj.reasoning_effort = reasoningEffort;
     const probeBody = JSON.stringify(probeBodyObj);
     const probeBodyBuf = Buffer.from(probeBody, "utf-8");
     // Per-request Content-Length (the outer `headers` object's value
@@ -2082,9 +2083,8 @@ function sendMessageViaRuns(
     model: mc.model || "hermes-agent",
     input: message,
     conversation_history: apiHistory(history),
+    ...reasoningRequestForProfile(profile),
   };
-  const reasoningEffort = reasoningEffortForProfile(profile);
-  if (reasoningEffort) bodyObj.reasoning_effort = reasoningEffort;
   if (sessionId) bodyObj.session_id = sessionId;
   if (ctxSystem) bodyObj.instructions = ctxSystem.content;
   const bodyBuf = Buffer.from(JSON.stringify(bodyObj), "utf-8");

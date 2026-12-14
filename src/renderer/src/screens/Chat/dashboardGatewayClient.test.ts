@@ -101,6 +101,51 @@ const approvalFrame = (
 });
 
 describe("current Agent blocking requests", () => {
+  it("guards reasoning with the latest model receipt and rejects unknown sessions", async () => {
+    const { client, socket } = await openClient();
+    socket.receive({
+      method: "event",
+      params: { type: "gateway.ready", payload: { session_authority: true } },
+    });
+    const session = { session_id: "saved", profile: "work" };
+    const change = (): Promise<unknown> =>
+      client.request("session.reasoning", {
+        ...session,
+        payload: { effort: "ultra" },
+      });
+    await expect(change()).rejects.toThrow("session revision is unavailable");
+    const resume = client.request("session.resume", session);
+    socket.receive({
+      id: socket.sent.at(-1)?.id,
+      result: { ...session, revision: 5, execution_generation: 2 },
+    });
+    await resume;
+    const model = client.request("session.model", {
+      ...session,
+      payload: { model: "latest" },
+    });
+    socket.receive({
+      id: socket.sent.at(-1)?.id,
+      result: { revision: 6, execution_generation: 3 },
+    });
+    await model;
+    const reasoning = change();
+    expect(socket.sent.at(-1)).toMatchObject({
+      method: "session.mutate",
+      params: {
+        ...session,
+        request_id: expect.any(String),
+        expected_revision: 6,
+        expected_generation: 3,
+        operation: "reasoning",
+        payload: { effort: "ultra" },
+      },
+    });
+    socket.receive({ id: socket.sent.at(-1)?.id, result: { revision: 7 } });
+    await reasoning;
+    client.close();
+  });
+
   it("uses the shared subscription, profile, and execution identity negotiated from gateway.ready", async () => {
     const { client, socket, onEvent } = await openClient();
     socket.receive({

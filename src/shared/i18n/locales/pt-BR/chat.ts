@@ -12,6 +12,31 @@ export default {
   custom: "Personalizado",
   searchModels: "Pesquisar modelos...",
   typeModelName: "Digite o nome do modelo...",
+  reasoningEffort: {
+    title: "Nível de raciocínio",
+    auto: "Automático",
+    autoDescription: "Deixe o Hermes e o modelo decidirem.",
+    hint: "O modo automático usa o padrão do modelo. O Hermes pode reduzir o nível solicitado ao limite do modelo. Alguns modelos exigem raciocínio.",
+    none: "Desativado",
+    saveError:
+      "Não foi possível salvar o nível de raciocínio. A seleção anterior foi restaurada.",
+    minimal: "Mínimo",
+    minimalDescription: "Respostas mais rápidas com o mínimo de raciocínio.",
+    low: "Baixo",
+    lowDescription: "Respostas rápidas com raciocínio mais leve.",
+    medium: "Médio",
+    mediumDescription:
+      "Raciocínio equilibrado para a maioria das solicitações.",
+    high: "Alto",
+    highDescription: "Raciocínio mais profundo para tarefas complexas.",
+    xhigh: "Muito alto",
+    max: "Máximo",
+    ultra: "Ultra",
+    maxDescription:
+      "Profundidade máxima de raciocínio quando o modelo oferece suporte.",
+    faster: "Mais rápido",
+    smarter: "Mais inteligente",
+  },
   emptyTitle: "Como posso ajudar você hoje?",
   emptyHint:
     "Peça-me para escrever código, responder perguntas, pesquisar na web e mais",
@@ -26,11 +51,16 @@ export default {
   newChat: "Novo chat (Cmd+N)",
   clearChat: "Limpar chat",
   setContextFolder: "Definir pasta de contexto",
+  folder: "Pasta",
+  recentFolders: "Pastas recentes",
   contextFolderActive: "Pasta de contexto: {{path}}",
   removeContextFolder: "Remover pasta de contexto",
   attach: "Anexar arquivos",
   removeAttachment: "Remover anexo",
   dropToAttach: "Solte os arquivos para anexar",
+  dashboardFallbackTitle: "Chat básico ativo",
+  dashboardUnavailableFallback:
+    "O painel está indisponível. A troca de perfil e o histórico do chat estão limitados.",
   attachUnsupported: "{{name}}: tipo de arquivo não suportado",
   attachImageTooLarge: "{{name}}: imagem muito grande (máx. 50 MB)",
   attachImageUncompressible:
@@ -41,11 +71,11 @@ export default {
   attachRemoteModeBinary:
     "{{name}}: anexos PDF/binários exigem o modo local — imagens e arquivos de texto continuam funcionando.",
   fastMode: "Modo Rápido",
-  fastModeOn: "Modo Rápido LIGADO",
-  fastModeActive:
-    "Processamento prioritário ativo — menor latência em modelos suportados. Clique para desativar.",
+  fastModeEnabled: "Ligado",
+  fastModeDisabled: "Desligado",
+  fastModeActive: "Respostas mais rápidas em modelos compatíveis.",
   fastModeInactive:
-    "Ative o processamento prioritário para menor latência em modelos OpenAI e Anthropic.",
+    "Receba respostas mais rápidas com os modelos compatíveis da OpenAI e da Anthropic.",
   availableCommands: "Comandos Disponíveis",
   categoryChat: "Chat",
   categoryAgent: "Agente",

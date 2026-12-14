@@ -9,6 +9,12 @@ export default {
   pinned: "Przypięte",
   agents: "Profile",
   office: "Biuro",
+  worldMap: {
+    density: "Zagęszczenie agentów",
+    densityScale: "Kolor niebieski oznacza mniej agentów, a czerwony więcej.",
+    densityEmpty: "W tym obszarze żaden agent nie udostępnia lokalizacji",
+    pinsUnavailable: "Nie udało się wczytać agentów w tym obszarze.",
+  },
   models: "Modele",
   providers: "Dostawcy",
   skills: "Umiejętności",

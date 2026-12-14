@@ -1,4 +1,5 @@
 import { stopDashboardProcess } from "./dashboard-process-stop";
+import { createRoutingBridge } from "./chat-routing";
 import { spawn, type ChildProcess } from "child_process";
 import { randomBytes } from "crypto";
 import { closeSync, existsSync, mkdirSync, openSync } from "fs";
@@ -46,6 +47,7 @@ import {
 } from "./utils";
 
 export interface DashboardConnection {
+  routingId?: string;
   baseUrl: string;
   wsUrl: string;
   token: string;
@@ -927,8 +929,9 @@ async function startLocalDashboard(
   });
 
   let proc: ChildProcess;
+  const bridge = createRoutingBridge(cliArgs);
   try {
-    proc = spawn(HERMES_PYTHON, hermesCliArgs(cliArgs), {
+    proc = spawn(HERMES_PYTHON, bridge?.args ?? hermesCliArgs(cliArgs), {
       cwd: HERMES_REPO,
       env: {
         ...process.env,
@@ -937,6 +940,7 @@ async function startLocalDashboard(
         HERMES_HOME,
         HERMES_DASHBOARD_SESSION_TOKEN: token,
         HERMES_DESKTOP: "1",
+        ...(bridge && { HERMES_ONE_ROUTE_DIR: bridge.directory }),
         ...(hasPrebuiltWebDist
           ? { HERMES_WEB_DIST: join(HERMES_REPO, "hermes_cli", "web_dist") }
           : {}),
@@ -946,6 +950,7 @@ async function startLocalDashboard(
       ...HIDDEN_SUBPROCESS_OPTIONS,
     });
   } catch (err) {
+    bridge?.dispose();
     closeSync(stderrFd);
     return {
       supported: true,
@@ -955,6 +960,10 @@ async function startLocalDashboard(
     };
   }
   closeSync(stderrFd);
+  if (bridge) {
+    proc.once("error", bridge.dispose);
+    proc.once("exit", bridge.dispose);
+  }
 
   const connection: DashboardConnection = {
     baseUrl,
@@ -984,6 +993,11 @@ async function startLocalDashboard(
     );
     if (shutdownStarted) throw new Error("Hermes Desktop is shutting down.");
     await probeDashboardWebSocket(connection, 5_000, controller.signal);
+    // Registration runs before serve starts. Older or isolated Agents leave
+    // the marker absent and should never wait for a routing catalog.
+    if (bridge && existsSync(join(bridge.directory, "ready"))) {
+      connection.routingId = bridge.id;
+    }
   } catch (err) {
     if (dashboards.get(key)?.proc === proc) dashboards.delete(key);
     await stopManagedProcess(proc);

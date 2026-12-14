@@ -21,9 +21,29 @@ export default {
     community: "Comunidad",
     logs: "Registros y diagnósticos",
   },
+  chatRouting: {
+    providerUnavailable:
+      "La selección en la nube no está disponible. El chat sigue funcionando.",
+    restart: "Cierra y vuelve a abrir Hermes One para cargar este ajuste.",
+    allowance:
+      "Quedan {{remaining}} de {{limit}} consultas en la nube · Reinicio a las {{time}}",
+    exhausted: "Límite diario alcanzado. El chat sigue funcionando.",
+    zeroLimit: "Selección en la nube desactivada. El chat sigue funcionando.",
+    unavailable: "Cupo diario no disponible.",
+    label: "Hermes One Decision Model",
+    hint: "Elige herramientas y habilidades en el dispositivo. Puede enviar hasta 512 caracteres a la nube.",
+    detailsLabel: "¿Qué se envía a la nube?",
+    details:
+      "En algunos chats locales, Hermes One envía a un proveedor en la nube hasta 10 nombres de herramientas y habilidades y una muestra del mensaje. Si es largo, solo se envían los primeros y los últimos 256 caracteres. El límite diario se comparte entre dispositivos. Hermes Agent recibe el mensaje completo aunque se agote el tiempo de espera.",
+    signedOut:
+      "Inicia sesión en Hermes One desde {{providers}} para usar esta función.",
+    readFailed: "No se pudo cargar tu preferencia de uso compartido.",
+    saveFailed:
+      "No se pudo guardar tu preferencia de uso compartido. Inténtalo de nuevo.",
+  },
   analytics: {
     label: "Enviar analíticas de uso anónimas",
-    hint: "Ayuda a mejorar Hermes enviando datos de uso anónimos y agregados al servicio de analítica del proyecto. Puedes desactivarlo en cualquier momento.",
+    hint: "Ayuda a mejorar Hermes One sin compartir chats ni archivos.",
     disclosure: {
       uuid: "Un identificador aleatorio por instalación almacenado únicamente en este dispositivo (sin nombre, correo electrónico ni datos de cuenta).",
       platform:

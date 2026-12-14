@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import toast from "react-hot-toast";
-import { Zap, Globe } from "lucide-react";
+import { Globe } from "lucide-react";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { ChatEmptyState } from "./ChatEmptyState";
 import { ChatSearchBar } from "./ChatSearchBar";
@@ -15,7 +15,6 @@ import { findChatMatch, highlightChatMatch } from "./chatSearch";
 import { MessageList } from "./MessageList";
 import { ModelPicker } from "./ModelPicker";
 import { ReasoningEffortPicker } from "./ReasoningEffortPicker";
-import { ContextFolderChip } from "./ContextFolderChip";
 import { WorktreePanel } from "./WorktreePanel";
 import { RemoteFolderPicker } from "./RemoteFolderPicker";
 import { WebPreviewPanel } from "./WebPreviewPanel";
@@ -37,6 +36,7 @@ import {
   estimateTranscriptTokens,
 } from "./hooks/useDashboardChatTransport";
 import { useI18n } from "../../components/useI18n";
+import { showDashboardFallback } from "../../components/AppToaster";
 import { useChatPreferences } from "../../components/ChatPreferencesProvider";
 import { buildChatTranscript } from "./transcriptUtils";
 import { isBubbleMessage } from "./chatMessages";
@@ -553,7 +553,8 @@ function Chat({
     toggle: toggleFastMode,
     set: setFastTier,
   } = useFastMode(profile);
-  const { reasoningEffort, setReasoningEffort } = useReasoningEffort(profile);
+  const { reasoningEffort, setReasoningEffort, selectedReasoningEffort } =
+    useReasoningEffort(profile);
 
   // Pre-send readiness — fail-open check that disables Send + shows
   // an inline banner when the desktop can predict that the gateway
@@ -853,17 +854,6 @@ function Chat({
     addAgentMessage,
   });
 
-  // Fired once per connection when the dashboard WebSocket transport can't
-  // connect (e.g. SSH tunnel → `hermes gateway`, which has no `/api/ws`, issue
-  // #667) and we fall back to legacy chat. A fixed toast id dedupes.
-  const handleDashboardUnavailable = useCallback(() => {
-    toast(t("chat.dashboardUnavailableFallback"), {
-      id: "dashboard-unavailable-fallback",
-      icon: "ℹ️",
-      duration: 8000,
-    });
-  }, [t]);
-
   const handlePetEvent = useCallback(
     (event: DashboardRpcEvent) => {
       window.dispatchEvent(
@@ -896,6 +886,7 @@ function Chat({
     hermesSessionId,
     messagesRef,
     model: chatCurrentModel,
+    reasoningEffort: selectedReasoningEffort,
     modelBaseUrl: chatCurrentBaseUrl,
     profile,
     provider: chatCurrentProvider,
@@ -904,7 +895,7 @@ function Chat({
     setMessages,
     setToolProgress,
     setUsage,
-    onDashboardUnavailable: handleDashboardUnavailable,
+    onDashboardUnavailable: showDashboardFallback,
     onPetEvent: handlePetEvent,
     onPetFailure: notifyPetFailure,
   });
@@ -1120,14 +1111,22 @@ function Chat({
   }, []);
 
   const handleSubmitOrQueue = useCallback(
-    async (text: string, attachments: Attachment[]): Promise<void> => {
+    async (
+      text: string,
+      attachments: Attachment[],
+      onDisplayed: () => void,
+    ): Promise<void> => {
       // Side questions (`/btw`) run on a concurrent background agent, so they
       // must never queue — fire them immediately even while the main turn is in
       // flight. This is the whole point of "ask without affecting context".
       const bgQuestion = parseBackgroundCommand(text);
       if (bgQuestion !== null) {
         if (bgQuestion)
-          await handleBackgroundRef.current(bgQuestion, attachments);
+          await handleBackgroundRef.current(
+            bgQuestion,
+            attachments,
+            onDisplayed,
+          );
         return;
       }
       // The central slash router owns queueing policy. Dispatch every slash
@@ -1135,7 +1134,7 @@ function Chat({
       // the concurrent worker, and model-bound commands can format once before
       // they are queued.
       if (text.startsWith("/")) {
-        await handleSendRef.current(text, attachments, true);
+        await handleSendRef.current(text, attachments, true, onDisplayed);
         return;
       }
       if (isLoading) {
@@ -1151,7 +1150,7 @@ function Chat({
         setQueuedMessages([...queueRef.current]);
         return;
       }
-      await handleSendRef.current(text, attachments);
+      await handleSendRef.current(text, attachments, false, onDisplayed);
     },
     [isLoading, enqueueOnAgent],
   );
@@ -1237,8 +1236,7 @@ function Chat({
     setContextFolder(null);
   }, []);
 
-  // Stable toolbar callbacks so the memoized ModelPicker / ContextFolderChip
-  // don't re-render on every streaming chunk (each chunk re-renders <Chat>).
+  // Keep the memoized ModelPicker stable across streaming chunks.
   const handleSelectModel = useCallback(
     (provider: string, model: string, baseUrl: string) => {
       void selectModel(provider, model, baseUrl, {
@@ -1259,10 +1257,6 @@ function Chat({
     },
     [selectModel],
   );
-
-  const handleSelectRecentFolder = useCallback((path: string) => {
-    setContextFolder(path);
-  }, []);
 
   const handleToggleWorktree = useCallback(() => {
     setWorktreeVisible((v) => !v);
@@ -1604,6 +1598,14 @@ function Chat({
           onSubmit={handleSubmitOrQueue}
           onQuickAsk={actions.handleQuickAsk}
           onAbort={actions.handleAbort}
+          folder={{
+            contextFolder,
+            worktreeVisible,
+            onPickFolder: handlePickFolder,
+            onClearFolder: handleClearFolder,
+            onToggleWorktree: handleToggleWorktree,
+            onSelectRecentFolder: setContextFolder,
+          }}
           toolbarExtras={
             <>
               <ModelPicker
@@ -1617,43 +1619,11 @@ function Chat({
                 onSelectModel={handleSelectModel}
               />
               <ReasoningEffortPicker
+                key={queueOwner}
                 value={reasoningEffort}
                 onChange={setReasoningEffort}
-              />
-              <div className="chat-fast-wrapper">
-                <button
-                  type="button"
-                  className={`btn-ghost chat-fast-btn ${fastMode ? "chat-fast-active" : ""}`}
-                  onClick={toggleFastMode}
-                >
-                  <Zap size={14} />
-                </button>
-                <div
-                  className={`chat-fast-popover ${fastMode ? "chat-fast-active-popover" : ""}`}
-                >
-                  <div className="chat-fast-popover-head">
-                    <span className="chat-fast-popover-icon" aria-hidden="true">
-                      <Zap size={13} />
-                    </span>
-                    <strong>
-                      {fastMode ? t("chat.fastModeOn") : t("chat.fastMode")}
-                    </strong>
-                  </div>
-                  <span>
-                    {fastMode
-                      ? t("chat.fastModeActive")
-                      : t("chat.fastModeInactive")}
-                  </span>
-                </div>
-              </div>
-              <ContextFolderChip
-                contextFolder={contextFolder}
-                show
-                worktreeVisible={worktreeVisible}
-                onPickFolder={handlePickFolder}
-                onClearFolder={handleClearFolder}
-                onToggleWorktree={handleToggleWorktree}
-                onSelectRecentFolder={handleSelectRecentFolder}
+                fastMode={fastMode}
+                onToggleFastMode={toggleFastMode}
               />
               <button
                 type="button"

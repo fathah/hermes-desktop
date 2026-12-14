@@ -21,6 +21,7 @@ import {
   useDashboardChatTransport,
 } from "./useDashboardChatTransport";
 import { useTranscriptState } from "./useTranscriptState";
+import type { ReasoningEffort } from "../../../../../shared/reasoning-effort";
 import type { ActiveTurn, Attachment, ChatMessage, UsageState } from "../types";
 
 type SetUsageMock = Mock<(value: SetStateAction<UsageState | null>) => void>;
@@ -75,6 +76,9 @@ vi.mock("../dashboardGatewayClient", async (importOriginal) => {
 interface HarnessApi {
   isLoading?: boolean;
   agentQueueHeld?: boolean;
+  enqueueOnAgent?: ReturnType<
+    typeof useDashboardChatTransport
+  >["enqueueOnAgent"];
   agentQueue?: ReturnType<typeof useDashboardChatTransport>["agentQueue"];
   activeTurnRef?: MutableRefObject<ActiveTurn | null>;
   abort?: () => void;
@@ -177,6 +181,7 @@ function Harness({
   connectionRevision,
   hermesSessionId = null,
   profile,
+  reasoningEffort,
   fallbackOnUnavailable = false,
   initialConnectionMode = "local",
   onDashboardUnavailable,
@@ -189,6 +194,7 @@ function Harness({
   connectionRevision?: number;
   hermesSessionId?: string | null;
   profile?: string;
+  reasoningEffort?: ReasoningEffort;
   fallbackOnUnavailable?: boolean;
   initialConnectionMode?: "local" | "remote" | "ssh";
   onDashboardUnavailable?: (reason: string) => void;
@@ -226,6 +232,7 @@ function Harness({
     model,
     profile,
     provider,
+    reasoningEffort,
     setHermesSessionId: vi.fn(),
     setIsLoading,
     setMessages,
@@ -243,6 +250,7 @@ function Harness({
     Object.assign(api, {
       isLoading,
       agentQueue: transport.agentQueue,
+      enqueueOnAgent: transport.enqueueOnAgent,
       agentQueueHeld: transport.agentQueueHeld,
       activeTurnRef,
       abort: transport.abort,
@@ -270,6 +278,7 @@ function Harness({
     transport.respondClarify,
     transport.abort,
     transport.agentQueue,
+    transport.enqueueOnAgent,
     transport.agentQueueHeld,
     transport.execSlash,
   ]);
@@ -298,6 +307,271 @@ describe("useDashboardChatTransport recovery", () => {
         })),
       },
     });
+  });
+
+  function routingHarness(
+    mode: "remote" | "local" | "ssh" = "local",
+    lazy = false,
+  ): {
+    api: HarnessApi;
+    prepare: Mock<() => Promise<string | null>>;
+    cancel: Mock<() => Promise<undefined>>;
+    submissions: () => typeof dashboardMock.request.mock.calls;
+  } {
+    const prepare = vi.fn(async (): Promise<string | null> => null);
+    const cancel = vi.fn(async () => undefined);
+    Object.assign(window.hermesAPI, {
+      getChatRoutingConsent: vi.fn(async () => ({
+        accountId: "one",
+        enabled: true,
+      })),
+      prepareChatRoute: prepare,
+      cancelChatRoute: cancel,
+      startDashboard: vi.fn(async () => ({
+        running: true,
+        connection: { mode, routingId: "private-bridge" },
+      })),
+    });
+    dashboardMock.request.mockImplementation(async (method) => {
+      if (method === "session.create")
+        return {
+          session_id: "live",
+          stored_session_id: "saved",
+          info: lazy
+            ? { tools: {}, skills: {}, lazy: true }
+            : {
+                tools: { files: ["read_file"] },
+                skills: { dev: ["github"] },
+                cwd: "/private",
+              },
+        };
+      if (method === "file.attach")
+        return { attached: true, ref_text: "@test.txt" };
+      if (method === "model.options")
+        return { model: "bad-model", provider: "bad-provider", providers: [] };
+      return {};
+    });
+    const api: HarnessApi = {};
+    render(<Harness api={api} initialConnectionMode={mode} />);
+    api.activeTurnRef!.current = { ...activeBadTurn, routeEligible: true };
+    const submissions = (): typeof dashboardMock.request.mock.calls =>
+      dashboardMock.request.mock.calls.filter(
+        ([method]) => method === "prompt.submit",
+      );
+    return { api, prepare, cancel, submissions };
+  }
+
+  // @lat: [[chat-routing#First prompt]]
+  it("waits for the first local inventory with consent and ignores other sessions", async () => {
+    const { api, prepare, submissions } = routingHarness("local", true);
+    await act(async () => {
+      const sending = api.send!("Read README.md");
+      await waitFor(() =>
+        expect(window.hermesAPI.getChatRoutingConsent).toHaveBeenCalledOnce(),
+      );
+      expect(submissions()).toHaveLength(0);
+      dashboardMock.onEvent?.({
+        type: "session.info",
+        session_id: "other",
+        payload: { tools: { other: ["wrong"] } },
+      });
+      dashboardMock.onEvent?.({
+        type: "session.info",
+        session_id: "live",
+        payload: { tools: { files: ["read_file"] }, skills: {} },
+      });
+      await sending;
+    });
+    expect(prepare).toHaveBeenCalledWith(
+      expect.objectContaining({ tools: ["read_file"] }),
+    );
+    expect(submissions()).toHaveLength(1);
+  });
+
+  // @lat: [[chat-routing#Exhausted cold start]]
+  it("submits immediately without waiting for lazy inventory when the daily allowance is exhausted", async () => {
+    const { api, prepare, submissions } = routingHarness("local", true);
+    vi.mocked(window.hermesAPI.getChatRoutingConsent).mockResolvedValue({
+      accountId: "one",
+      enabled: true,
+      quota: { limit: 10, remaining: 0, resetAt: Date.now() + 60000 },
+    });
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        await api.send!("Debug the deployment logs");
+      });
+      expect(prepare).not.toHaveBeenCalled();
+      expect(submissions()).toEqual([
+        [
+          "prompt.submit",
+          { session_id: "live", text: "Debug the deployment logs" },
+        ],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // @lat: [[chat-routing#Local cold start]]
+  it("ignores a spent Jev allowance for local rules and bypasses the wait for a follow-up", async () => {
+    const { api, prepare, submissions } = routingHarness("local", true);
+    vi.mocked(window.hermesAPI.getChatRoutingConsent).mockResolvedValue({
+      accountId: "one",
+      enabled: true,
+      quota: { limit: 10, remaining: 0, resetAt: Date.now() + 60_000 },
+    });
+    await act(async () => {
+      await api.send!("Continue");
+    });
+    expect(prepare).not.toHaveBeenCalled();
+    expect(window.hermesAPI.getChatRoutingConsent).not.toHaveBeenCalled();
+    await act(async () => {
+      const sending = api.send!("Read README.md");
+      await waitFor(() =>
+        expect(window.hermesAPI.getChatRoutingConsent).toHaveBeenCalledOnce(),
+      );
+      dashboardMock.onEvent?.({
+        type: "session.info",
+        session_id: "live",
+        payload: { tools: { files: ["read_file"] } },
+      });
+      await sending;
+    });
+    expect(prepare).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ text: "Read README.md" }),
+    );
+    expect(submissions()).toHaveLength(2);
+  });
+
+  // @lat: [[chat-routing#Cold start recovery]]
+  it("sends directly after the inventory deadline and uses late names only on the next prompt", async () => {
+    const { api, prepare, submissions } = routingHarness("local", true);
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        const sending = api.send!("Read README.md");
+        await vi.advanceTimersByTimeAsync(999);
+        expect(submissions()).toHaveLength(0);
+        await vi.advanceTimersByTimeAsync(1);
+        await sending;
+      });
+      expect(prepare).not.toHaveBeenCalled();
+      expect(submissions()).toHaveLength(1);
+      await act(async () => {
+        dashboardMock.onEvent?.({
+          type: "session.info",
+          session_id: "live",
+          payload: { tools: { files: ["read_file"] }, skills: {} },
+        });
+        await api.send!("second");
+      });
+      expect(prepare).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ text: "second", tools: ["read_file"] }),
+      );
+      expect(submissions()).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // @lat: [[chat-routing#Normal dispatch]]
+  it("prepares names before sending the intact prompt exactly once, including on IPC failure", async () => {
+    const { api, prepare, submissions } = routingHarness();
+    const text = "synthetic line\n".repeat(1000) + "end";
+    prepare.mockImplementationOnce(async () => {
+      expect(submissions()).toHaveLength(0);
+      return "ticket";
+    });
+    await act(async () => {
+      await api.send!(text);
+    });
+    expect(prepare).toHaveBeenCalledWith({
+      routingId: "private-bridge",
+      budgetMs: expect.any(Number),
+      sessionId: "saved",
+      text,
+      tools: ["read_file"],
+      skills: ["github"],
+    });
+    expect(submissions()).toEqual([
+      ["prompt.submit", { session_id: "live", text }],
+    ]);
+    prepare.mockRejectedValueOnce(new Error("IPC failed"));
+    await act(async () => {
+      dashboardMock.onEvent?.({
+        type: "session.info",
+        session_id: "live",
+        payload: {
+          tools: { web: ["search"] },
+          skills: {},
+          stored_session_id: "compressed",
+        },
+      });
+      await api.send!("next");
+    });
+    expect(prepare).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        tools: ["search"],
+        skills: [],
+        sessionId: "compressed",
+      }),
+    );
+    expect(submissions()).toHaveLength(2);
+    expect(submissions()[1][1].text).toBe("next");
+  });
+
+  // @lat: [[chat-routing#Dispatch exceptions]]
+  it.each(["remote", "ssh", "local"] as const)(
+    "keeps unsupported %s prompts out of routing",
+    async (mode) => {
+      const { api, prepare, submissions } = routingHarness(mode);
+      await act(async () => {
+        if (mode === "local") {
+          await api.send!("/command");
+          api.activeTurnRef!.current = { ...activeBadTurn };
+          await api.send!("private expanded skill");
+          api.activeTurnRef!.current = {
+            ...activeBadTurn,
+            routeEligible: true,
+          };
+          await api.send!("file", [
+            {
+              id: "file",
+              mime: "text/plain",
+              size: 3,
+              kind: "path-ref",
+              path: "/tmp/test.txt",
+              name: "test.txt",
+            },
+          ]);
+        } else await api.send!("hello");
+      });
+      expect(prepare).not.toHaveBeenCalled();
+      expect(submissions()).toHaveLength(mode === "local" ? 3 : 1);
+    },
+  );
+
+  // @lat: [[chat-routing#Cancel before send]]
+  it("cancels a late selection if the user stopped the turn", async () => {
+    const { api, prepare, cancel, submissions } = routingHarness();
+    let reply!: (value: string) => void;
+    prepare.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          reply = resolve;
+        }),
+    );
+    await act(async () => {
+      const sending = api.send!("stop me");
+      await waitFor(() => expect(prepare).toHaveBeenCalledOnce());
+      api.abort!();
+      api.activeTurnRef!.current = null;
+      reply("expired");
+      await sending;
+    });
+    expect(cancel).toHaveBeenCalledWith("expired");
+    expect(submissions()).toHaveLength(0);
   });
 
   async function clarifyHarness(): Promise<HarnessApi> {
@@ -350,6 +624,142 @@ describe("useDashboardChatTransport recovery", () => {
           : {},
       );
     }
+
+    // @lat: [[reasoning-effort#Dashboard session overrides]]
+    it("leaves inherited pins alone and applies each explicit change before submitting or queueing", async () => {
+      ProtocolWebSocket.onRequest = (socket, frame) => {
+        if (frame.method === "client.capabilities") {
+          socket.receive({
+            method: "event",
+            params: {
+              type: "gateway.ready",
+              payload: { session_authority: true },
+            },
+          });
+        }
+        if (frame.method === "session.resume") {
+          socket.reply(frame, {
+            session_id: "saved",
+            revision: 12,
+            execution_generation: 4,
+            info: { reasoning_effort: "low" },
+          });
+        } else replyModelOrCommand(socket, frame);
+      };
+
+      const api: HarnessApi = {};
+      const chat = (reasoningEffort?: ReasoningEffort): React.ReactElement => (
+        <Harness
+          api={api}
+          hermesSessionId="saved"
+          reasoningEffort={reasoningEffort}
+        />
+      );
+      const view = render(chat());
+      await act(async () => {
+        await api.send!("inherited");
+      });
+      view.rerender(chat("ultra"));
+      await act(async () => {
+        await api.send!("first");
+      });
+      await act(async () => {
+        await api.send!("repeat");
+      });
+      view.rerender(chat("none"));
+      await act(async () => {
+        await api.enqueueOnAgent!("off");
+      });
+      view.rerender(chat("auto"));
+      await act(async () => {
+        await api.send!("reset");
+      });
+
+      const relevant = ProtocolWebSocket.last.sent.filter(
+        ({ method }) =>
+          method === "session.mutate" || method === "prompt.submit",
+      );
+      expect(relevant).toMatchObject([
+        { method: "prompt.submit", params: { text: "inherited" } },
+        {
+          method: "session.mutate",
+          params: { operation: "reasoning", payload: { effort: "ultra" } },
+        },
+        { method: "prompt.submit", params: { text: "first" } },
+        { method: "prompt.submit", params: { text: "repeat" } },
+        {
+          method: "session.mutate",
+          params: { operation: "reasoning", payload: { effort: "none" } },
+        },
+        { method: "prompt.submit", params: { text: "off", queued: true } },
+        {
+          method: "session.mutate",
+          params: { operation: "reasoning", payload: { effort: null } },
+        },
+        { method: "prompt.submit", params: { text: "reset" } },
+      ]);
+    });
+
+    it("blocks the prompt on a refused effort change and retries the mutation", async () => {
+      let attempts = 0;
+      ProtocolWebSocket.onRequest = (socket, frame) => {
+        if (frame.method === "client.capabilities") {
+          socket.receive({
+            method: "event",
+            params: {
+              type: "gateway.ready",
+              payload: { session_authority: true },
+            },
+          });
+        }
+        if (frame.method === "session.resume") {
+          socket.reply(frame, {
+            session_id: "saved",
+            revision: 12,
+            execution_generation: 4,
+          });
+        } else if (frame.method === "session.mutate" && ++attempts === 1) {
+          socket.receive({
+            id: frame.id,
+            error: { message: "Reasoning pick refused" },
+          });
+        } else replyModelOrCommand(socket, frame);
+      };
+      const api: HarnessApi = {};
+      render(
+        <Harness api={api} hermesSessionId="saved" reasoningEffort="max" />,
+      );
+      await act(async () => {
+        await api.send!("blocked");
+      });
+      expect(api.messages).toContainEqual(
+        expect.objectContaining({ error: "Reasoning pick refused" }),
+      );
+      await act(async () => {
+        await api.send!("retry");
+      });
+      expect(attempts).toBe(2);
+      expect(
+        ProtocolWebSocket.last.sent.filter((f) => f.method === "prompt.submit"),
+      ).toMatchObject([{ params: { text: "retry" } }]);
+    });
+
+    it("skips reasoning mutations on standalone Dashboard servers", async () => {
+      ProtocolWebSocket.onRequest = (socket, frame) => {
+        if (frame.method === "session.create") {
+          socket.reply(frame, { session_id: "standalone" });
+        } else replyModelOrCommand(socket, frame);
+      };
+      const api: HarnessApi = {};
+      render(<Harness api={api} reasoningEffort="max" />);
+      await act(async () => {
+        await api.send!("hello");
+      });
+      const methods = ProtocolWebSocket.last.sent.map((frame) => frame.method);
+      expect(methods).toContain("prompt.submit");
+      expect(methods).not.toContain("session.mutate");
+      expect(methods).not.toContain("session.reasoning");
+    });
 
     it("replays a standalone Local runtime from its process epoch and runtime ID", async () => {
       const delta = (text: string, seq: number): DashboardRpcEvent => ({

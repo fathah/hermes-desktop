@@ -571,6 +571,24 @@ The real Setup form saves AI Stupid Level credentials and the chosen custom mode
 
 An isolated fixture selects the preset and enters `auto-tooling` and a fake key. Actual config writers persist `custom`, the unchanged model ID, the endpoint and `AISTUPIDLEVEL_API_KEY`; fresh readers recover them and reverse branding remains AI Stupid Level.
 
+## OAuth plan cards
+
+Subscription cards and the default model picker share the same boolean credential status. A confirmed plan shows Signed in with a secondary Reconnect action. Signing in leaves the selected model unchanged.
+
+[[src/renderer/src/components/OAuthLoginModal.tsx#OAuthLoginModal]] requests a fresh status read on successful CLI completion. [[src/renderer/src/screens/Providers/Providers.tsx#ProvidersScreen]] takes the result from the active profile and connection. The indicator reflects stored credentials and does not make a live subscription or billing check.
+
+### Plan refresh and target changes
+
+Reopening Providers or the model picker refreshes the cards. Only the latest response for the current target can update the grid, including after a profile change or a connection edit.
+
+### Plan status recovery
+
+A rejected status read offers Retry. Cancelled or denied login attempts do not mark a subscription signed in or erase a previously confirmed sign-in.
+
+### SSH plan credentials
+
+SSH cards show status from the host. Sign-in instructions point to that host because [[src/main/hermes-auth.ts#runHermesAuthLogin]] starts the CLI on the desktop.
+
 ## Configuration write comment boundaries
 
 Replacing a configuration value removes the entire old scalar, including hashes inside plain URL fragments or quoted strings. Only a whitespace-separated comment outside the scalar is preserved.

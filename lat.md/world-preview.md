@@ -58,6 +58,20 @@ The **World pet** picker saves an independent choice for each agent, including a
 
 **Sync now** shows progress and checks the link after sync completes. If the profile stays unlinked, the pane shows the reported warning or error for that profile. Expired sessions offer sign-in again. A confirmed mismatch with the recorded account or backend shows an account-management action. Legacy links with incomplete scope can still run sync to resolve their ownership.
 
+## Density levels
+
+Below zoom 10, [[src/renderer/src/screens/World/worldDensity.ts#densityQuery]] requests counts of shared agents in geographic cells. The grid gets finer as the user zooms in. At zoom 10 the map switches to [[world-preview#Agent pins]].
+
+The globe uses 2.5° cells. Zoom levels 4, 6 and 8 request 1°, 0.25° and 0.05° cells respectively. Bounds expand to blocks of eight cells so nearby views can reuse a request. A viewport that exceeds 16,384 cells falls back to a coarser grid. Bounds can cross the date line.
+
+## Agent heatmap
+
+[[src/renderer/src/screens/World/worldDensity.ts#WorldDensity]] draws a heatmap from cell centers and counts below city zoom. The Agent density legend runs from blue for fewer agents to red for more. An empty result replaces the scale with a message.
+
+[[src/main/world.ts#worldDensity]] validates the grid before calling the authenticated `GET /api/world/density` endpoint. Only the center coordinates and count of each occupied cell reach the renderer. Counts cover all visible agents, including areas with more than 250 pins. The profile location picker never requests community data.
+
+The map caches up to six areas for 15 seconds. Refreshing after a sharing change invalidates the cache. A failed request offers Retry for the same area. Changing appearance recolors the heatmap and legend in place. The layer sits below place labels, and only individual pins open agent bubbles.
+
 ## Agent pins
 
 At city zoom, World shows the agent's chosen static pet sprite with its name above it and a dot in its profile color beneath. Clicking a marker opens a bubble for that agent and offers the other agents whose rendered markers overlap.
@@ -159,6 +173,30 @@ The test waits for the expiry listener to register, then verifies that sign-out 
 ### Community requests identify lost sessions
 
 Each community operation distinguishes a missing or expired session from service failures. The access check returns a signed-out state when the backend rejects the session.
+
+### Density requests validate the grid
+
+Verify that authenticated requests accept aligned bounds across the date line and reject invalid or oversized grids. Responses expose only cell centers and positive counts. Duplicate, misplaced or malformed cells must fail validation.
+
+### Density grids follow the camera
+
+Verify the zoom thresholds and snapping of complete cells. Wrapped and unwrapped date line views must agree. Polar and oversized views must fall back to a grid that fits the request limit.
+
+### Density reuses recent counts
+
+Check that the heatmap uses only count-weighted points beneath labels. Revisit a fresh area without a second request, change theme in place, and verify that a refresh or cache expiry fetches new counts.
+
+### Late counts cannot replace pins
+
+Move across several zoom levels while a density request is pending. Only the final city viewport should load pins. Late counts after zooming in or leaving World must never draw or change the legend.
+
+### Density legend follows the map
+
+Verify that populated areas show an accessible density scale without requesting individual pins. At zoom 10 the legend disappears and World requests pins for the settled viewport.
+
+### Density requests can retry
+
+Verify that a failed density request offers Retry for the same area. An empty response clears the error and shows an empty state without a scale. Hiding World clears that state.
 
 ### Viewport reads pause when zoomed out
 
