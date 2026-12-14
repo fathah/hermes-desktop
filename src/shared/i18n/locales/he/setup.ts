@@ -26,6 +26,7 @@ export default {
     opper: "Opper",
     api_route: "API Route",
     martllm: "MartLLM",
+    hopscotch: "Hopscotch",
     standardcompute: "Standard Compute",
     runcrate: "Runcrate",
     aistupidlevel: "AI Stupid Level",

@@ -65,6 +65,31 @@ describe("URL_KEY_MAP", () => {
     expect(isKnownProviderUrl(url)).toBe(known);
     expect(hostDerivedEnvKeyForUrl(url)).toBe(known ? "MARTLLM_API_KEY" : null);
   });
+  // @lat: [[provider-setup#Hopscotch provider preset#Credential host boundary]]
+  it.each([
+    ["https://api.hopscotchlabs.ai/v1", true],
+    ["https://API.HOPSCOTCHLABS.AI:443/v1", true],
+    ["api.hopscotchlabs.ai/v1", true],
+    ["https://api.hopscotchlabs.ai.:443/v1", true],
+    ["https://openai.com:password@api.hopscotchlabs.ai/v1", true],
+    ["https://api.hopscotchlabs.ai/v1/api.openai.com", true],
+    ["https://api.hopscotchlabs.ai:443@evil.example/v1", false],
+    ["https://api.hopscotchlabs.ai.attacker.example/v1", false],
+    ["https://evil.example/api.hopscotchlabs.ai/v1", false],
+    ["https://hopscotchlabs.ai/v1", false],
+    ["ftp://api.hopscotchlabs.ai/v1", false],
+  ])(
+    "resolves Hopscotch credentials only for its HTTP host %s",
+    (url, known) => {
+      expect(expectedEnvKeyForUrl(url)).toBe(
+        known ? "HOPSCOTCHLABS_API_KEY" : CUSTOM_API_KEY_ENV,
+      );
+      expect(isKnownProviderUrl(url)).toBe(known);
+      expect(hostDerivedEnvKeyForUrl(url)).toBe(
+        known ? "HOPSCOTCHLABS_API_KEY" : null,
+      );
+    },
+  );
   // @lat: [[provider-setup#Standard Compute provider preset#Credential host boundary]]
   it.each([
     ["https://api.stdcmpt.com/v1", true],
@@ -235,6 +260,7 @@ describe("URL_KEY_MAP", () => {
       "https://router.requesty.ai/v1": "REQUESTY_API_KEY",
       "https://global.api-route.com/v1": "API_ROUTE_API_KEY",
       "https://api.martllm.com/v1": "MARTLLM_API_KEY",
+      "https://api.hopscotchlabs.ai/v1": "HOPSCOTCHLABS_API_KEY",
       "https://api.stdcmpt.com/v1": "STDCMPT_API_KEY",
       "https://api.runcrate.ai/v1": "RUNCRATE_API_KEY",
       "https://router.eu.requesty.ai/v1": "REQUESTY_API_KEY",

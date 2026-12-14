@@ -83,6 +83,21 @@ describe("expectedEnvKeyForModel — URL fallback for custom/auto providers", ()
     expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
     expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
   });
+  // @lat: [[provider-setup#Hopscotch provider preset#Installer readiness]]
+  it.each([
+    ["https://api.hopscotchlabs.ai/v1", "HOPSCOTCHLABS_API_KEY"],
+    [
+      "https://openai.com:password@api.hopscotchlabs.ai:443/v1",
+      "HOPSCOTCHLABS_API_KEY",
+    ],
+    ["https://API.HOPSCOTCHLABS.AI/v1", "HOPSCOTCHLABS_API_KEY"],
+    ["https://api.hopscotchlabs.ai.attacker.example/v1", null],
+    ["https://api.hopscotchlabs.ai@evil.example/v1", null],
+    ["https://evil.example/api.hopscotchlabs.ai/v1", null],
+  ])("resolves Hopscotch installer credentials for %s", (url, expected) => {
+    expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
+    expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
+  });
   // @lat: [[provider-setup#Standard Compute provider preset#Installer readiness]]
   it.each([
     ["https://api.stdcmpt.com/v1", "STDCMPT_API_KEY"],
