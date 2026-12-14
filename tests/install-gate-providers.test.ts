@@ -83,6 +83,18 @@ describe("expectedEnvKeyForModel — URL fallback for custom/auto providers", ()
     expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
     expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
   });
+  // @lat: [[provider-setup#Atlara provider preset#Installer readiness]]
+  it.each([
+    ["https://api.atlara.ai/v1", "ATLARA_API_KEY"],
+    ["https://openai.com:password@api.atlara.ai:443/v1", "ATLARA_API_KEY"],
+    ["https://API.ATLARA.AI/v1", "ATLARA_API_KEY"],
+    ["https://api.atlara.ai.attacker.example/v1", null],
+    ["https://api.atlara.ai@evil.example/v1", null],
+    ["https://evil.example/api.atlara.ai/v1", null],
+  ])("resolves Atlara installer credentials for %s", (url, expected) => {
+    expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
+    expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
+  });
   // @lat: [[provider-setup#Standard Compute provider preset#Installer readiness]]
   it.each([
     ["https://api.stdcmpt.com/v1", "STDCMPT_API_KEY"],
