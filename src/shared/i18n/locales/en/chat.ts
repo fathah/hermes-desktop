@@ -164,6 +164,7 @@ export default {
   queuedCount: "{{count}} queued",
   queuedAttachment: "{{count}} attachment(s)",
   queuedCancel: "Remove from queue",
+  queuedResume: "Resume Agent queue",
   copyMessage: "Copy message",
   subagents: {
     title: "{{count}} subagent(s) running",

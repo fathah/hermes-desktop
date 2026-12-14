@@ -188,6 +188,7 @@ import {
   startDashboard,
   stopDashboard,
 } from "../dashboard";
+import { delegationAutoResume } from "../delegation-auto-resume";
 import {
   clearRemoteOAuthSession,
   connectionConfigAfterRemoteOAuthLogin,
@@ -2542,8 +2543,13 @@ export function registerIpcHandlers(context: IpcContext): void {
   );
   ipcMain.handle(
     "fresh-dashboard-ws-url",
-    (_event, profile?: string, connectionId?: unknown) =>
-      freshDashboardWebSocketUrl(profile, connectionId),
+    (
+      _event,
+      profile?: string,
+      connectionId?: unknown,
+      existingOnly?: unknown,
+    ) =>
+      freshDashboardWebSocketUrl(profile, connectionId, existingOnly === true),
   );
   ipcMain.handle(
     "start-dashboard",
@@ -2552,6 +2558,11 @@ export function registerIpcHandlers(context: IpcContext): void {
   );
   ipcMain.handle("stop-dashboard", (_event, profile?: string) =>
     stopDashboard(profile),
+  );
+  ipcMain.handle(
+    "delegation-auto-resume",
+    (_event, target: ProfileEditorTarget, enabled?: boolean) =>
+      delegationAutoResume(target, enabled),
   );
 
   // Platform toggles (config.yaml platforms section)

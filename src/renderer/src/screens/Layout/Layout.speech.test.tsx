@@ -90,7 +90,7 @@ vi.mock("../Chat/hooks/useDashboardChatTransport", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("../Chat/hooks/useDashboardChatTransport")
   >()),
-  useDashboardChatTransport: () => ({ enabled: false }),
+  useDashboardChatTransport: () => ({ enabled: false, agentQueue: [] }),
   dashboardChatEnabledForConnection: () => false,
 }));
 vi.mock("./ProfileSwitcher", () => ({

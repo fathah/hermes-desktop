@@ -2505,6 +2505,12 @@ body:has(.shell-vibrant),
   white-space: nowrap;
 }
 
+.schedule-inbox-unread-count {
+  margin-inline-start: auto;
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
+}
+
 .sidebar-nav-item:hover {
   background: var(--bg-tertiary);
   color: var(--text-primary);
@@ -14720,6 +14726,8 @@ body:has(.shell-vibrant),
 
 .schedules-header {
   display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
   align-items: flex-start;
   justify-content: space-between;
   margin-bottom: 20px;
@@ -14740,6 +14748,61 @@ body:has(.shell-vibrant),
 .schedules-header-actions {
   display: flex;
   gap: 8px;
+}
+
+.schedule-inbox-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.schedule-inbox-item {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  text-align: start;
+}
+
+.schedule-inbox-item:not(:disabled) {
+  cursor: pointer;
+}
+
+.schedule-inbox-item:not(:disabled):hover {
+  border-color: var(--border-bright);
+}
+
+.schedule-inbox-item-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: baseline;
+  font-weight: 600;
+}
+
+.schedule-inbox-item-title small {
+  color: var(--accent-text);
+}
+
+.schedule-inbox-item-title time {
+  margin-inline-start: auto;
+}
+
+.schedule-inbox-item-title time,
+.schedule-inbox-preview,
+.schedule-inbox-error {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.schedule-inbox-preview {
+  overflow-wrap: anywhere;
 }
 
 /* Job list */
@@ -14845,17 +14908,21 @@ body:has(.shell-vibrant),
   white-space: nowrap;
 }
 
-.schedules-badge-active {
-  color: var(--success);
+.schedules-badge-active,
+.schedules-outcome-success {
+  color: color-mix(in srgb, var(--success) 70%, var(--text-primary));
   background: var(--success-bg);
 }
 
-.schedules-badge-paused {
-  color: var(--warning);
+.schedules-badge-paused,
+.schedules-outcome-warning,
+.schedules-delivery-error {
+  color: color-mix(in srgb, var(--warning) 70%, var(--text-primary));
   background: var(--warning-bg);
 }
 
-.schedules-badge-completed {
+.schedules-badge-completed,
+.schedules-outcome-neutral {
   color: var(--text-muted);
   background: var(--bg-tertiary);
 }
@@ -14874,6 +14941,7 @@ body:has(.shell-vibrant),
 .schedules-card-meta {
   display: flex;
   flex-wrap: wrap;
+  align-items: baseline;
   gap: 12px;
   margin-top: 10px;
   font-size: 11px;
@@ -14894,8 +14962,13 @@ body:has(.shell-vibrant),
   border-top: 1px solid var(--border);
   padding-top: 8px;
 }
+.schedules-output-files summary {
+  padding: 6px 0;
+  cursor: pointer;
+}
 .schedules-history-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   width: 100%;
   align-items: baseline;
@@ -14906,8 +14979,17 @@ body:has(.shell-vibrant),
   text-align: left;
   cursor: pointer;
 }
+.schedules-outcome {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.schedules-outcome-pending {
+  color: var(--text-secondary);
+  background: var(--bg-tertiary);
+}
 .schedules-history-preview {
-  flex: 1;
+  flex: 1 1 90px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -14924,12 +15006,17 @@ body:has(.shell-vibrant),
   border-radius: var(--radius-sm);
 }
 
-.schedules-card-error {
+.schedules-card-error,
+.schedules-outcome-error {
+  color: color-mix(in srgb, var(--error) 70%, var(--text-primary));
+  background: var(--error-bg);
+}
+.schedules-card-error,
+.schedules-delivery-error {
   font-size: 12px;
-  color: var(--error);
   margin-top: 8px;
   padding: 6px 10px;
-  background: var(--error-bg);
+  overflow-wrap: anywhere;
   border-radius: var(--radius-sm);
 }
 

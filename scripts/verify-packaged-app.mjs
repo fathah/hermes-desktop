@@ -1347,7 +1347,24 @@ async function runUi(endpoint) {
     .getByRole("button", { name: "New Chat", exact: true })
     .first()
     .waitFor({ state: "visible", timeout: 60000 });
-  const recent = page.locator(".sidebar-recent-session").first();
+  const savedTitle = await until(
+    () =>
+      page.evaluate(async (sessionId) => {
+        const sessions = await window.hermesAPI.listSessions(20, 0);
+        return sessions.find((session) => session.id === sessionId)?.title;
+      }, saved.id),
+    "saved session sidebar title",
+    30000,
+  );
+  const chatsSection = page
+    .locator(".sidebar-recent-section-toggle")
+    .filter({ hasText: /^Chats$/ });
+  await chatsSection.waitFor({ state: "visible", timeout: 60000 });
+  if ((await chatsSection.getAttribute("aria-expanded")) === "false")
+    await chatsSection.click();
+  const recent = page
+    .locator('.sidebar-recent-session[tabindex="0"]')
+    .and(page.getByTitle(savedTitle, { exact: true }));
   await recent.waitFor({ state: "visible", timeout: 60000 });
   await recent.click();
   await finalBubble().waitFor({ state: "visible", timeout: 60000 });

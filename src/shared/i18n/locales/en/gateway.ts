@@ -20,6 +20,10 @@ export default {
   refreshTooltip: "Refresh platform status",
   refresh: "Refresh",
   configHint: "Saving restarts the gateway when needed.",
+  delegationResume: "Resume interrupted subagents automatically",
+  delegationResumeHint:
+    "Allow this profile’s Agent to continue eligible background subagents after a restart or a temporary provider limit.",
+  delegationResumeError: "Couldn’t confirm the Agent’s delegation setting.",
   searchPlaceholder: "Search platforms or env vars",
   emptyState: "No messaging platforms match this search.",
   details: "Details",
