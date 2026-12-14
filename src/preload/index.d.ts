@@ -30,6 +30,7 @@ import type {
   RemoteGatewayAction,
   RemoteGatewayActionResult,
   RemoteGatewayCommandStatus,
+  RemoteGatewayConnectResult,
 } from "../shared/gateway";
 import type { SessionModelOverride } from "../shared/model-override";
 import type { DesktopSessionContinuationItem } from "../shared/session-continuation";
@@ -527,7 +528,7 @@ interface HermesAPI {
   connectRemoteGateway: (
     url: string,
     apiKey?: string,
-  ) => Promise<{ connected: boolean; authMode: "token" | "oauth" }>;
+  ) => Promise<RemoteGatewayConnectResult>;
   probeRemoteAuthMode: (
     url: string,
     connectionId?: string,

@@ -81,6 +81,7 @@ import {
 import type { GpuPreferenceMode } from "../../shared/gpu";
 import { buildAgentCapabilitySnapshot } from "../../shared/agent-capabilities";
 import { getConnectionStatuses } from "../connection-status";
+import type { RemoteGatewayConnectResult } from "../../shared/gateway";
 import {
   checkInstallStatus,
   verifyInstall,
@@ -200,6 +201,7 @@ import {
   connectionConfigAfterRemoteOAuthLogin,
   openRemoteOAuthLogin,
   probeRemoteAuthMode,
+  RemoteOAuthError,
   remoteOAuthSessionState,
 } from "../remote-oauth";
 import {
@@ -1792,15 +1794,43 @@ export function registerIpcHandlers(context: IpcContext): void {
 
   ipcMain.handle(
     "connect-remote-gateway",
-    async (_event, remoteUrl: string, apiKey?: string) => {
+    async (
+      _event,
+      remoteUrl: string,
+      apiKey?: string,
+    ): Promise<RemoteGatewayConnectResult> => {
       const url = remoteUrl.trim();
       if (!url) throw new Error("Enter a Remote gateway URL.");
 
-      const detected = await probeRemoteAuthMode(url, fetch, apiKey?.trim());
+      // Keep raw transport exceptions and URLs out of Welcome. Discovery can
+      // fail before we know whether the gateway accepts a token or OAuth.
+      let detected: Awaited<ReturnType<typeof probeRemoteAuthMode>>;
+      try {
+        detected = await probeRemoteAuthMode(url, fetch, apiKey?.trim());
+      } catch (error) {
+        return {
+          connected: false,
+          authMode: null,
+          reason:
+            error instanceof RemoteOAuthError ? "connection" : "unreachable",
+        };
+      }
       if (detected.authMode === "oauth") {
-        await openRemoteOAuthLogin(url, context.getMainWindow());
+        try {
+          await openRemoteOAuthLogin(url, context.getMainWindow());
+        } catch (error) {
+          return {
+            connected: false,
+            authMode: "oauth",
+            reason:
+              error instanceof RemoteOAuthError &&
+              error.code === "oauth_cancelled"
+                ? "cancelled"
+                : "sign-in",
+          };
+        }
       } else if (!(await testRemoteConnection(url, apiKey?.trim()))) {
-        return { connected: false, authMode: "token" as const };
+        return { connected: false, authMode: "token", reason: "connection" };
       }
 
       const current = getConnectionConfig();

@@ -12,6 +12,8 @@ The sidebar header's collapse control doubles as the brand mark: collapsed it sh
 
 [[src/renderer/src/screens/Layout/Layout.tsx#Layout]] renders `.sidebar-collapse-toggle`. Collapsed, it holds a fixed-size `.sidebar-collapse-swap` box stacking a `.sidebar-collapse-mark` circle (filled with `--text-primary`, so white on dark themes and dark on light) over the `PanelLeftOpen` icon; only opacity toggles on hover/focus, so the button never reflows. Expanded, the `.sidebar-brand` row holds only the `PanelLeftClose` collapse toggle (`justify-content: flex-end`); the wordmark was removed so the top reads clean below the traffic lights.
 
+On macOS, the full toggle sits below the [[window-chrome|window drag strip]] in both sidebar states. The centre and upper edge accept pointer clicks while the unused title bar still drags the window.
+
 ## Infinite sidebar list
 
 The inline list lazily loads cached sessions in pages as the user scrolls, so the sidebar can expose the full chat history without a fixed inline cap.
@@ -269,6 +271,12 @@ Reusable modals use a single animated shell so dialogs open and close consistent
 [[src/renderer/src/components/modal/AppModal.tsx#AppModal]] wraps Radix Dialog with Motion's `AnimatePresence`, keeping focus trapping, escape/outside-close behavior, and exit transitions in one memoized component. The shell keeps its Radix portal present through the exit phase and animates the backdrop plus content with visible fade, scale, slide, and blur. Profile modal is the first consumer: [[src/renderer/src/components/profile/ProfileModalProvider.tsx#ProfileModalProvider]] keeps its target profile mounted until `AppModal` finishes the close animation, then clears the modal state.
 
 The shell forwards Radix's `onCloseAutoFocus` for callers that supply their own focus target. The [[shared-pets#Gallery and preferences#Pet details dialog|pet detail dialog]] uses it to restore focus inside the enclosing Settings dialog.
+
+#### Return focus after dismissal
+
+Controlled dialogs remember the focused element before Radix moves focus inside. After exit, [[src/renderer/src/components/modal/AppModal.tsx#AppModal]] restores the connected opener without scrolling if focus fell back to the page body.
+
+An explicit close handler can choose another target by preventing the default. Moving focus elsewhere during exit also takes precedence. [[src/renderer/src/components/modal/AppModal.test.tsx]] exercises the animated shell and [[settings-select-menu#Escape inside a modal]] together.
 
 ## Footer action row
 

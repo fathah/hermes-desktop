@@ -19,6 +19,8 @@ export default {
   remoteApiKeyPlaceholder: "Bearer token (API_SERVER_KEY)",
   testingConnection: "Menguji",
   connect: "Hubungkan",
+  remoteUnreachable:
+    "Tidak dapat terhubung ke Hermes. Periksa URL server, pastikan gateway berjalan, lalu coba lagi.",
   remoteHint:
     "Biarkan key kosong jika server menerima request tanpa autentikasi (misalnya melalui SSH tunnel ke localhost).",
 } as const;

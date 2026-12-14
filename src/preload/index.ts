@@ -24,6 +24,7 @@ import type {
   RemoteGatewayAction,
   RemoteGatewayActionResult,
   RemoteGatewayCommandStatus,
+  RemoteGatewayConnectResult,
 } from "../shared/gateway";
 import type { SessionModelOverride } from "../shared/model-override";
 import type { DesktopSessionContinuationItem } from "../shared/session-continuation";
@@ -590,7 +591,7 @@ const hermesAPI = {
   connectRemoteGateway: (
     url: string,
     apiKey?: string,
-  ): Promise<{ connected: boolean; authMode: "token" | "oauth" }> =>
+  ): Promise<RemoteGatewayConnectResult> =>
     ipcRenderer.invoke("connect-remote-gateway", url, apiKey),
 
   probeRemoteAuthMode: (

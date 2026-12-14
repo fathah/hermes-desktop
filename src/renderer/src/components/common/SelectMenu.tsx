@@ -123,6 +123,7 @@ export function SelectMenu({
   return (
     <div
       className="settings-language-select"
+      data-handles-escape={isOpen && !disabled ? "" : undefined}
       ref={ref}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget))

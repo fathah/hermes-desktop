@@ -2343,6 +2343,12 @@ body:has(.shell-vibrant),
   margin-top: 12px;
 }
 
+/* Keep the full toggle below the 34px macOS drag strip, also when expanded. */
+.is-mac .sidebar-brand {
+  margin-top: 34px;
+  padding-top: 2px;
+}
+
 .sidebar-logo {
   height: 30px;
   width: 150px;

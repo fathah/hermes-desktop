@@ -19,6 +19,8 @@ export default {
   remoteApiKeyPlaceholder: "Bearer 토큰 (API_SERVER_KEY)",
   testingConnection: "테스트 중",
   connect: "연결",
+  remoteUnreachable:
+    "Hermes에 연결할 수 없습니다. 서버 URL이 올바르고 게이트웨이가 실행 중인지 확인한 후 다시 시도하세요.",
   remoteHint:
     "인증 방식은 자동으로 감지됩니다. 일반 API 서버는 원격 호스트의 ~/.hermes/.env에 있는 API_SERVER_KEY를 사용하고, 대시보드 서버는 보안 브라우저 로그인을 엽니다.",
   graphnosisTitle: "Graphnosis와 연동",

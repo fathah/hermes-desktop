@@ -20,6 +20,8 @@ export default {
   remoteApiKeyPlaceholder: "Token Bearer (API_SERVER_KEY)",
   testingConnection: "Probando",
   connect: "Conectar",
+  remoteUnreachable:
+    "No se pudo conectar con Hermes. Comprueba la URL del servidor, asegúrate de que la puerta de enlace esté en ejecución y vuelve a intentarlo.",
   remoteHint:
     "Deja la clave vacía si el servidor acepta solicitudes no autenticadas (por ejemplo, mediante un túnel SSH a localhost).",
 } as const;
