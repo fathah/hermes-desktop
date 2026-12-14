@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   memo,
   useEffect,
+  useRef,
   useState,
   type ComponentPropsWithoutRef,
   type ReactNode,
@@ -50,6 +51,7 @@ function AppModalComponent({
   onExitComplete,
 }: AppModalProps): React.JSX.Element {
   const [present, setPresent] = useState(open);
+  const opener = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (open) setPresent(true);
@@ -79,7 +81,34 @@ function AppModalComponent({
                   asChild
                   aria-describedby={describedBy}
                   aria-labelledby={labelledBy}
-                  onCloseAutoFocus={onCloseAutoFocus}
+                  onOpenAutoFocus={() => {
+                    // These controlled dialogs have no Radix Dialog.Trigger.
+                    const active = document.activeElement;
+                    opener.current =
+                      active instanceof HTMLElement ? active : null;
+                  }}
+                  onCloseAutoFocus={(event) => {
+                    onCloseAutoFocus?.(event);
+                    const target = opener.current;
+                    opener.current = null;
+                    if (
+                      !event.defaultPrevented &&
+                      target?.isConnected &&
+                      document.activeElement === document.body
+                    ) {
+                      event.preventDefault();
+                      target.focus({ preventScroll: true });
+                    }
+                  }}
+                  onEscapeKeyDown={(event) => {
+                    // Radix runs in capture, before the nested control's key handler.
+                    if (
+                      event.target instanceof Element &&
+                      event.target.closest("[data-handles-escape]")
+                    ) {
+                      event.preventDefault();
+                    }
+                  }}
                 >
                   <motion.div
                     key="content"

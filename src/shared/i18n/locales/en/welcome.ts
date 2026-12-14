@@ -19,6 +19,8 @@ export default {
   remoteApiKeyPlaceholder: "Bearer token (API_SERVER_KEY)",
   testingConnection: "Testing",
   connect: "Connect",
+  remoteUnreachable:
+    "Could not reach Hermes. Check the server URL, make sure the gateway is running and try again.",
   remoteHint:
     "Authentication is detected automatically. Raw API servers use API_SERVER_KEY from ~/.hermes/.env on the remote host; dashboard servers open secure browser sign-in.",
   graphnosisTitle: "Pair with Graphnosis",

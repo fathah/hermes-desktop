@@ -23,6 +23,13 @@ interface WelcomeProps {
 
 type ConnectionPanel = "none" | "remote" | "ssh";
 
+const remoteErrorKeys = {
+  unreachable: "welcome.remoteUnreachable",
+  connection: "settings.remoteErrorConnection",
+  cancelled: "settings.remoteOAuthCancelled",
+  "sign-in": "settings.remoteOAuthLoginFailed",
+};
+
 function Welcome({
   error,
   connectionMode,
@@ -63,14 +70,10 @@ function Welcome({
       if (result.connected) {
         onRecheck();
       } else {
-        setRemoteError(t("settings.remoteErrorConnection"));
+        setRemoteError(t(remoteErrorKeys[result.reason]));
       }
-    } catch (error) {
-      setRemoteError(
-        error instanceof Error && error.message
-          ? error.message
-          : t("settings.remoteErrorFailed"),
-      );
+    } catch {
+      setRemoteError(t("settings.remoteErrorFailed"));
     } finally {
       setRemoteTesting(false);
     }
@@ -176,6 +179,7 @@ function Welcome({
           </div>
           {remoteError && (
             <p
+              role="alert"
               className="welcome-remote-error"
               style={{ whiteSpace: "pre-line" }}
             >

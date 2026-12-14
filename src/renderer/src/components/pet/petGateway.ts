@@ -31,9 +31,10 @@ export async function openPetGateway(
       );
     }
     // OAuth tickets are single-use; never share the URL with the chat socket.
-    const url = window.hermesAPI.freshDashboardWsUrl
-      ? await window.hermesAPI.freshDashboardWsUrl(profile, connectionId)
-      : status.connection.wsUrl;
+    const url = await window.hermesAPI.freshDashboardWsUrl(
+      profile,
+      connectionId,
+    );
     assertCurrent();
     if (!url) throw new Error("Pet gateway WebSocket URL is unavailable");
     await client.connect(url);

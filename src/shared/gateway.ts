@@ -1,3 +1,9 @@
+export type RemoteGatewayConnectResult =
+  | { connected: true; authMode: "token" | "oauth" }
+  | { connected: false; authMode: null; reason: "unreachable" | "connection" }
+  | { connected: false; authMode: "token"; reason: "connection" }
+  | { connected: false; authMode: "oauth"; reason: "cancelled" | "sign-in" };
+
 export type RemoteGatewayAction = "start" | "stop" | "restart";
 
 export type RemoteGatewayActionResult =

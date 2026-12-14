@@ -23,13 +23,13 @@ Settings can create, rename, select, edit, test, and remove saved Local, Remote/
 
 [[src/renderer/src/components/settings/ConnectionPane.tsx]] places the saved-connection selector above the existing mode editor, so editing and testing continue through one established form. The final record cannot be removed.
 
-Selecting or removing the active record stops the one global SSH tunnel before later work reconnects it to the new target, preserving [[main-process#SSH dashboard transport]]. Removing a record aborts only legacy runs keyed to that connection.
+Selection changes release the legacy gateway forward and preserve each connected [[main-process#SSH dashboard transport|SSH dashboard]]. Editing or removing one target invalidates its pending starts, cached credentials and local forward. Removal aborts only legacy runs keyed to that connection.
 
 ## Per-connection status
 
 Settings can manually refresh bounded health, latency, authentication, Agent version, and capability snapshots for every saved record without exposing credentials.
 
-[[src/main/connection-status.ts#getConnectionStatuses]] probes records independently. Remote probes use each main-process-owned API key or OAuth cookie, while SSH probes run direct status and version commands without retargeting the shared tunnel.
+[[src/main/connection-status.ts#getConnectionStatuses]] probes records independently. Remote probes use each main-process-owned API key or OAuth cookie, while SSH probes run direct status and version commands without starting or moving a dashboard forward.
 
 The renderer shows the selected record's snapshot and does not poll automatically, avoiding repeated background SSH processes. Inactive records reuse only bounded capability evidence already observed for their stable connection ID; unobserved features remain unknown.
 
@@ -51,9 +51,9 @@ Desktop chat identity is the tuple `{ connectionId, profile, sessionId }`, preve
 
 [[src/renderer/src/screens/Layout/chatRuns.ts#ChatRun]] carries an immutable connection and profile before its Agent session ID resolves. [[src/renderer/src/screens/Layout/chatRuns.ts#findRunByLocation]] reattaches only on an exact tuple match.
 
-Legacy `send-message` IPC scopes its abort handle by connection plus renderer run ID and resolves Local or direct-Remote transport from that connection's immutable main-process config snapshot. Dashboard chats use the same stable identity. Inactive SSH chats cannot retarget the singleton tunnel. Both transports persist the tuple when [[src/renderer/src/screens/Chat/Chat.tsx#Chat]] learns a session ID.
+Legacy `send-message` IPC scopes its abort handle by connection plus renderer run ID and resolves Local or direct-Remote transport from that connection's immutable main-process config snapshot. Dashboard chats use the same stable identity. SSH dashboard routes keep their own forward when the active machine changes. Both transports persist the tuple when [[src/renderer/src/screens/Chat/Chat.tsx#Chat]] learns a session ID.
 
-Resumed-chat reads, live transcript reconciliation, and chat deletion carry the same immutable connection and profile through preload IPC. Direct Remote requests therefore retain their endpoint and authentication, Local reads open the requested profile database, and inactive SSH reads fail without retargeting the shared tunnel.
+Resumed-chat reads, live transcript reconciliation, and chat deletion carry the same immutable connection and profile through preload IPC. Direct Remote requests therefore retain their endpoint and authentication, Local reads open the requested profile database, and inactive SSH reads fail without starting or moving a dashboard forward.
 
 Sidebar and full-list session browsing carry the selected connection and profile through [[src/preload/index.ts]] to [[src/main/ipc/register.ts#registerIpcHandlers]] for list, cache sync, pagination, search, rename, single delete, and bulk delete. Each handler resolves the saved connection record named by that stable ID instead of consulting a later UI selection.
 
@@ -73,7 +73,7 @@ Unmounting invalidates the browser's rename context. A delayed rename failure fr
 
 Dashboard startup and WebSocket refresh resolve the chat's stable connection ID instead of consulting whichever record is currently selected.
 
-[[src/main/dashboard.ts#startDashboard]] and [[src/main/dashboard.ts#freshDashboardWebSocketUrl]] allow direct-Remote clients to remain independent. An inactive SSH record returns a bounded unavailable status rather than stealing the one shared tunnel described by [[main-process#SSH dashboard transport]].
+[[src/main/dashboard.ts#startDashboard]] and [[src/main/dashboard.ts#freshDashboardWebSocketUrl]] allow direct-Remote clients to remain independent. An unselected SSH machine must first be connected explicitly through review. The main process verifies the machine and profile revision before starting and after reconnecting. Review reconnect returns status only. Local startup also requires the selected Local connection.
 
 Editing a record invalidates the matching renderer transport even when its mode and identity are unchanged, preventing an open WebSocket from continuing to use the previous endpoint or authentication state.
 
@@ -137,7 +137,43 @@ The profile list backing the status bar and agent screens recognizes the default
 
 ### Connection-explicit dashboard routing
 
-Direct-Remote dashboard status and WebSocket lookup use the chat's saved connection ID instead of the currently selected record, while inactive SSH records cannot retarget the singleton tunnel.
+Direct Remote dashboard status and WebSocket lookup use the chat’s saved connection ID. An unconnected SSH record remains idle during passive probes.
+
+### Guarded review reconnect
+
+An explicit reconnect checks the connection, profile and revision before launch and after completion. Remote and unselected Local records never start a process.
+
+### Public dashboard status
+
+[[src/main/dashboard.ts#publicDashboardStatus]] returns only a display origin and public metadata. Status and start IPC keep tokens, upstream WebSocket addresses, URL credentials and server response bodies in the main process. Chat and Pet request separate relays.
+
+### Office gateway replacement
+
+[[src/main/office-start.ts#startOfficeStack]] binds the selected machine and the tunnel generation before reading a credential. A late key or readiness timeout must never replace the next machine's key or stop its Office or SSH processes.
+
+### Agent updater credential ownership
+
+[[src/main/ssh-identity.ts#captureSelectedSsh]] pins selection, configuration and key identity for Chat, Office and Agent updates. The updater also checks the gateway generation before caching a key or clearing capability evidence.
+
+### Retired relay targets
+
+An unused WebSocket relay issued for an SSH connection refuses upgrades after its target changes. The replacement listener receives no upstream handshake or token.
+
+### Independent SSH review owners
+
+Two SSH machines with equal profile and job IDs serve distinct authenticated histories. Stopping one invalidates its pending relay and reader while the other stays usable. Editing the other machine fences its reader.
+
+### Parallel SSH stream continuity
+
+Two loopback dashboards use identical session and request IDs with distinct credentials. Disconnecting and reconnecting one simulated SSH forward leaves the other relay open. Only its owner receives the pending response.
+
+### Guarded SSH disconnect
+
+Review disconnect checks the machine, profile and revision. A stale confirmation has no effect. A valid disconnect pauses dashboard retries until explicit reconnect, selection or relaunch. Success requires child exit.
+
+### Cancelled SSH discovery
+
+Disconnecting a machine while its dashboard probe is pending prevents the late result from opening a new forward.
 
 ### Concurrent legacy Remote routes
 

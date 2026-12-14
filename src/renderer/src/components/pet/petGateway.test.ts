@@ -20,7 +20,7 @@ beforeEach(() => {
     onConnectionConfigChanged: vi.fn().mockReturnValue(vi.fn()),
     startDashboard: vi.fn().mockResolvedValue({
       running: true,
-      connection: { wsUrl: "ws://fallback" },
+      connection: { baseUrl: "https://example.test", mode: "remote" },
     }),
     freshDashboardWsUrl: vi.fn().mockResolvedValue("ws://fresh-ticket"),
   };
@@ -60,7 +60,10 @@ describe("pet gateway interoperability", () => {
     const pending = openPetGateway("phoenix", "machine-b");
     const failure = expect(pending).rejects.toThrow(/connection changed/i);
     changed();
-    resolveStart({ running: true, connection: { wsUrl: "ws://old-endpoint" } });
+    resolveStart({
+      running: true,
+      connection: { baseUrl: "https://old-endpoint", mode: "remote" },
+    });
     await failure;
     expect(window.hermesAPI.freshDashboardWsUrl).not.toHaveBeenCalled();
     expect(connect).not.toHaveBeenCalled();

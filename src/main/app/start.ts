@@ -8,7 +8,7 @@ import { stopHealthPolling } from "../hermes";
 import { beginDashboardShutdown, stopAllDashboards } from "../dashboard";
 import { cleanupTempMediaFiles } from "../media";
 import { closeDbConnection } from "../db";
-import { beginSshTunnelShutdown, stopSshTunnel } from "../ssh-tunnel";
+import { beginSshTunnelShutdown, drainSshTunnelShutdown } from "../ssh-tunnel";
 import {
   hardenAttachedWebContents,
   hardenWebviewPreferences,
@@ -132,10 +132,8 @@ export function startMainProcess(): void {
       try {
         await stopAllDashboards();
       } finally {
-        // Kill the SSH tunnel process on quit — otherwise the `ssh -N -L` child is
-        // orphaned (reparented to PID 1) and keeps holding its local port, so each
-        // relaunch leaks another tunnel and the port drifts (18642 → 61799 → …).
-        stopSshTunnel();
+        // Wait for all app-owned local forwards. Remote Agents keep running.
+        await drainSshTunnelShutdown();
         closeDbConnection();
       }
     },

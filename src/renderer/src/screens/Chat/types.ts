@@ -78,6 +78,7 @@ export interface ClarifyMessage {
   requestId: string;
   responsePath?: "dashboard" | "ipc";
   unavailable?: boolean;
+  responseUnconfirmed?: boolean;
   question: string;
   choices: string[];
   questions?: GatewayClarifyQuestion[];
@@ -99,6 +100,7 @@ export interface ApprovalMessage {
   choice?: ApprovalChoice;
   resolved?: boolean;
   unavailable?: boolean;
+  responseUnconfirmed?: boolean;
 }
 
 export type ChatMessage =

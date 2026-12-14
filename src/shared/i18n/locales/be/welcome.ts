@@ -19,6 +19,8 @@ export default {
   remoteApiKeyPlaceholder: "Bearer-токен (API_SERVER_KEY)",
   testingConnection: "Праверка",
   connect: "Падключыць",
+  remoteUnreachable:
+    "Не ўдалося падключыцца да Hermes. Праверце URL сервера, пераканайцеся, што шлюз запушчаны, і паўтарыце спробу.",
   remoteHint:
     "Аўтарызацыя вызначаецца аўтаматычна. Серверы з непасрэдным API выкарыстоўваюць API_SERVER_KEY з ~/.hermes/.env на аддаленым хосце; серверы панэлі кіравання адкрываюць бяспечны ўваход праз браўзер.",
   graphnosisTitle: "Злучыць з Graphnosis",

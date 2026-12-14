@@ -19,6 +19,8 @@ export default {
   remoteApiKeyPlaceholder: "رمز Bearer (API_SERVER_KEY)",
   testingConnection: "جارٍ الاختبار",
   connect: "اتصال",
+  remoteUnreachable:
+    "تعذر الاتصال بـ Hermes. تحقق من عنوان URL للخادم وتأكد من تشغيل البوابة، ثم حاول مرة أخرى.",
   remoteHint:
     "اترك المفتاح فارغاً إذا كان الخادم يقبل الطلبات غير الموثقة (مثل عبر نفق SSH إلى localhost).",
 } as const;

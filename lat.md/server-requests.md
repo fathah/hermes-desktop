@@ -60,6 +60,12 @@ Two viewers can answer the same approval. The responding viewer waits for its re
 
 Chat accepts a shared gateway’s `resolved` receipt whether it arrives before or after settlement. If another viewer wins, both card and composer answers close the question without interrupting the run.
 
+## Unconfirmed shared replies
+
+A shared approval or clarification needs a receipt for its exact prompt ID. Missing, mismatched or timed-out receipts disable the affected card and ask the user to reopen the chat to verify whether the owner still needs an answer.
+
+[[src/renderer/src/screens/Chat/dashboardGatewayClient.ts#DashboardGatewayClient]] accepts only `resolved` and `already_resolved` for that ID. Either retires it even if the settlement event is lost. A duplicate event cannot authorize another attempt. Only an owner snapshot on resume can restore an unconfirmed request. The chat keeps the turn and other requests active without interrupting, retrying or recording a decision. Standalone replies and direct JSON-RPC server requests retain their existing behavior.
+
 ## Shared gateway session lifecycle
 
 Chat negotiates the shared gateway from its ready event and keeps the correct session subscription, revision, and execution identity on that socket.

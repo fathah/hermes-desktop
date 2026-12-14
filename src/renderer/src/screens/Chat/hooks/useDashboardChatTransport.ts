@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { recordReceipt } from "../../Review/reviewReceipts";
 import { LOCAL_PRESETS } from "../../../constants";
 import {
   isBubbleMessage,
@@ -197,6 +198,7 @@ interface PendingDashboardApproval {
   gatewayRequestId: string | null;
   requestId: string;
   responding: boolean;
+  unconfirmed?: boolean;
   completed?: boolean;
   settled?: boolean;
   sessionId: string;
@@ -1277,6 +1279,7 @@ export function useDashboardChatTransport({
     requestId: string;
     sessionId: string | null;
     responding: boolean;
+    unconfirmed?: boolean;
     settled?: boolean;
     activeTurn: ActiveTurn | null;
   } | null>(null);
@@ -1350,13 +1353,14 @@ export function useDashboardChatTransport({
       setToolProgress(null);
       setIsLoading(false);
     }
+    const { unconfirmed } = pending;
     setMessages((current) =>
       current.map((message) =>
         message.kind === "clarify" &&
         message.responsePath === "dashboard" &&
         message.requestId === pending.requestId &&
         !message.resolved
-          ? { ...message, unavailable: true }
+          ? { ...message, unavailable: true, responseUnconfirmed: unconfirmed }
           : message,
       ),
     );
@@ -1370,7 +1374,7 @@ export function useDashboardChatTransport({
     preserveResponding = false,
   ): void => {
     if (pendingApprovalsRef.current.length === 0) return;
-    const pendingIds = new Set<string>();
+    const pendingIds = new Map<string, boolean | undefined>();
     pendingApprovalsRef.current = pendingApprovalsRef.current.filter(
       (pending) => {
         // Turn completion can precede the response RPC acknowledgement. Keep
@@ -1379,7 +1383,7 @@ export function useDashboardChatTransport({
           pending.completed = true;
           return true;
         }
-        pendingIds.add(pending.requestId);
+        pendingIds.set(pending.requestId, pending.unconfirmed);
         return false;
       },
     );
@@ -1388,7 +1392,11 @@ export function useDashboardChatTransport({
         message.kind === "approval" &&
         pendingIds.has(message.requestId) &&
         !message.resolved
-          ? { ...message, unavailable: true }
+          ? {
+              ...message,
+              unavailable: true,
+              responseUnconfirmed: pendingIds.get(message.requestId),
+            }
           : message,
       );
       messagesRef.current = unavailable;
@@ -1491,7 +1499,7 @@ export function useDashboardChatTransport({
   );
 
   const retireApproval = useCallback(
-    (requestId: string): void => {
+    (requestId: string, unconfirmed = false): void => {
       pendingApprovalsRef.current = pendingApprovalsRef.current.filter(
         (pending) => pending.requestId !== requestId,
       );
@@ -1501,7 +1509,11 @@ export function useDashboardChatTransport({
           message.responsePath === "dashboard" &&
           message.requestId === requestId &&
           !message.resolved
-            ? { ...message, unavailable: true }
+            ? {
+                ...message,
+                unavailable: true,
+                responseUnconfirmed: unconfirmed || message.responseUnconfirmed,
+              }
             : message,
         ),
       );
@@ -2007,12 +2019,10 @@ export function useDashboardChatTransport({
           try {
             if (getConnectionAuthority)
               await assertAuthority(() => clientClosed);
-            const freshUrl = window.hermesAPI.freshDashboardWsUrl
-              ? await window.hermesAPI.freshDashboardWsUrl(
-                  profile,
-                  connectionId,
-                )
-              : status.connection.wsUrl;
+            const freshUrl = await window.hermesAPI.freshDashboardWsUrl(
+              profile,
+              connectionId,
+            );
             if (!freshUrl) {
               throw new Error("Hermes dashboard WebSocket URL is unavailable");
             }
@@ -2614,6 +2624,9 @@ export function useDashboardChatTransport({
       )
         return false;
       pending.responding = true;
+      // A disconnect can expire the card before the response promise rejects.
+      pending.unconfirmed =
+        client.usesSessionAuthority && !requestId.startsWith("srq-");
       activeTurnRef.current = pending.activeTurn;
       setIsLoading(true);
       try {
@@ -2621,6 +2634,9 @@ export function useDashboardChatTransport({
           "clarify.respond",
           { request_id: requestId, answer },
         );
+        if (result?.status === "already_resolved") pending.settled = true;
+        if (result?.status === "ok" || pending.settled)
+          pending.unconfirmed = false;
         if (
           !pendingClarifyRef.current ||
           pending.sessionId !== runtimeSessionIdRef.current ||
@@ -2629,8 +2645,7 @@ export function useDashboardChatTransport({
           return false;
         if (result?.status !== "ok") {
           if (pendingClarifyRef.current === pending) {
-            if (result?.status === "already_resolved") pending.settled = true;
-            if (!pending.settled) {
+            if (!pending.settled && !pending.unconfirmed) {
               setIsLoading(false);
               activeTurnRef.current = null;
             }
@@ -2640,19 +2655,39 @@ export function useDashboardChatTransport({
         }
         if (pendingClarifyRef.current === pending)
           pendingClarifyRef.current = null;
+        if (
+          connectionId &&
+          pending.sessionId &&
+          client.usesSessionAuthority &&
+          !requestId.startsWith("srq-")
+        )
+          recordReceipt({
+            connectionId,
+            profile: profile ?? "default",
+            sessionId: pending.sessionId,
+            kind: "clarify",
+            requestId,
+          });
         setMessages((current) =>
           current.map((message) =>
             message.kind === "clarify" &&
             message.responsePath === "dashboard" &&
             message.requestId === requestId
-              ? { ...message, answer, resolved: true, unavailable: false }
+              ? {
+                  ...message,
+                  answer,
+                  resolved: true,
+                  unavailable: false,
+                  responseUnconfirmed: false,
+                }
               : message,
           ),
         );
         return true;
       } catch {
         if (pendingClarifyRef.current === pending) {
-          if (pending.settled) expirePendingClarifyRef.current();
+          if (pending.settled || pending.unconfirmed)
+            expirePendingClarifyRef.current();
           else {
             setIsLoading(false);
             activeTurnRef.current = null;
@@ -2663,7 +2698,7 @@ export function useDashboardChatTransport({
         pending.responding = false;
       }
     },
-    [enabled, setMessages, activeTurnRef, setIsLoading],
+    [enabled, setMessages, activeTurnRef, setIsLoading, connectionId, profile],
   );
 
   const sendMessage = useCallback(
@@ -2725,7 +2760,8 @@ export function useDashboardChatTransport({
         try {
           if (
             !(await respondClarify(pendingClarify.requestId, text)) &&
-            !pendingClarify.settled
+            !pendingClarify.settled &&
+            !pendingClarify.unconfirmed
           ) {
             throw new Error(
               "Could not deliver the clarification answer. Retry from the question card.",
@@ -3039,6 +3075,9 @@ export function useDashboardChatTransport({
       const client = clientRef.current;
       if (!client?.connected) return false;
       pending.responding = true;
+      pending.unconfirmed =
+        client.usesSessionAuthority &&
+        !pending.gatewayRequestId.startsWith("srq-");
       try {
         const result = await client.request<{
           resolved?: unknown;
@@ -3051,8 +3090,15 @@ export function useDashboardChatTransport({
         });
         if (pendingApprovalsRef.current[0] !== pending) return false;
         if (result?.resolved !== 1) {
-          if (pending.settled || result?.status === "already_resolved") {
-            retireApproval(requestId);
+          if (
+            pending.unconfirmed ||
+            pending.settled ||
+            result?.status === "already_resolved"
+          ) {
+            retireApproval(
+              requestId,
+              pending.unconfirmed && result?.status !== "already_resolved",
+            );
             return false;
           }
           expirePendingApprovalsRef.current(true);
@@ -3062,6 +3108,18 @@ export function useDashboardChatTransport({
           return false;
         }
         pendingApprovalsRef.current = pendingApprovalsRef.current.slice(1);
+        if (
+          connectionId &&
+          client.usesSessionAuthority &&
+          !pending.gatewayRequestId.startsWith("srq-")
+        )
+          recordReceipt({
+            connectionId,
+            profile: profile ?? "default",
+            sessionId: pending.sessionId,
+            kind: "approval",
+            requestId: pending.gatewayRequestId,
+          });
         // Record the acknowledgement before a replay can arrive, rather than
         // waiting for the card's asynchronous onResolved callback.
         setMessages((current) =>
@@ -3076,10 +3134,10 @@ export function useDashboardChatTransport({
         return true;
       } catch {
         if (
-          (pending.completed || pending.settled) &&
+          (pending.unconfirmed || pending.completed || pending.settled) &&
           pendingApprovalsRef.current[0] === pending
         )
-          retireApproval(requestId);
+          retireApproval(requestId, pending.unconfirmed);
         return false;
       } finally {
         if (pendingApprovalsRef.current[0] === pending) {
@@ -3087,7 +3145,7 @@ export function useDashboardChatTransport({
         }
       }
     },
-    [enabled, retireApproval, setMessages],
+    [enabled, retireApproval, setMessages, connectionId, profile],
   );
 
   const execSlash = useCallback(

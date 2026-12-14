@@ -80,6 +80,26 @@ Reading a delivery writes the Agent session watermark for the named profile. An 
 
 A standalone Agent that refuses the Inbox method leaves the Inbox entry and delivery target hidden.
 
+## Review targets
+
+Review uses a named connection and one explicit profile for every read. Selecting another machine in the sidebar cannot redirect that read.
+
+[[src/main/review-target.ts#getReviewTarget]] issues an opaque, process-local revision covering the connection ID, profile, private settings, SSH identity and authentication revision. [[src/main/review-target.ts#assertReviewTarget]] rechecks it before requests and after asynchronous work. A fresh app launch needs a new revision. Empty profiles and the dashboard’s aggregate `all` selector are rejected.
+
+[[src/main/cronjobs.ts#dashboardHistoryReader]] reuses existing Local or SSH dashboards and the authenticated Remote transport. It never launches a dashboard, guesses an SSH port or falls back to another machine. The selected Schedules screen retains its local file reader and named-profile CLI. SSH dashboard calls use only a managed tunnel, even if the preferred port answers a health check.
+
+### Bounded run summaries
+
+[[src/main/review.ts#listReviewRuns]] reads up to 20 jobs and their ten latest runs, with at most three concurrent history requests per review. Lists expose only identity, job name, times and verified outcomes.
+
+Unidentified attempts, still-running sessions, capped pages and missing histories report partial coverage. If no requested job history is available, the read fails so the UI can mark previously observed rows stale. A queued delivery can settle from a job summary only when the exact execution ID and status agree.
+
+### Execution evidence
+
+[[src/main/review.ts#getReviewOutput]] requires membership in the profile’s job list and one matching run ID and execution ID in its latest 100 runs. Another execution cannot supply this report or its errors.
+
+The bounded output reader omits hidden messages and marks limited output. Detail identifies the current destination settings separately from the delivery outcome and reports a newer terminal attempt separately. These reads never trigger a job or acknowledge an Inbox delivery.
+
 ## Test specifications
 
 These tests protect state normalization at the boundary between Hermes cron data and the desktop schedule model.
@@ -120,7 +140,43 @@ An HTML success response from an anonymous dashboard fails the operation, so the
 
 ### SSH default profile isolation
 
-SSH dashboard cron requests explicitly select the default profile, including the probed-tunnel fallback, so the dashboard's all-profile default cannot mix another agent's jobs into Schedules.
+SSH dashboard cron requests explicitly select the default profile over the assigned tunnel, even when its port differs from the configured preference.
+
+### Unowned SSH ports
+
+When the managed tunnel is absent, neither listing nor triggering jobs contacts a preferred local port that could belong to a different host.
+
+### Duplicate review identities
+
+One hundred pairs of concurrent reads use identical job, run and execution IDs on distinct machines. Only the named profile’s own report opens, and summaries contain no prompt, preview, destination or credentials.
+
+### Newer review attempts
+
+After a newer failed attempt appears, opening a completed run with failed delivery retrieves its original saved session and keeps the newer errors separate.
+
+### Rejected review evidence
+
+Missing or duplicate runs, mismatched jobs or profiles, recycled execution IDs and other session sources cannot initiate an output request.
+
+### Redirected report evidence
+
+An Agent response naming a different session cannot become the selected run’s saved report, even after the history membership check succeeded.
+
+### Dashboard replacement during review
+
+A successful history response and a failed sibling cannot become a partial page if the captured Local process or SSH tunnel was replaced before the batch finished.
+
+### Review target revocation
+
+Invalid connections, changed credentials, authentication replacement, late endpoint replies and cross-profile reuse revoke reads even if the caller holds a previously valid revision.
+
+### Review coverage
+
+Partial histories retain readable jobs while disclosing incomplete coverage. Failed sources report unavailable and long job lists respect the per-refresh request limit.
+
+### Passive review endpoints
+
+Local and SSH readers use only the explicitly named, connected dashboard. A replacement SSH identity invalidates the old revision.
 
 ### Dashboard token validation
 

@@ -19,6 +19,8 @@ export default {
   remoteApiKeyPlaceholder: "Bearer トークン（API_SERVER_KEY）",
   testingConnection: "テスト中",
   connect: "接続",
+  remoteUnreachable:
+    "Hermes に接続できませんでした。サーバーの URL が正しく、ゲートウェイが起動していることを確認してから、もう一度お試しください。",
   remoteHint:
     "サーバが認証なしリクエストを受け付ける（例：SSH トンネル経由で localhost）場合はキーを空欄に。",
 } as const;

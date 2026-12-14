@@ -34,6 +34,22 @@ Editing a connection without changing its id resets loaded tasks and workspace f
 
 A saved SSH-only HQ board preference does not suppress the real HTTP task list or its mutation controls when the user opens a direct Remote connection.
 
+## Read-only review
+
+[[src/main/review.ts#listReviewTasks]] reads up to 200 blocked and review cards from a chosen dashboard board. Each request uses [[scheduled-jobs#Review targets]] and sends the explicit board slug and profile.
+
+Local and SSH use an existing authenticated dashboard. The review path bypasses the Kanban CLI because listing tasks there can recompute readiness. Direct Remote uses the authenticated dashboard client. Board scope follows the owning Agent, which can share boards across profiles.
+
+[[src/main/review.ts#listReviewBoards]] exposes only board slugs and names. Summaries omit task bodies, comments, workspace paths and results. [[src/main/review.ts#getReviewTask]] fetches the current card and its run history only when opened. These reads never select a global board or send a task action.
+
+### Explicit board ownership
+
+Duplicate task IDs on different hosts and boards retain the requested machine, profile and board on summary and detail reads. Opening the card reveals its evidence without switching the board.
+
+### Revoked task detail
+
+An empty board, invalid ID, different response owner or credential edit during a task read prevents that response from becoming evidence.
+
 ## Statuses and columns
 
 The board renders the agent's canonical statuses, kept in sync with the agent's `kanban_db.VALID_STATUSES` and the dashboard plugin's `BOARD_COLUMNS`. Mis-syncing here silently mis-buckets cards into To-do.

@@ -22,7 +22,7 @@ The native installer runner uses the [[compatibility-validation#Startup diagnost
 
 ## Native CI matrix
 
-The manually dispatched workflow verifies the candidate artifact's source commit and executes Windows x64, Linux x64 and arm64, and Intel macOS jobs on matching native runners.
+The manually dispatched workflow verifies the candidate artifact's source commit and executes Windows x64, Linux x64 and arm64, and Intel and Apple silicon macOS jobs on matching native runners.
 
 Each job uses the candidate's actual release artifact and the previous published baseline. Linux UI runs use Xvfb. The workflow retains JSON reports and screenshots and has no release-publishing permissions. Build success alone cannot satisfy these jobs.
 
@@ -46,7 +46,7 @@ Real CLI invocations reject lexical and symlink escapes from RUNNER_TEMP before 
 
 ### Native jobs require installed launch and real update
 
-The workflow checks out exact acceptance tooling, verifies candidate provenance separately, and requires native installer/SQLite checks, baseline provisioning and actual updater on all four targets with read-only repository permissions.
+The workflow checks out exact acceptance tooling, verifies candidate provenance separately, and requires native installer/SQLite checks, baseline provisioning and actual updater on all five targets with read-only repository permissions.
 
 ### Updater files use actual builder names
 

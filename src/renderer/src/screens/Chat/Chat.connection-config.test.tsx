@@ -64,6 +64,7 @@ vi.mock("./dashboardGatewayClient", () => ({
   },
 }));
 import Chat from "./Chat";
+import type { ReportRequests } from "../Review/reviewModel";
 
 let nextFixture = 0;
 async function fixture(transport: "dashboard" | "auto" = "dashboard"): Promise<{
@@ -236,9 +237,12 @@ beforeEach(() => {
     }),
   });
 });
-function renderChat(): ReturnType<typeof render> {
+function renderChat(
+  onReviewRequests?: ReportRequests,
+): ReturnType<typeof render> {
   return render(
     <Chat
+      onReviewRequests={onReviewRequests}
       runId="run"
       connectionId="a"
       profile="work"
@@ -779,6 +783,49 @@ it("fails closed without adopting the selected Local mode when a retained Remote
     expect.anything(),
   );
   expect(f.api.sendMessage).not.toHaveBeenCalled();
+});
+
+// @lat: [[work-review#Live chat handoff]]
+it("checks fresh authority before sharing an open card and omits a folder restored by session ID alone", async () => {
+  const f = await fixture();
+  f.api.getSessionContextFolder.mockResolvedValue("/other-machine/research");
+  const report = vi.fn<ReportRequests>();
+  const view = renderChat(report);
+  await send();
+  await act(async () =>
+    gateway.clients.at(-1)?.onEvent?.({
+      type: "approval.request",
+      session_id: "runtime-saved",
+      payload: {
+        request_id: "pending-review",
+        command: "echo private",
+        description: "Inspect sample",
+        choices: ["once", "deny"],
+      },
+    }),
+  );
+  await waitFor(() => expect(report.mock.lastCall?.[1]).toHaveLength(1));
+  const item = report.mock.lastCall![1][0];
+  expect(item).toMatchObject({
+    connectionId: "a",
+    profile: "work",
+    runId: "run",
+  });
+  expect(JSON.stringify(item)).not.toContain("echo private");
+  expect(await item.inspect()).toMatchObject({
+    text: "Inspect sample",
+    command: "echo private",
+    folder: null,
+  });
+  // The saved endpoint can change before the renderer gets a notification.
+  f.api.getProviderRequestTarget.mockResolvedValueOnce({
+    connectionId: "a",
+    revision: "different",
+  });
+  expect(await item.inspect()).toBeNull();
+  view.unmount();
+  expect(report).toHaveBeenLastCalledWith("run", []);
+  expect(await item.inspect()).toBeNull();
 });
 
 // @lat: [[remote-profiles#Tests#Pending native events retain receipt order]]

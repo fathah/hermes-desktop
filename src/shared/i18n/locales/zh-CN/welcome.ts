@@ -18,6 +18,8 @@ export default {
   remoteApiKeyPlaceholder: "Bearer token (API_SERVER_KEY)",
   testingConnection: "测试连接中...",
   connect: "连接",
+  remoteUnreachable:
+    "无法连接到 Hermes。请检查服务器 URL，确认网关正在运行，然后重试。",
   remoteHint:
     "如果服务器接受未认证的请求（如通过 SSH 隧道到 localhost），请留空密钥。",
 } as const;

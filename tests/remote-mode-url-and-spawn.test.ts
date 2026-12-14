@@ -219,43 +219,24 @@ describe("getApiUrl in SSH mode", () => {
   });
 });
 
-describe("Cron SSH fallback", () => {
+describe("Cron SSH ownership", () => {
   // @lat: [[scheduled-jobs#Test specifications#SSH default profile isolation]]
-  it("scopes the configured/default port fallback to cron after a successful /health probe", async () => {
+  it("scopes default profile cron jobs to the assigned tunnel even if another host took its preferred port", async () => {
     connModeRef.mode = "ssh";
-    sshTunnelUrlRef.value = null;
+    sshTunnelUrlRef.value = "http://localhost:18643";
     sshLocalPortRef.value = 18642;
-
-    const fetchSpy = vi.fn(async (target: string) => {
-      if (target === "http://127.0.0.1:18642/health") {
-        return { ok: true } as Response;
-      }
-      if (target === "http://127.0.0.1:18642/api/cron/jobs?profile=default") {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => [
-            { id: "job-1", name: "Daily", schedule: "0 9 * * *" },
-          ],
-        } as Response;
-      }
-      throw new Error(`unexpected fetch target: ${target}`);
-    });
+    const fetchSpy = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => [{ id: "job-1", name: "Daily", schedule: "0 9 * * *" }],
+    }));
     vi.stubGlobal("fetch", fetchSpy);
 
     const { listCronJobs } = await import("../src/main/cronjobs");
-    const jobs = await listCronJobs();
-
-    expect(jobs).toHaveLength(1);
-    expect(jobs[0].id).toBe("job-1");
-    expect(fetchSpy).toHaveBeenNthCalledWith(
-      1,
-      "http://127.0.0.1:18642/health",
-      expect.objectContaining({ method: "GET" }),
-    );
-    expect(fetchSpy).toHaveBeenNthCalledWith(
-      2,
-      "http://127.0.0.1:18642/api/cron/jobs?profile=default",
+    expect((await listCronJobs()).map((job) => job.id)).toEqual(["job-1"]);
+    expect(fetchSpy).toHaveBeenCalledOnce();
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "http://localhost:18643/api/cron/jobs?profile=default",
       expect.any(Object),
     );
   });
@@ -641,36 +622,25 @@ describe("Cron SSH fallback", () => {
     );
   });
 
-  it("does not send cron API requests to the configured/default port when /health fails", async () => {
+  // @lat: [[scheduled-jobs#Test specifications#Unowned SSH ports]]
+  it("never probes an unowned preferred port, even when it answers health checks", async () => {
     connModeRef.mode = "ssh";
     sshTunnelUrlRef.value = null;
     sshLocalPortRef.value = 18642;
-
-    const fetchSpy = vi.fn(async (target: string) => {
-      if (target === "http://127.0.0.1:18642/health") {
-        return { ok: false } as Response;
-      }
-      throw new Error(`unexpected fetch target: ${target}`);
-    });
+    const fetchSpy = vi.fn(async () => ({ ok: true }));
     vi.stubGlobal("fetch", fetchSpy);
     const consoleErrorSpy = vi
       .spyOn(console, "error")
       .mockImplementation(() => {});
-
-    const { listCronJobs } = await import("../src/main/cronjobs");
-    const jobs = await listCronJobs();
-
-    expect(jobs).toEqual([]);
-    expect(consoleErrorSpy).toHaveBeenCalledWith(
-      "[CRON] remote list error:",
-      expect.any(Error),
-    );
-    consoleErrorSpy.mockRestore();
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "http://127.0.0.1:18642/health",
-      expect.objectContaining({ method: "GET" }),
-    );
+    try {
+      const { listCronJobs, triggerCronJob } =
+        await import("../src/main/cronjobs");
+      expect(await listCronJobs()).toEqual([]);
+      expect(await triggerCronJob("job-1")).toMatchObject({ success: false });
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 });
 

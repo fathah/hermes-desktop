@@ -26,6 +26,12 @@ The stroke-draw itself is pure CSS: each emblem path animates `onboardDraw` (das
 
 The hero carries the "HERMES ONE" eyebrow, subtitle, a gradient "Get Started" pill, and glass "Connect via SSH" / "Connect to Remote Hermes" pills. The install-error state and the SSH / remote connect panels keep the legacy `.welcome-screen` layout.
 
+### Remote connection feedback
+
+Welcome distinguishes an unreachable gateway, rejected connection, cancelled sign-in and failed sign-in. A failure keeps the previous connection active and the form available for retry.
+
+The connection handler in [[src/main/ipc/register.ts#registerIpcHandlers]] returns a typed outcome from [[src/shared/gateway.ts]]. [[src/renderer/src/screens/Welcome/Welcome.tsx#Welcome]] announces localized guidance and uses a generic fallback for unexpected bridge errors. [[src/renderer/src/screens/Welcome/Welcome.test.tsx]] checks that raw exception details and credentials stay out of the message.
+
 ## Install confirm + progress
 
 [[src/renderer/src/screens/Install/Install.tsx#Install]] renders both the pre-install confirmation and the running progress through `OnboardHero` (no intro — the emblem fades in place).

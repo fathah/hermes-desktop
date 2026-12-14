@@ -163,7 +163,12 @@ export class DashboardGatewayClient {
   private sessions = new Map<string, DashboardSessionSnapshot>();
   private canonicalPrompts = new Map<
     string,
-    { sessionId: string; generation: number }
+    {
+      sessionId: string;
+      generation: number;
+      kind: "approval" | "clarify";
+      attemptId?: number;
+    }
   >();
   private handoffEvents: DashboardRpcEvent[] = [];
   private readonly requestTimeoutMs: number;
@@ -501,8 +506,19 @@ export class DashboardGatewayClient {
     if (method === "approval.respond" || method === "clarify.respond") {
       const promptId = String(params.request_id ?? "");
       const prompt = this.canonicalPrompts.get(promptId);
-      if (!prompt || (sessionId && sessionId !== prompt.sessionId))
+      if (
+        !prompt ||
+        prompt.attemptId !== undefined ||
+        method !== `${prompt.kind}.respond` ||
+        this.activeServerSession !== prompt.sessionId ||
+        (sessionId && sessionId !== prompt.sessionId) ||
+        this.sessions.get(prompt.sessionId)?.execution_generation !==
+          prompt.generation
+      )
         throw new Error("Hermes gateway interaction is no longer open");
+      // A lost reply cannot establish whether the owner accepted the answer.
+      // Only a fresh owner snapshot can make this prompt actionable again.
+      prompt.attemptId = this.nextRequestId;
       return [
         method,
         {
@@ -539,7 +555,10 @@ export class DashboardGatewayClient {
     return [method, params];
   }
 
-  private emitAuthorityEvent(event: DashboardRpcEvent, replay = false): void {
+  private emitAuthorityEvent(
+    event: DashboardRpcEvent,
+    snapshotRequestId?: number | string,
+  ): void {
     const { session_id: sessionId } = event;
     const payload = gatewayRequestRecord(event.payload);
     const snapshot = sessionId ? this.sessions.get(sessionId) : undefined;
@@ -577,17 +596,28 @@ export class DashboardGatewayClient {
           event.type === "clarify.request") &&
         typeof payload.execution_generation === "number"
       ) {
-        if (this.settledRequests.has(promptId)) return;
+        const attemptId = this.canonicalPrompts.get(promptId)?.attemptId;
+        if (
+          this.settledRequests.has(promptId) ||
+          (attemptId !== undefined &&
+            (typeof snapshotRequestId !== "number" ||
+              snapshotRequestId <= attemptId ||
+              this.pending.has(attemptId)))
+        )
+          return;
         this.canonicalPrompts.set(promptId, {
           sessionId,
           generation: payload.execution_generation,
+          kind: event.type === "approval.request" ? "approval" : "clarify",
         });
         event = {
           ...event,
           payload: {
             ...payload,
             request_id: promptId,
-            ...(replay ? { server_request_replay: true } : {}),
+            ...(snapshotRequestId !== undefined
+              ? { server_request_replay: true }
+              : {}),
           },
         };
       }
@@ -826,6 +856,34 @@ export class DashboardGatewayClient {
     }
 
     const result = gatewayRequestRecord(response.result);
+    if (
+      this.sharedGateway &&
+      (pending.method === "approval.respond" ||
+        pending.method === "clarify.respond")
+    ) {
+      const promptId = pending.params.prompt_id;
+      if (
+        typeof promptId !== "string" ||
+        result?.prompt_id !== promptId ||
+        (result.status !== "resolved" && result.status !== "already_resolved")
+      ) {
+        pending.reject(
+          new Error("Hermes could not confirm the prompt response"),
+        );
+        return;
+      }
+      // The settlement event can be lost even when we have a valid receipt.
+      this.canonicalPrompts.delete(promptId);
+      this.rememberSettled(promptId);
+      pending.resolve(
+        result.status === "already_resolved"
+          ? { status: "already_resolved" }
+          : pending.method === "approval.respond"
+            ? { resolved: 1 }
+            : { status: "ok" },
+      );
+      return;
+    }
     if (this.sharedGateway && result) {
       const sessionId = result.session_id ?? pending.params.session_id;
       if (
@@ -848,7 +906,7 @@ export class DashboardGatewayClient {
                 session_id: sessionId,
                 payload: prompt,
               },
-              true,
+              response.id,
             );
           }
         }
@@ -862,16 +920,6 @@ export class DashboardGatewayClient {
           result.detached === true
         )
           this.sessions.delete(sessionId);
-      }
-      if (result.status === "resolved") {
-        if (pending.method === "approval.respond") {
-          pending.resolve({ ...result, resolved: 1 });
-          return;
-        }
-        if (pending.method === "clarify.respond") {
-          pending.resolve({ ...result, status: "ok" });
-          return;
-        }
       }
     }
     if (

@@ -25,16 +25,20 @@ vi.mock("net", async (original) => {
     ...actual,
     default: {
       ...actual.default,
-      createServer: () => ({
-        on() {
-          return this;
-        },
-        listen(_port: number, _host: string, ready: () => void) {
-          state.ports.push(ready);
-        },
-        address: () => ({ port: 1234 }),
-        close: (closed: () => void) => closed(),
-      }),
+      createServer: () => {
+        let port = 1234;
+        return {
+          on() {
+            return this;
+          },
+          listen(_port: number, _host: string, ready: () => void) {
+            port = _port || 4321;
+            state.ports.push(ready);
+          },
+          address: () => ({ port }),
+          close: (closed: () => void) => closed(),
+        };
+      },
       connect(_port: number, _host: string, ready: () => void) {
         queueMicrotask(ready);
         return Object.assign(new EventEmitter(), { destroy: vi.fn() });
@@ -84,9 +88,15 @@ beforeEach(() => {
   state.spawn.mockImplementation(
     () =>
       Object.assign(new EventEmitter(), {
-        pid: 999,
+        // No real PID. Even on Windows never target another process tree.
+        pid: undefined,
         killed: false,
-        kill: vi.fn(),
+        exitCode: null,
+        signalCode: null,
+        kill: vi.fn(function (this: EventEmitter) {
+          queueMicrotask(() => this.emit("exit", 0));
+          return true;
+        }),
       }) as ChildProcess,
   );
 });
@@ -146,4 +156,58 @@ it("does not admit a late healthy result after quit stops the owned tunnel", asy
     "SIGTERM",
   );
   expect(tunnel.isSshTunnelActive()).toBe(false);
+});
+
+// @lat: [[dashboard-shutdown#Independent machine forwards]]
+it("keeps distinct owners alive through a concurrent start, stop, key rotation and quit", async () => {
+  const tunnel = await import("../src/main/ssh-tunnel");
+  const other = { ...config, host: "second.example" };
+  const a = tunnel.ensureSshTunnel(config, "a");
+  const aDuplicate = tunnel.ensureSshTunnel(config, "a");
+  const b = tunnel.ensureSshTunnel(other, "b");
+  expect(state.ports).toHaveLength(2);
+  // Both initially got 1234 in the fake OS. The second owner sees the
+  // reservation before the first foreground SSH process has bound its port.
+  while (state.ports.length) state.ports.shift()!();
+  await Promise.all([a, aDuplicate, b]);
+  expect(state.spawn).toHaveBeenCalledTimes(2);
+  expect(tunnel.getSshTunnelUrl("a", config)).toBe("http://127.0.0.1:1234");
+  expect(tunnel.getSshTunnelUrl("b", other)).toBe("http://127.0.0.1:4321");
+  expect(tunnel.getSshTunnelUrl("b", config)).toBeNull();
+  expect(tunnel.getSshTunnelUrl()).toBeNull();
+  const bGeneration = tunnel.getSshTunnelGeneration("b");
+  const aGeneration = tunnel.getSshTunnelGeneration("a");
+  tunnel.stopSshTunnel("a");
+  const replacement = tunnel.ensureSshTunnel(
+    { ...config, keyPath: "/another/key" },
+    "a",
+  );
+  state.ports.shift()!();
+  await replacement;
+  state.spawn.mock.results[0].value.emit("error", new Error("delayed exit"));
+  expect(tunnel.getSshTunnelGeneration("a")).not.toBe(aGeneration);
+  expect(tunnel.getSshTunnelUrl("a", config)).toBeNull();
+  expect(tunnel.isSshTunnelActive("a")).toBe(true);
+  expect(tunnel.getSshTunnelGeneration("b")).toBe(bGeneration);
+  expect(state.spawn.mock.results[1].value.kill).not.toHaveBeenCalled();
+  await tunnel.drainSshTunnelShutdown();
+  for (const entry of state.spawn.mock.results)
+    expect(entry.value.kill).toHaveBeenCalledTimes(1);
+  expect(tunnel.isSshTunnelActive("a")).toBe(false);
+  expect(tunnel.isSshTunnelActive("b")).toBe(false);
+});
+
+// @lat: [[dashboard-shutdown#Cancelled host health check]]
+it("does not restart an opted-out machine after an in-flight health check", async () => {
+  const tunnel = await import("../src/main/ssh-tunnel");
+  const started = tunnel.startSshTunnel(config, "a");
+  state.ports.shift()!();
+  await started;
+  state.holdHealth = true;
+  const probe = tunnel.ensureSshTunnel(config, "a");
+  tunnel.stopSshTunnel("a");
+  state.health.shift()!();
+  await expect(probe).rejects.toThrow("superseded");
+  expect(state.spawn).toHaveBeenCalledTimes(1);
+  expect(tunnel.getSshTunnelUrl("a")).toBeNull();
 });

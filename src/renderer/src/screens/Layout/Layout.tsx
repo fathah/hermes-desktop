@@ -11,6 +11,7 @@ import {
   useRef,
 } from "react";
 import Chat from "../Chat/Chat";
+import type { ReportRequests, RequestSummary } from "../Review/reviewModel";
 import BotGroups from "../BotGroups/BotGroups";
 import {
   dbItemsToChatMessages,
@@ -73,6 +74,10 @@ import { useI18n } from "../../components/useI18n";
 import { useConnectionTargetRevision } from "../../hooks/useConnectionTargetRevision";
 import FloatingPet from "../../components/pet/FloatingPet";
 
+const ReviewWorkspace = lazy(() => import("../Review/ReviewWorkspace"));
+const reviewPilot =
+  import.meta.env.DEV || import.meta.env.VITE_REVIEW_PILOT === "true";
+
 // @lat: [[main-process#Deferred Office loading]]
 const Office = lazy(() => import("../Office/Office"));
 const World =
@@ -93,6 +98,7 @@ type View =
   | "tools"
   | "schedules"
   | "inbox"
+  | "review"
   | "kanban"
   | "gateway";
 
@@ -185,6 +191,27 @@ function Layout({
   const [runs, setRuns] = useState<ChatRun[]>(() => [
     mintRun(connectionId, "default"),
   ]);
+  const [requestsByRun, setRequestsByRun] = useState<
+    Record<string, RequestSummary[]>
+  >({});
+  const reportRequests = useCallback<ReportRequests>((runId, requests) => {
+    setRequestsByRun((old) => {
+      if (!requests.length && !old[runId]) return old;
+      const next = { ...old };
+      if (requests.length) next[runId] = requests;
+      else delete next[runId];
+      return next;
+    });
+  }, []);
+  const pendingRequests = useMemo(
+    () => Object.values(requestsByRun).flat(),
+    [requestsByRun],
+  );
+  const [reviewFocus, setReviewFocus] = useState<RequestSummary>();
+  useEffect(() => {
+    if (reviewFocus && !pendingRequests.includes(reviewFocus))
+      setReviewFocus(undefined);
+  }, [reviewFocus, pendingRequests]);
   const [activeRunId, setActiveRunId] = useState<string>(() => runs[0].runId);
   const runsRef = useRef(runs);
   runsRef.current = runs;
@@ -855,6 +882,26 @@ function Layout({
     [handleResumeSession, isProfileCurrent, profileTarget],
   );
 
+  const openReview = (request?: RequestSummary): void => {
+    setReviewFocus(request);
+    goTo("review");
+  };
+  const openReviewChat = (request: RequestSummary): boolean => {
+    if (
+      !requestsByRun[request.runId]?.includes(request) ||
+      !runsRef.current.some(
+        (run) =>
+          run.runId === request.runId &&
+          run.profile === request.profile &&
+          run.connectionId === request.connectionId &&
+          run.sessionId === request.sessionId,
+      )
+    )
+      return false;
+    setReviewFocus(request);
+    handleActivateRun(request.runId);
+    return true;
+  };
   const toggleSidebar = useCallback(() => {
     setSidebarCollapsed((collapsed) => {
       const next = !collapsed;
@@ -929,7 +976,7 @@ function Layout({
               return (
                 <button
                   key={v}
-                  className={`sidebar-nav-item ${view === v ? "active" : ""}`}
+                  className={`sidebar-nav-item ${view === v || (view === "review" && v === (scheduleInbox.available ? "inbox" : "schedules")) ? "active" : ""}`}
                   onClick={() => goTo(v)}
                   title={accessibleLabel}
                   aria-label={accessibleLabel}
@@ -1109,6 +1156,13 @@ function Layout({
                       connectionId: run.connectionId,
                     })
                   }
+                  onReviewRequests={reportRequests}
+                  reviewMessageId={
+                    reviewFocus?.runId === run.runId &&
+                    pendingRequests.includes(reviewFocus)
+                      ? reviewFocus.messageId
+                      : undefined
+                  }
                   onLoadingChange={handleRunLoading}
                   onSessionIdChange={handleRunSessionId}
                   onTitleChange={handleRunTitle}
@@ -1183,7 +1237,21 @@ function Layout({
           {visitedViews.has("office") && (
             <div style={paneStyle("office")}>
               <Suspense fallback={null}>
-                <Office profile={activeProfile} visible={view === "office"} />
+                <Office
+                  profile={activeProfile}
+                  visible={view === "office"}
+                  waitingProfiles={pendingRequests
+                    .filter((request) => request.connectionId === connectionId)
+                    .map((request) => request.profile)}
+                  onReview={(id) => {
+                    const request = pendingRequests.find(
+                      (item) =>
+                        item.connectionId === connectionId &&
+                        item.profile === id,
+                    );
+                    if (request) openReview(request);
+                  }}
+                />
               </Suspense>
             </div>
           )}
@@ -1272,8 +1340,38 @@ function Layout({
                 ])}
                 connectionId={connectionId}
                 profile={activeProfile}
+                onReview={() => openReview()}
                 inboxAvailable={scheduleInbox.available}
               />
+            </div>
+          )}
+
+          {view === "review" && (
+            <div style={paneStyle("review")}>
+              <Suspense fallback={null}>
+                <ReviewWorkspace
+                  key={JSON.stringify([
+                    connectionId,
+                    activeProfile,
+                    connectionRevision,
+                  ])}
+                  connectionId={connectionId}
+                  profile={
+                    reviewFocus?.connectionId === connectionId
+                      ? reviewFocus.profile
+                      : activeProfile
+                  }
+                  requests={pendingRequests}
+                  initialRequest={reviewFocus}
+                  chatOwners={runs.filter((r) => r.sessionId || r.loading)}
+                  multiple={reviewPilot}
+                  inboxAvailable={scheduleInbox.available}
+                  openChat={openReviewChat}
+                  back={() =>
+                    goTo(scheduleInbox.available ? "inbox" : "schedules")
+                  }
+                />
+              </Suspense>
             </div>
           )}
 
@@ -1285,6 +1383,7 @@ function Layout({
                   activeProfile,
                   profileTarget?.scopeToken,
                 ])}
+                onReview={() => openReview()}
                 inbox={scheduleInbox}
                 openSession={openInboxSession}
               />

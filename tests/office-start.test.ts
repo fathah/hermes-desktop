@@ -11,6 +11,7 @@ function localConnection(): ConnectionConfig {
     mode: "local",
     remoteUrl: "",
     apiKey: "",
+    remoteAuthMode: "auto",
     remoteChatTransport: "auto",
     sshChatTransport: "auto",
     ssh: {
@@ -45,7 +46,8 @@ function makeDeps(
 ): { calls: string[]; deps: OfficeStartDependencies } {
   const calls: string[] = [];
   const deps: OfficeStartDependencies = {
-    getConnectionConfig: () => connection,
+    getActiveConnection: () => ({ connectionId: "office", config: connection }),
+    getSshTunnelGeneration: () => 1,
     isGatewayRunning: () => false,
     startGateway: (profile) => {
       calls.push(`startGateway:${profile ?? ""}`);
@@ -169,6 +171,45 @@ describe("startOfficeStack", () => {
       "stopSshTunnel",
     ]);
   });
+
+  // @lat: [[connections#Test specifications#Office gateway replacement]]
+  it.each(["launch", "credential", "timeout"])(
+    "does not overwrite or stop the replacement Office gateway after a late %s",
+    async (stage) => {
+      let generation = 1;
+      const config = sshConnection();
+      let selected = { connectionId: "one", config };
+      const replace = (): void => {
+        generation++;
+        selected = { connectionId: "two", config: sshConnection() };
+      };
+      const { calls, deps } = makeDeps(config, {
+        getActiveConnection: () => selected,
+        getSshTunnelGeneration: () => generation,
+        startSshTunnel: async () => {
+          if (stage === "launch") replace();
+        },
+        sshReadRemoteApiKey: async () => {
+          if (stage === "credential") replace();
+          return "one-key";
+        },
+        waitForClaw3dReady: async () => {
+          replace();
+          return false;
+        },
+      });
+      expect(await startOfficeStack("research", deps)).toMatchObject({
+        success: false,
+        error: expect.stringContaining("connection changed"),
+      });
+      if (stage !== "timeout") {
+        expect(calls).not.toContain("setSshRemoteApiKey:one-key");
+        expect(calls).not.toContain("startClaw3dAll");
+      }
+      expect(calls).not.toContain("stopSshTunnel");
+      expect(calls).not.toContain("stopClaw3dAll");
+    },
+  );
 
   it("stops the SSH tunnel when setup fails after the tunnel is open", async () => {
     const { calls, deps } = makeDeps(sshConnection(), {

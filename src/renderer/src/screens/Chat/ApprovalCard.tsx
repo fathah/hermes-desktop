@@ -59,6 +59,8 @@ export const ApprovalCard = memo(function ApprovalCard({
 
   return (
     <div
+      data-review-message={msg.id}
+      tabIndex={-1}
       className={`chat-clarify chat-approval-card${
         resolved ? " chat-clarify--resolved" : ""
       }`}
@@ -71,7 +73,11 @@ export const ApprovalCard = memo(function ApprovalCard({
 
       {unavailable ? (
         <div className="chat-clarify-error" role="alert">
-          {t("chat.approval.unavailable")}
+          {t(
+            msg.responseUnconfirmed
+              ? "chat.responseUnconfirmed"
+              : "chat.approval.unavailable",
+          )}
         </div>
       ) : resolved ? (
         <div className="chat-clarify-answer">
@@ -133,7 +139,7 @@ export const ApprovalCard = memo(function ApprovalCard({
         </>
       )}
 
-      {error && (
+      {error && !unavailable && !resolved && (
         <div className="chat-clarify-error" role="alert">
           {t("chat.approval.error")}
         </div>

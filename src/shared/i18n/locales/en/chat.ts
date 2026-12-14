@@ -44,6 +44,8 @@ export default {
   suggestionAnalyze: "Analyze data",
   approve: "Approve",
   deny: "Deny",
+  responseUnconfirmed:
+    "Couldn't confirm your response. Reopen this chat to check whether Hermes is still waiting.",
   clarify: {
     unavailable: "This question is no longer awaiting an answer.",
     defaultQuestion: "Hermes needs your input.",

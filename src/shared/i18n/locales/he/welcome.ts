@@ -19,6 +19,8 @@ export default {
   remoteApiKeyPlaceholder: "אסימון Bearer ‏(API_SERVER_KEY)",
   testingConnection: "בודק",
   connect: "התחברות",
+  remoteUnreachable:
+    "לא ניתן להתחבר אל Hermes. יש לבדוק את כתובת השרת, לוודא שהשער פועל ולנסות שוב.",
   remoteHint:
     "השאירו את שדה המפתח ריק אם השרת מקבל בקשות ללא אימות (לדוגמה, דרך מנהרת SSH ל-localhost).",
 } as const;

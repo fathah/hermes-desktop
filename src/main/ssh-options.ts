@@ -4,6 +4,7 @@ export interface SshControlOptions {
   // ControlPersist forks a background master and exits the foreground
   // process, which breaks lifecycle tracking on Linux and macOS (#195, #159).
   forTunnel?: boolean;
+  machineKey?: string;
 }
 
 export function buildSshControlOptions(
@@ -25,7 +26,9 @@ export function buildSshControlOptions(
     "-o",
     "ControlMaster=auto",
     "-o",
-    "ControlPath=~/.ssh/cm-hermes-%r@%h:%p",
+    options.machineKey
+      ? `ControlPath=~/.ssh/cm-hermes-${options.machineKey.slice(0, 24)}`
+      : "ControlPath=~/.ssh/cm-hermes-%r@%h:%p",
     "-o",
     "ControlPersist=60s",
   ];

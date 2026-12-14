@@ -55,7 +55,7 @@ beforeEach(() => {
     value: {
       startDashboard: vi.fn().mockResolvedValue({
         running: true,
-        connection: { wsUrl: "ws://localhost/original" },
+        connection: { baseUrl: "http://localhost", mode: "local" },
       }),
       freshDashboardWsUrl: vi.fn().mockResolvedValue("ws://localhost/ticket"),
     },

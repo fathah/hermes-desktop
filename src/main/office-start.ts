@@ -1,9 +1,15 @@
-import type { ConnectionConfig, SshConnectionConfig } from "./config";
+import type {
+  ConnectionConfig,
+  ConnectionRecord,
+  SshConnectionConfig,
+} from "./config";
+import { captureSelectedSsh } from "./ssh-identity";
 
 type StartResult = { success: boolean; error?: string };
 
 export interface OfficeStartDependencies {
-  getConnectionConfig: () => ConnectionConfig;
+  getActiveConnection: () => Pick<ConnectionRecord, "connectionId" | "config">;
+  getSshTunnelGeneration: () => number;
   isGatewayRunning: (profile?: string) => boolean;
   startGateway: (profile?: string) => boolean;
   sshGatewayStatus: (config: SshConnectionConfig) => Promise<boolean>;
@@ -11,7 +17,7 @@ export interface OfficeStartDependencies {
   startSshTunnel: (config: SshConnectionConfig) => Promise<void>;
   stopSshTunnel: () => void;
   sshReadRemoteApiKey: (config: SshConnectionConfig) => Promise<string>;
-  setSshRemoteApiKey: (key: string) => void;
+  setSshRemoteApiKey: (key: string, config: ConnectionConfig) => void;
   startClaw3dAll: () => StartResult;
   stopClaw3dAll: () => void;
   waitForClaw3dReady: () => Promise<boolean>;
@@ -25,17 +31,26 @@ export async function startOfficeStack(
   profile: string | undefined,
   deps: OfficeStartDependencies,
 ): Promise<StartResult> {
-  let sshTunnelStarted = false;
+  let ssh: ReturnType<typeof captureSelectedSsh> | undefined;
   try {
-    const conn = deps.getConnectionConfig();
+    const conn = deps.getActiveConnection().config;
 
     if (conn.mode === "ssh") {
+      ssh = captureSelectedSsh(
+        conn,
+        deps.getActiveConnection,
+        deps.getSshTunnelGeneration,
+      );
       if (!(await deps.sshGatewayStatus(conn.ssh))) {
+        ssh.check();
         await deps.sshStartGateway(conn.ssh);
       }
+      ssh.check();
       await deps.startSshTunnel(conn.ssh);
-      sshTunnelStarted = true;
-      deps.setSshRemoteApiKey(await deps.sshReadRemoteApiKey(conn.ssh));
+      ssh.bindTunnel();
+      const key = await deps.sshReadRemoteApiKey(conn.ssh);
+      ssh.check();
+      deps.setSshRemoteApiKey(key, conn);
     } else if (conn.mode === "local" && !deps.isGatewayRunning(profile)) {
       deps.startGateway(profile);
     }
@@ -43,24 +58,23 @@ export async function startOfficeStack(
     const result = deps.startClaw3dAll();
     if (!result.success) return result;
 
-    if (
-      (conn.mode === "local" || conn.mode === "ssh") &&
-      !(await deps.waitForClaw3dReady())
-    ) {
-      deps.stopClaw3dAll();
-      if (conn.mode === "ssh" && sshTunnelStarted) {
-        deps.stopSshTunnel();
+    if (conn.mode === "local" || conn.mode === "ssh") {
+      const ready = await deps.waitForClaw3dReady();
+      ssh?.check();
+      if (!ready) {
+        deps.stopClaw3dAll();
+        if (ssh?.ownsTunnel()) deps.stopSshTunnel();
+        return {
+          success: false,
+          error:
+            "Office started but did not become ready in time. Check Office logs and try again.",
+        };
       }
-      return {
-        success: false,
-        error:
-          "Office started but did not become ready in time. Check Office logs and try again.",
-      };
     }
 
     return result;
   } catch (error) {
-    if (sshTunnelStarted) {
+    if (ssh?.ownsTunnel()) {
       deps.stopSshTunnel();
     }
     return { success: false, error: errorMessage(error) };

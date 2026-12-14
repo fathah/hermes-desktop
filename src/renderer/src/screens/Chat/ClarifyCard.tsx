@@ -94,7 +94,7 @@ export const ClarifyCard = memo(function ClarifyCard({
   const hasChoices = msg.choices.length > 0;
 
   return (
-    <div className="chat-clarify">
+    <div data-review-message={msg.id} tabIndex={-1} className="chat-clarify">
       <div className="chat-clarify-question">
         {msg.question || t("chat.clarify.defaultQuestion")}
       </div>
@@ -147,7 +147,13 @@ export const ClarifyCard = memo(function ClarifyCard({
 
       {(error || unavailable) && (
         <div className="chat-clarify-error" role="alert">
-          {t(unavailable ? "chat.clarify.unavailable" : "chat.clarify.error")}
+          {t(
+            msg.responseUnconfirmed
+              ? "chat.responseUnconfirmed"
+              : unavailable
+                ? "chat.clarify.unavailable"
+                : "chat.clarify.error",
+          )}
         </div>
       )}
     </div>
@@ -237,6 +243,8 @@ function BatchClarifyForm({
     });
   return (
     <div
+      data-review-message={msg.id}
+      tabIndex={-1}
       className={`chat-clarify chat-clarify-group${msg.resolved ? " chat-clarify--resolved" : ""}`}
     >
       {questions.map((question) => {
@@ -354,7 +362,11 @@ function BatchClarifyForm({
       {(error || msg.unavailable) && (
         <div className="chat-clarify-error" role="alert">
           {t(
-            msg.unavailable ? "chat.clarify.unavailable" : "chat.clarify.error",
+            msg.responseUnconfirmed
+              ? "chat.responseUnconfirmed"
+              : msg.unavailable
+                ? "chat.clarify.unavailable"
+                : "chat.clarify.error",
           )}
         </div>
       )}

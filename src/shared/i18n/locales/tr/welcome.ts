@@ -19,6 +19,8 @@ export default {
   remoteApiKeyPlaceholder: "Bearer token (API_SERVER_KEY)",
   testingConnection: "Test ediliyor",
   connect: "Bağlan",
+  remoteUnreachable:
+    "Hermes’e bağlanılamadı. Sunucu URL’sini kontrol edin, ağ geçidinin çalıştığından emin olun ve tekrar deneyin.",
   remoteHint:
     "Sunucu kimlik doğrulamasız istekleri kabul ediyorsa (örn. SSH tüneli ile localhost) anahtarı boş bırakın.",
 } as const;

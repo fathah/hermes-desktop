@@ -61,7 +61,7 @@ Stopping a local SSH tunnel invalidates a pending port selection before it can s
 
 Quit permanently rejects pending, queued and new local SSH tunnel requests. Port selection must recheck admission and generation before spawning so a child cannot appear after cleanup.
 
-[[src/main/ssh-tunnel.ts#beginSshTunnelShutdown]] closes admission synchronously alongside the dashboard gate. It stops only the desktop-owned local tunnel, preserving remote-owned Agent services.
+[[src/main/ssh-tunnel.ts#beginSshTunnelShutdown]] closes admission synchronously alongside the dashboard gate. It stops all desktop-owned local forwards, including temporary connection tests, preserving remote-owned Agent services.
 
 ## Tunnel health continuation on quit
 
@@ -94,3 +94,11 @@ A child that exits during startup reports its exit reason and log path to every 
 ## Failed probe diagnostics
 
 A failed WebSocket readiness probe keeps its error, compatibility detail and log path after terminating the owned child, so cleanup does not erase troubleshooting information.
+
+## Independent machine forwards
+
+Start two machines requesting the same port, including a duplicate request on one machine. Changing its key must preserve the other forward. Quit drains all remaining children.
+
+## Cancelled host health check
+
+A delayed health result cannot revive an explicitly disconnected SSH machine or spawn a new child after the owner was stopped.

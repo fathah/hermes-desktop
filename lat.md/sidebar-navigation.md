@@ -12,6 +12,8 @@ The sidebar header's collapse control doubles as the brand mark: collapsed it sh
 
 [[src/renderer/src/screens/Layout/Layout.tsx#Layout]] renders `.sidebar-collapse-toggle`. Collapsed, it holds a fixed-size `.sidebar-collapse-swap` box stacking a `.sidebar-collapse-mark` circle (filled with `--text-primary`, so white on dark themes and dark on light) over the `PanelLeftOpen` icon; only opacity toggles on hover/focus, so the button never reflows. Expanded, the `.sidebar-brand` row holds only the `PanelLeftClose` collapse toggle (`justify-content: flex-end`); the wordmark was removed so the top reads clean below the traffic lights.
 
+On macOS, the full toggle sits below the [[window-chrome|window drag strip]] in both sidebar states. The centre and upper edge accept pointer clicks while the unused title bar still drags the window.
+
 ## Infinite sidebar list
 
 The inline list lazily loads cached sessions in pages as the user scrolls, so the sidebar can expose the full chat history without a fixed inline cap.
@@ -198,9 +200,9 @@ The Layout caches admitted profile appearances by connection identity and passes
 
 ### SSH tunnel profile routing
 
-SSH tunnel chat must retarget the tunnel to the selected profile's port before sending a turn — the dashboard port for dashboard transport, or the api_server port on the gateway-only fallback.
+Each SSH dashboard forward is bound to its saved machine. Profiles share a dashboard port. The selected-only gateway fallback uses the chosen profile’s api_server port.
 
-The primary path tunnels to the remote **unified machine dashboard** (see [[main-process#SSH dashboard transport]]): ONE dashboard on a single port serves every profile (scoped via `?profile=`), so [[src/main/ipc/register.ts#getSshDashboardSessionConfig]] / [[src/main/dashboard.ts#sshDashboardConnectionFromConfig]] / the send-message preamble all call [[src/main/ssh-tunnel.ts#ensureSshTunnel]] with that **same** port regardless of profile. This is essential: the single global tunnel can only point at one remote port, so per-profile dashboard ports (an earlier attempt) made concurrent profile queries thrash it. On the gateway-only fallback (no dashboard), the tunnel instead targets the profile's `platforms.api_server.extra.port` via [[src/main/ssh-remote.ts#sshResolveApiServerPort]], which auto-allocates and persists a remote profile port when one is missing. Tunnel starts are serialized by target, and stale SSH process exit/error callbacks cannot clear a newer retargeted tunnel.
+The primary path tunnels to the remote **unified machine dashboard** (see [[main-process#SSH dashboard transport]]): ONE dashboard on a single port serves every profile (scoped via `?profile=`), so [[src/main/ipc/register.ts#getSshDashboardSessionConfig]] / [[src/main/dashboard.ts#sshDashboardConnectionFromConfig]] / the send-message preamble all call [[src/main/ssh-tunnel.ts#ensureSshTunnel]] with that **same** port regardless of profile. Changing the active machine leaves forwards for previously connected dashboards running. Distinct saved machines can request the same preferred local port and obtain independent loopback endpoints. On the gateway-only fallback (no dashboard), the tunnel instead targets the profile's `platforms.api_server.extra.port` via [[src/main/ssh-remote.ts#sshResolveApiServerPort]], which auto-allocates and persists a remote profile port when one is missing. Tunnel starts are serialized by target, and stale SSH process exit/error callbacks cannot clear a newer retargeted tunnel.
 
 ### Remote launcher profile resolution
 
@@ -269,6 +271,12 @@ Reusable modals use a single animated shell so dialogs open and close consistent
 [[src/renderer/src/components/modal/AppModal.tsx#AppModal]] wraps Radix Dialog with Motion's `AnimatePresence`, keeping focus trapping, escape/outside-close behavior, and exit transitions in one memoized component. The shell keeps its Radix portal present through the exit phase and animates the backdrop plus content with visible fade, scale, slide, and blur. Profile modal is the first consumer: [[src/renderer/src/components/profile/ProfileModalProvider.tsx#ProfileModalProvider]] keeps its target profile mounted until `AppModal` finishes the close animation, then clears the modal state.
 
 The shell forwards Radix's `onCloseAutoFocus` for callers that supply their own focus target. The [[shared-pets#Gallery and preferences#Pet details dialog|pet detail dialog]] uses it to restore focus inside the enclosing Settings dialog.
+
+#### Return focus after dismissal
+
+Controlled dialogs remember the focused element before Radix moves focus inside. After exit, [[src/renderer/src/components/modal/AppModal.tsx#AppModal]] restores the connected opener without scrolling if focus fell back to the page body.
+
+An explicit close handler can choose another target by preventing the default. Moving focus elsewhere during exit also takes precedence. [[src/renderer/src/components/modal/AppModal.test.tsx]] exercises the animated shell and [[settings-select-menu#Escape inside a modal]] together.
 
 ## Footer action row
 

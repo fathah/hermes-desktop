@@ -225,7 +225,20 @@ it("requires native installer, SQLite and updater gates on every shipping archit
     "ubuntu-24.04",
     "ubuntu-24.04-arm",
     "macos-15-intel",
+    "macos-15",
   ]);
+  expect(
+    workflow.jobs.native.strategy.matrix.include.find(
+      ({ id }) => id === "macos-arm64",
+    ),
+  ).toMatchObject({
+    runner: "macos-15",
+    arch: "arm64",
+    artifact: "mac-arm64-artifacts",
+    candidate_install: "hermes-desktop-VERSION-arm64.dmg",
+    candidate_update: "hermes-desktop-VERSION-arm64-mac.zip",
+    baseline_install: "hermes-desktop-VERSION-arm64.dmg",
+  });
   const checkout = workflow.jobs.native.steps.find(
     ({ uses }) => uses === "actions/checkout@v4",
   );

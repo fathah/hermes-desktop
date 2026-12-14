@@ -179,3 +179,33 @@ Production SSH discovery, authentication, tunnelling, protocol handling and hist
 The report identifies localhost and the fixture boundary explicitly. This tier does not certify an external host, SSH provisioning or an installed-system upgrade. Daemon, backend, app and fixture state belong only to the runner and are cleaned up after success.
 
 On 2026-11-12 the updated unsigned macOS arm64 candidate passed all nine SSH UI checks against Agent v0.23.1, with three scripted provider requests, four restored transcript rows and SQLite 3.53.4. The final held-lock fixture started no messaging gateway; the independent sweep stopped three late CLI descendants and found none remaining. Fresh-store/auth probes, native process exit and socket cleanup passed. The earlier signed candidate reproduced the fresh SSH readiness bug; this result covers its rebuilt fix, not a newly signed artifact.
+
+## Recovery qualification
+
+The [recovery protocol](../docs/recovery-validation.md) separates reproducible source checks from native installation, independent host recovery and opt-in operator trials. These tiers use distinct evidence.
+
+### Installer provenance
+
+The [matrix runner](../scripts/verify-recovery-matrix.mjs) loads the [[installer-runtime#Reviewed installation baseline|current pin]] and checks both installer digests against Git blobs. Dry runs leave transports untested. Native acceptance requires an explicit candidate version and defaults to upgrading v0.7.9.
+
+### Transport coverage
+
+Each requested transport needs a successful result for the same release. A standalone transcript cannot certify shared-session reconnect. The runner uses temporary archives of reviewed Git objects, preserving the operator's current checkout.
+
+[Standalone chat](../scripts/verify-agent-chat.mjs) and [request transport](../scripts/verify-agent-compatibility.mjs) cover all three versions. Only the two modern targets include shared gateway checks. Omitting SSH leaves that mode explicitly untested.
+
+### Paired outcomes
+
+The [pilot scorer](../scripts/score-recovery-pilot.mjs) compares recovery times within each operator, counts unsuccessful attempts and reports setup separately. A supported plugin comparison must meet the same threshold as the unmodified client.
+
+### Missing and unsafe evidence
+
+Incomplete observations remain untested. Any reported wrong target, lost pending input, duplicate run or unverified success blocks the correctness gate. Two matched regressions over ten percent trigger investigation, including from zero idle use.
+
+### Private pilot records
+
+The offline scorer accepts fixed numeric, boolean and outcome fields. Unknown fields, free text and impossible diary counts fail validation without echoing records. It stores no operator identifiers and sends no telemetry.
+
+### Offline scoring
+
+The CLI distinguishes incomplete, invalid and measured evidence. It reports paired performance medians and requires all study checks to pass before it exits successfully. A single duplicate execution still blocks a complete study.

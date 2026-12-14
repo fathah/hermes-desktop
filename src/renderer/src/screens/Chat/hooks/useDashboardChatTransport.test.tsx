@@ -1,3 +1,4 @@
+import { readReceipts } from "../../Review/reviewReceipts";
 import { act, render, waitFor } from "@testing-library/react";
 import {
   useEffect,
@@ -852,7 +853,10 @@ describe("useDashboardChatTransport recovery", () => {
             });
             break;
           case "approval.respond":
-            socket.reply(frame, { status: "resolved" });
+            socket.reply(frame, {
+              status: "resolved",
+              prompt_id: approval.prompt_id,
+            });
             break;
           default:
             replyModelOrCommand(socket, frame);
@@ -916,7 +920,13 @@ describe("useDashboardChatTransport recovery", () => {
     });
 
     async function sharedPromptHarness(
-      status: "already_resolved" | "resolved",
+      status:
+        | "already_resolved"
+        | "resolved"
+        | "timeout"
+        | "wrong_id"
+        | "missing_id"
+        | "malformed",
       settleBeforeAck: boolean,
     ): Promise<{
       api: HarnessApi;
@@ -955,6 +965,22 @@ describe("useDashboardChatTransport recovery", () => {
           const { prompt_id } = frame.params as { prompt_id: string };
           if (settleBeforeAck)
             emit(frame.method.replace(".respond", ".settled"), prompt_id);
+          if (prompt_id !== "next") {
+            if (status === "timeout") return;
+            if (status === "wrong_id")
+              return socket.reply(frame, {
+                status: "resolved",
+                prompt_id: "next",
+              });
+            if (status === "missing_id")
+              return socket.reply(frame, { status: "resolved" });
+            if (status === "malformed")
+              return socket.reply(frame, {
+                status: "ok",
+                resolved: 1,
+                prompt_id,
+              });
+          }
           socket.reply(frame, {
             status: prompt_id === "next" ? "resolved" : status,
             prompt_id,
@@ -962,12 +988,125 @@ describe("useDashboardChatTransport recovery", () => {
         } else replyModelOrCommand(socket, frame);
       };
       const api: HarnessApi = {};
-      render(<Harness api={api} profile="work" />);
+      localStorage.removeItem("hermes.review.receipts.v1");
+      render(<Harness api={api} connectionId="workstation" profile="work" />);
       await act(async () => {
         await api.send!("hello");
       });
       return { api, emit };
     }
+
+    // @lat: [[server-requests#Unconfirmed shared replies]]
+    it.each([
+      ["approval", "timeout", false],
+      ["approval", "wrong_id", false],
+      ["approval", "malformed", true],
+      ["clarify", "wrong_id", true],
+      ["clarify", "missing_id", false],
+      ["composer", "timeout", false],
+      ["composer", "malformed", false],
+    ] as const)(
+      "requires owner verification after %s replies with %s (settlement first: %s)",
+      async (path, status, settled) => {
+        const { api, emit } = await sharedPromptHarness(status, settled);
+        const turn = api.activeTurnRef!.current;
+        const initialLoading = api.isLoading;
+        const approval = path === "approval";
+        const kind = approval ? "approval" : "clarify";
+        const ask = (id: string): void =>
+          emit(
+            `${kind}.request`,
+            id,
+            approval
+              ? { command: "echo check", choices: ["once", "deny"] }
+              : { question: "Where?", choices: ["staging"] },
+          );
+        act(() => {
+          ask("original");
+          if (approval) ask("next");
+        });
+        vi.useFakeTimers();
+        try {
+          await act(async () => {
+            const answer = approval
+              ? api.respondApproval!("original", "once")
+              : path === "composer"
+                ? api.send!("staging")
+                : api.respondClarify!("original", "staging");
+            if (status === "timeout") await vi.advanceTimersByTimeAsync(31000);
+            expect(await answer).toBe(path === "composer");
+          });
+        } finally {
+          vi.useRealTimers();
+        }
+        act(() => ask("original"));
+        expect(
+          api.messages?.find(
+            (m) => m.kind === kind && m.requestId === "original",
+          ),
+        ).toMatchObject({ unavailable: true, responseUnconfirmed: true });
+        expect(readReceipts()).toEqual([]);
+        expect(api.activeTurnRef!.current).toBe(turn);
+        expect(turn?.status).toBe("running");
+        expect(api.isLoading).toBe(approval ? initialLoading : true);
+        await act(async () => {
+          expect(
+            await (approval
+              ? api.respondApproval!("original", "deny")
+              : api.respondClarify!("original", "staging")),
+          ).toBe(false);
+        });
+        const methods = ProtocolWebSocket.last.sent.map(
+          (frame) => frame.method,
+        );
+        expect(
+          methods.filter((method) => method === `${kind}.respond`),
+        ).toHaveLength(1);
+        expect(
+          methods.filter((method) => method === "prompt.submit"),
+        ).toHaveLength(1);
+        expect(methods).not.toContain("session.interrupt");
+        await act(async () => {
+          if (!approval) ask("next");
+          expect(
+            await (approval
+              ? api.respondApproval!("next", "once")
+              : api.respondClarify!("next", "staging")),
+          ).toBe(true);
+        });
+        expect(readReceipts().map((receipt) => receipt.requestId)).toEqual([
+          "next",
+        ]);
+      },
+    );
+
+    it("leaves a newer question active when an earlier composer reply times out", async () => {
+      const { api, emit } = await sharedPromptHarness("timeout", false);
+      act(() => emit("clarify.request", "original", { question: "Where?" }));
+      vi.useFakeTimers();
+      try {
+        await act(async () => {
+          const answer = api.send!("staging");
+          emit("clarify.request", "next", { question: "When?" });
+          await vi.advanceTimersByTimeAsync(31000);
+          expect(await answer).toBe(true);
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(api.isLoading).toBe(false);
+      expect(
+        api.messages?.find(
+          (m) => m.kind === "clarify" && m.requestId === "original",
+        ),
+      ).toMatchObject({ unavailable: true, responseUnconfirmed: true });
+      await act(async () => {
+        expect(await api.respondClarify!("next", "today")).toBe(true);
+      });
+      expect(readReceipts().map((receipt) => receipt.requestId)).toEqual([
+        "next",
+      ]);
+    });
 
     // @lat: [[server-requests#Competing approval responses]]
     it.each([true, false])(
@@ -1031,6 +1170,17 @@ describe("useDashboardChatTransport recovery", () => {
             ? { resolved: true, answer: "staging", unavailable: false }
             : { unavailable: true },
         );
+        const receipts = readReceipts();
+        expect(receipts).toHaveLength(accepted ? 1 : 0);
+        if (accepted)
+          expect(receipts[0]).toMatchObject({
+            connectionId: "workstation",
+            profile: "work",
+            sessionId: "shared",
+            requestId: "q1",
+            kind: "clarify",
+          });
+        expect(JSON.stringify(receipts)).not.toContain("staging");
         expect(api.isLoading).toBe(true);
         expect(
           ProtocolWebSocket.last.sent.filter(
@@ -2057,16 +2207,14 @@ describe("useDashboardChatTransport recovery", () => {
       value: {
         recordSessionContinuation: vi.fn(async () => true),
         recordSessionLocalError: vi.fn(async () => true),
-        startDashboard: vi
+        startDashboard: vi.fn(async () => ({
+          connection: {},
+          running: true,
+        })),
+        freshDashboardWsUrl: vi
           .fn()
-          .mockResolvedValueOnce({
-            connection: { wsUrl: "ws://old-dashboard" },
-            running: true,
-          })
-          .mockResolvedValue({
-            connection: { wsUrl: "ws://new-dashboard" },
-            running: true,
-          }),
+          .mockResolvedValueOnce("ws://old-dashboard")
+          .mockResolvedValue("ws://new-dashboard"),
       },
     });
 
@@ -2147,10 +2295,11 @@ describe("useDashboardChatTransport approvals", () => {
     Object.defineProperty(window, "hermesAPI", {
       configurable: true,
       value: {
+        freshDashboardWsUrl: vi.fn(async () => "ws://fresh-dashboard"),
         recordSessionContinuation: vi.fn(async () => true),
         recordSessionLocalError: vi.fn(async () => true),
         startDashboard: vi.fn(async () => ({
-          connection: { wsUrl: "ws://127.0.0.1:12345" },
+          connection: {},
           running: true,
         })),
       },
@@ -2683,10 +2832,11 @@ describe("useDashboardChatTransport messagesRef sync", () => {
     Object.defineProperty(window, "hermesAPI", {
       configurable: true,
       value: {
+        freshDashboardWsUrl: vi.fn(async () => "ws://fresh-dashboard"),
         recordSessionContinuation: vi.fn(async () => true),
         recordSessionLocalError: vi.fn(async () => true),
         startDashboard: vi.fn(async () => ({
-          connection: { wsUrl: "ws://127.0.0.1:12345" },
+          connection: {},
           running: true,
         })),
       },
@@ -2777,10 +2927,11 @@ describe("useDashboardChatTransport context gauge estimate (no usage payload)", 
     Object.defineProperty(window, "hermesAPI", {
       configurable: true,
       value: {
+        freshDashboardWsUrl: vi.fn(async () => "ws://fresh-dashboard"),
         recordSessionContinuation: vi.fn(async () => true),
         recordSessionLocalError: vi.fn(async () => true),
         startDashboard: vi.fn(async () => ({
-          connection: { wsUrl: "ws://127.0.0.1:12345" },
+          connection: {},
           running: true,
         })),
       },
@@ -2887,10 +3038,11 @@ describe("useDashboardChatTransport delta coalescing", () => {
     Object.defineProperty(window, "hermesAPI", {
       configurable: true,
       value: {
+        freshDashboardWsUrl: vi.fn(async () => "ws://fresh-dashboard"),
         recordSessionContinuation: vi.fn(async () => true),
         recordSessionLocalError: vi.fn(async () => true),
         startDashboard: vi.fn(async () => ({
-          connection: { wsUrl: "ws://127.0.0.1:12345" },
+          connection: {},
           running: true,
         })),
       },

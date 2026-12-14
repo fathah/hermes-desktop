@@ -36,8 +36,14 @@ import {
   ensureSshTunnel,
   getSshTunnelGeneration,
   getSshTunnelUrl,
+  stopSshTunnel,
 } from "./ssh-tunnel";
-import { sshEnsureDashboard } from "./ssh-remote";
+import { sshMachineKey } from "./ssh-identity";
+import {
+  resetSshDashboardAvailability,
+  sshEnsureDashboard,
+} from "./ssh-remote";
+import { assertReviewTarget } from "./review-target";
 import { providerTargetRevision } from "./provider-request-target";
 import {
   getActiveProfileNameSync,
@@ -67,6 +73,41 @@ export interface DashboardStatus {
   needsOAuthLogin?: boolean;
 }
 
+/** Renderer clients receive a one-use relay separately. Never expose an
+ * upstream URL with credentials, session tokens or raw HTTP error bodies. */
+export function publicDashboardStatus(status: DashboardStatus): Omit<
+  DashboardStatus,
+  "connection"
+> & {
+  connection?: Pick<
+    DashboardConnection,
+    "baseUrl" | "mode" | "authMode" | "profile"
+  >;
+} {
+  const { supported, running, connection, needsOAuthLogin, logPath } = status;
+  return {
+    supported,
+    running,
+    ...(needsOAuthLogin && { needsOAuthLogin }),
+    ...(logPath && { logPath }),
+    ...(connection && {
+      connection: {
+        baseUrl: new URL(connection.baseUrl).origin,
+        mode: connection.mode,
+        authMode: connection.authMode,
+        profile: connection.profile,
+      },
+    }),
+    ...(status.error && {
+      error: needsOAuthLogin
+        ? "Sign in with your browser to connect to this remote gateway."
+        : !supported
+          ? "Hermes dashboard is disabled or unavailable on this connection."
+          : "Hermes dashboard is unavailable. Check the connection and try again.",
+    }),
+  };
+}
+
 interface ManagedDashboard {
   proc: ChildProcess;
   connection: DashboardConnection;
@@ -84,17 +125,101 @@ const starting = new Map<
   }
 >();
 let shutdownStarted = false;
-let readySshDashboard:
-  | {
-      tunnelGeneration: number;
-      revision: string;
-      connection: DashboardConnection;
-    }
-  | undefined;
+interface SshRoute {
+  id: string;
+  machine: string;
+  revision: string;
+  ready?: { tunnelGeneration: number; connection: DashboardConnection };
+}
+
+// A route exists only after a selected operation or an explicit, validated
+// user request. Its object identity also cancels pre-tunnel continuations.
+const sshRoutes = new Map<string, SshRoute>();
+const disconnectedSsh = new Set<string>();
+
+export function resumeSshDashboard(id: string): void {
+  disconnectedSsh.delete(id);
+}
+
+export function stopSshDashboard(id: string): Promise<boolean> {
+  disconnectedSsh.delete(id);
+  sshRoutes.delete(id);
+  return stopSshTunnel(id);
+}
+
+// The old no-argument call cancels the selected SSH launch at Welcome.
+// A review command always requires a validated, explicit machine + profile.
+// All profiles share that machine's forward, so the UI confirms this first.
+export function disconnectSshTarget(
+  connectionId?: string,
+  expectedRevision?: string,
+  profile?: string,
+): Promise<boolean> {
+  const selected = getActiveConnection().connectionId;
+  const named =
+    connectionId !== undefined ||
+    expectedRevision !== undefined ||
+    profile !== undefined;
+  let config: ConnectionConfig;
+  if (named) {
+    if (!connectionId || !profile || !expectedRevision)
+      throw new Error("Refresh this review target before disconnecting.");
+    config = assertReviewTarget({
+      connectionId,
+      profile,
+      revision: expectedRevision,
+    });
+    if (!sshRoutes.has(connectionId)) return Promise.resolve(false);
+  } else {
+    config = getConnectionConfig(selected);
+  }
+  if (config.mode !== "ssh") return Promise.resolve(false);
+  const id = connectionId ?? selected;
+  const stops = [stopSshDashboard(id)];
+  if (named) disconnectedSsh.add(id);
+  resetSshDashboardAvailability(config.ssh);
+  if (id === selected) stops.push(stopSshTunnel());
+  // Retire routing synchronously. Report success only after the owned
+  // children exit and only if another request did not reopen this machine.
+  return Promise.all(stops).then(
+    (results) => results.every(Boolean) && (!named || disconnectedSsh.has(id)),
+  );
+}
+
+function sshRoute(config: ConnectionConfig, id: string): SshRoute {
+  if (disconnectedSsh.has(id))
+    throw new Error("Reconnect this SSH machine in Needs review.");
+  const revision = providerTargetRevision(config);
+  if (providerTargetRevision(getConnectionConfig(id)) !== revision)
+    throw new Error("SSH connection changed. Reconnect this machine.");
+  const current = sshRoutes.get(id);
+  const machine = sshMachineKey(config.ssh);
+  if (current?.revision === revision && current.machine === machine)
+    return current;
+  if (current) stopSshDashboard(id);
+  const route = { id, revision, machine };
+  sshRoutes.set(id, route);
+  return route;
+}
+
+function assertSshRoute(route: SshRoute): void {
+  if (shutdownStarted) throw new Error("Hermes Desktop is shutting down.");
+  if (sshRoutes.get(route.id) !== route)
+    throw new Error("SSH connection changed. Reconnect this machine.");
+  const current = getConnectionConfig(route.id);
+  if (
+    providerTargetRevision(current) !== route.revision ||
+    sshMachineKey(current.ssh) !== route.machine
+  ) {
+    stopSshDashboard(route.id);
+    throw new Error("SSH connection changed. Reconnect this machine.");
+  }
+}
 
 /** App quit closes launch admission permanently for this process. */
 export function beginDashboardShutdown(): void {
   shutdownStarted = true;
+  sshRoutes.clear();
 }
 
 function shutdownStatus(): DashboardStatus {
@@ -133,22 +258,26 @@ function profileKey(profile?: string): string {
   return resolveProfile(profile) ?? "default";
 }
 
-function inactiveSshDashboardStatus(
-  config: ConnectionConfig,
-  connectionId?: unknown,
-): DashboardStatus | null {
-  if (
-    config.mode !== "ssh" ||
-    !connectionId ||
-    connectionId === getActiveConnection().connectionId
-  ) {
-    return null;
-  }
+function sshOwner(connectionId: unknown): string {
+  // getConnectionConfig validates explicit IDs before any routing.
+  return typeof connectionId === "string"
+    ? connectionId
+    : getActiveConnection().connectionId;
+}
+
+function canUseSshDashboard(config: ConnectionConfig, id: string): boolean {
+  if (disconnectedSsh.has(id)) return false;
+  return (
+    id === getActiveConnection().connectionId ||
+    !!existingSshDashboard(config, id)
+  );
+}
+
+function inactiveSshDashboardStatus(): DashboardStatus {
   return {
     supported: true,
     running: false,
-    error:
-      "Select this SSH connection before starting its dashboard; Hermes Desktop uses one SSH tunnel at a time.",
+    error: "Connect this SSH machine in Needs review or select it first.",
   };
 }
 
@@ -233,9 +362,10 @@ export function sshDashboardConnectionFromTunnel(
   };
 }
 
-async function sshDashboardConnectionFromConfig(
+export async function sshDashboardConnectionFromConfig(
   config: ConnectionConfig,
   profile?: string,
+  id = getActiveConnection().connectionId,
 ): Promise<DashboardConnection | null> {
   if (config.mode !== "ssh" || !config.ssh) return null;
 
@@ -246,15 +376,23 @@ async function sshDashboardConnectionFromConfig(
   // the dashboard session token, which is the SSH credential here. Returns
   // null when the remote can't run the dashboard (no Node / no web dist) —
   // the caller then falls back to legacy over the gateway /v1 tunnel.
+  const route = sshRoute(config, id);
+  assertSshRoute(route);
   const dash = await sshEnsureDashboard(config.ssh, profile);
-  if (shutdownStarted) throw new Error("Hermes Desktop is shutting down.");
+  assertSshRoute(route);
   if (!dash) return null;
 
-  await ensureSshTunnel({ ...config.ssh, remotePort: dash.port });
-  if (shutdownStarted) throw new Error("Hermes Desktop is shutting down.");
+  if (route.ready && route.ready.connection.token !== dash.token) {
+    // A replacement dashboard token must invalidate cached readers and
+    // relays, even when the remote port did not change.
+    route.ready = undefined;
+    stopSshTunnel(id);
+  }
+  await ensureSshTunnel({ ...config.ssh, remotePort: dash.port }, id);
+  assertSshRoute(route);
   return sshDashboardConnectionFromTunnel(
     config,
-    getSshTunnelUrl(),
+    getSshTunnelUrl(id),
     dash.token,
     profile,
   );
@@ -615,6 +753,7 @@ export async function getRemoteDashboardStatusForConfig(
 
 async function getSshDashboardStatusForConfig(
   config: ConnectionConfig,
+  id: string,
   profile?: string,
 ): Promise<DashboardStatus> {
   if (config.sshChatTransport === "legacy") {
@@ -634,8 +773,11 @@ async function getSshDashboardStatusForConfig(
   }
 
   let connection: DashboardConnection | null = null;
+  let route: SshRoute;
   try {
-    connection = await sshDashboardConnectionFromConfig(config, profile);
+    route = sshRoute(config, id);
+    connection = await sshDashboardConnectionFromConfig(config, profile, id);
+    assertSshRoute(route);
   } catch (err) {
     return {
       supported: true,
@@ -653,12 +795,22 @@ async function getSshDashboardStatusForConfig(
     };
   }
 
-  const generation = getSshTunnelGeneration();
+  const generation = getSshTunnelGeneration(id);
+  const check = (): void => {
+    assertSshRoute(route);
+    if (
+      generation !== getSshTunnelGeneration(id) ||
+      getSshTunnelUrl(id) !== connection.baseUrl
+    )
+      throw new Error("SSH tunnel changed. Reconnect this machine.");
+  };
   try {
+    check();
     const status = await requestJson(
       `${connection.baseUrl}/api/status`,
       connection.token,
     );
+    check();
     if (dashboardStatusRequiresOAuth(status)) {
       return {
         supported: true,
@@ -669,24 +821,20 @@ async function getSshDashboardStatusForConfig(
       };
     }
 
-    await verifyDashboardProtectedAccess(connection.baseUrl, (url) =>
-      requestJson(url, connection.token),
-    );
+    await verifyDashboardProtectedAccess(connection.baseUrl, (url) => {
+      check();
+      return requestJson(url, connection.token);
+    });
+    check();
     await probeDashboardWebSocket(connection);
 
-    if (generation === getSshTunnelGeneration()) {
-      readySshDashboard = {
-        tunnelGeneration: generation,
-        revision: providerTargetRevision(config),
-        connection,
-      };
-    }
+    check();
+    route.ready = { tunnelGeneration: generation, connection };
     return { supported: true, running: true, connection };
   } catch (err) {
     return {
       supported: true,
       running: false,
-      connection,
       error: err instanceof Error ? err.message : String(err),
     };
   }
@@ -703,9 +851,9 @@ export async function getDashboardStatus(
   if (mode === "remote")
     return getRemoteDashboardStatusForConfig(config, profile);
   if (mode === "ssh") {
-    const inactive = inactiveSshDashboardStatus(config, connectionId);
-    if (inactive) return inactive;
-    return getSshDashboardStatusForConfig(config, profile);
+    const id = sshOwner(connectionId);
+    if (!canUseSshDashboard(config, id)) return inactiveSshDashboardStatus();
+    return getSshDashboardStatusForConfig(config, id, profile);
   }
 
   const managed = getManagedDashboard(profile);
@@ -730,21 +878,34 @@ export async function getDashboardStatus(
   };
 }
 
-function existingSshDashboard(
+export function existingSshDashboard(
   config: ConnectionConfig,
   connectionId: unknown,
 ): DashboardConnection | undefined {
-  const cached = readySshDashboard;
+  const id = sshOwner(connectionId);
+  const route = sshRoutes.get(id);
+  const cached = route?.ready;
   if (
+    config.mode !== "ssh" ||
     config.sshChatTransport === "legacy" ||
-    inactiveSshDashboardStatus(config, connectionId) ||
     !cached ||
-    cached.tunnelGeneration !== getSshTunnelGeneration() ||
-    cached.connection.baseUrl !== getSshTunnelUrl() ||
-    cached.revision !== providerTargetRevision(config)
+    cached.tunnelGeneration !== getSshTunnelGeneration(id) ||
+    cached.connection.baseUrl !== getSshTunnelUrl(id) ||
+    route.revision !== providerTargetRevision(config)
   )
     return;
+  try {
+    assertSshRoute(route);
+  } catch {
+    return;
+  }
   return cached.connection;
+}
+
+export interface DashboardRead {
+  (path: string): Promise<unknown>;
+  /** Recheck ownership before publishing a batch with individually settled reads. */
+  assertCurrent?: () => void;
 }
 
 /** Capture one already-connected dashboard for related main-process reads.
@@ -753,7 +914,7 @@ export function existingDashboardReader(
   config: ConnectionConfig,
   profile: string,
   connectionId: string,
-): ((path: string) => Promise<unknown>) | undefined {
+): DashboardRead | undefined {
   const current = (): DashboardConnection | undefined => {
     if (shutdownStarted) return;
     if (config.mode === "ssh")
@@ -766,22 +927,23 @@ export function existingDashboardReader(
   if (!connection) return;
   // An SSH status probe rebuilds the WebSocket connection even when the
   // authenticated HTTP endpoint serving this profile-scoped read is unchanged.
-  const ssh = config.mode === "ssh" ? readySshDashboard : undefined;
+  const ssh =
+    config.mode === "ssh" ? sshRoutes.get(connectionId)?.ready : undefined;
   const check = (): void => {
     const active = current();
     if (active === connection) return;
     if (
       ssh &&
       active &&
-      readySshDashboard?.tunnelGeneration === ssh.tunnelGeneration &&
-      readySshDashboard.revision === ssh.revision &&
+      sshRoutes.get(connectionId)?.ready?.tunnelGeneration ===
+        ssh.tunnelGeneration &&
       active.baseUrl === connection.baseUrl &&
       active.token === connection.token
     )
       return;
     throw new Error("Agent dashboard changed. Reload history.");
   };
-  return async (path) => {
+  const read = async (path: string): Promise<unknown> => {
     check();
     const data = await requestJson(
       connection.baseUrl + path,
@@ -791,6 +953,31 @@ export function existingDashboardReader(
     check();
     return data;
   };
+  return Object.assign(read, { assertCurrent: check });
+}
+
+function sshWebSocketForRenderer(
+  config: ConnectionConfig,
+  id: string,
+  profile?: string,
+): Promise<string> {
+  const connection = existingSshDashboard(config, id);
+  if (!connection) throw new Error("No active SSH dashboard.");
+  const generation = getSshTunnelGeneration(id);
+  const url = dashboardWsUrl(
+    connection.baseUrl,
+    connection.token,
+    profile ?? connection.profile,
+  );
+  return dashboardWebSocketUrlForRenderer(url, () => {
+    const active = existingSshDashboard(config, id);
+    return (
+      !!active &&
+      generation === getSshTunnelGeneration(id) &&
+      active.baseUrl === connection.baseUrl &&
+      active.token === connection.token
+    );
+  });
 }
 
 export async function freshDashboardWebSocketUrl(
@@ -807,15 +994,14 @@ export async function freshDashboardWebSocketUrl(
   ) {
     throw new Error("Dashboard transport is disabled.");
   }
-  if (existingOnly && config.mode === "ssh") {
-    const connection = existingSshDashboard(config, connectionId);
-    if (!connection) throw new Error("No active SSH dashboard.");
-    const url = dashboardWsUrl(
-      connection.baseUrl,
-      connection.token,
-      profile ?? connection.profile,
-    );
-    return dashboardWebSocketUrlForRenderer(url);
+  if (config.mode === "ssh") {
+    const id = sshOwner(connectionId);
+    if (!existingOnly) {
+      const status = await getDashboardStatus(profile, id);
+      if (!status.running)
+        throw new Error(status.error || "No active SSH dashboard.");
+    }
+    return sshWebSocketForRenderer(config, id, profile);
   }
   if (config.mode === "remote") {
     const baseUrl = normalizeRemoteDashboardBaseUrl(config.remoteUrl);
@@ -848,17 +1034,50 @@ export async function freshDashboardWebSocketUrl(
 export async function startDashboard(
   profile?: string,
   connectionId?: unknown,
+  expectedRevision?: string,
 ): Promise<DashboardStatus> {
   if (shutdownStarted) return shutdownStatus();
+  if (expectedRevision === undefined)
+    return startConfiguredDashboard(profile, connectionId);
+  if (typeof connectionId !== "string" || !profile)
+    throw new Error("Choose a machine and profile.");
+  const target = { profile, connectionId, revision: expectedRevision };
+  const check = (): void => {
+    const config = assertReviewTarget(target);
+    if (
+      config.mode !== "ssh" &&
+      !(
+        config.mode === "local" &&
+        getActiveConnection().connectionId === connectionId
+      )
+    )
+      throw new Error(
+        "Reconnect a saved SSH machine or the selected Local profile.",
+      );
+  };
+  check();
+  resumeSshDashboard(connectionId);
+  const status = await startConfiguredDashboard(profile, connectionId, true);
+  check();
+  // Review reconnect does not need a loopback URL, a token, or raw logs.
+  return { supported: status.supported, running: status.running };
+}
+
+async function startConfiguredDashboard(
+  profile?: string,
+  connectionId?: unknown,
+  explicitReview = false,
+): Promise<DashboardStatus> {
   const config = getConnectionConfig(connectionId);
   const mode =
     config.mode === "remote" || config.mode === "ssh" ? config.mode : "local";
   if (mode === "remote")
     return getRemoteDashboardStatusForConfig(config, profile);
   if (mode === "ssh") {
-    const inactive = inactiveSshDashboardStatus(config, connectionId);
-    if (inactive) return inactive;
-    return getSshDashboardStatusForConfig(config, profile);
+    const id = sshOwner(connectionId);
+    if (!explicitReview && !canUseSshDashboard(config, id))
+      return inactiveSshDashboardStatus();
+    return getSshDashboardStatusForConfig(config, id, profile);
   }
 
   const resolvedProfile = resolveProfile(profile);

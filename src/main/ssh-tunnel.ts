@@ -4,7 +4,9 @@ import { join } from "path";
 import { existsSync } from "fs";
 import net from "net";
 import http from "http";
+import { sshMachineKey } from "./ssh-identity";
 import { buildSshControlOptions } from "./ssh-options";
+import { stopDashboardProcess } from "./dashboard-process-stop";
 import { HIDDEN_SUBPROCESS_OPTIONS } from "./process-options";
 
 export interface SshConfig {
@@ -14,44 +16,76 @@ export interface SshConfig {
   keyPath: string;
   remotePort: number;
   localPort: number;
+  dockerContainerName?: string;
 }
 
-let tunnelProcess: ChildProcess | null = null;
-let activeConfig: SshConfig | null = null;
-let activeTargetKey: string | null = null;
-let tunnelRunning = false;
-let tunnelStartPromise: Promise<void> | null = null;
-let tunnelStartTargetKey: string | null = null;
-let tunnelGeneration = 0;
+// Named dashboards each own an independent foreground forward. The unnamed
+// slot is reserved for selected-only gateway/Office compatibility callers.
+interface TunnelSlot {
+  generation: number;
+  child?: ChildProcess;
+  target: string;
+  machine: string;
+  port?: number;
+  pending?: { key: string; promise: Promise<void> };
+}
+const slots = new Map<string, TunnelSlot>();
+const stopping = new Set<Promise<boolean>>();
+const temporary = new Set<ChildProcess>();
+const reservedPorts = new Set<number>();
+let nextGeneration = 0;
 let shutdownStarted = false;
+
+function stopOwnedChild(child: ChildProcess): Promise<boolean> {
+  const pending = stopDashboardProcess(child).finally(() =>
+    stopping.delete(pending),
+  );
+  stopping.add(pending);
+  return pending;
+}
 
 /** Quit closes tunnel admission; an ordinary stop still permits a restart. */
 export function beginSshTunnelShutdown(): void {
   shutdownStarted = true;
-  stopSshTunnel();
+  for (const id of slots.keys()) stopSshTunnel(id);
+  for (const child of temporary) stopOwnedChild(child);
+  temporary.clear();
+}
+
+export async function drainSshTunnelShutdown(): Promise<void> {
+  beginSshTunnelShutdown();
+  const results = await Promise.all(stopping);
+  if (results.includes(false))
+    console.warn("[SHUTDOWN] SSH tunnel did not confirm termination.");
 }
 
 function assertTunnelAdmission(): void {
   if (shutdownStarted) throw new Error("Hermes Desktop is shutting down.");
 }
 
-function assertTunnelStartCurrent(generation: number): void {
+function assertCurrent(owner: string, slot: TunnelSlot): void {
   assertTunnelAdmission();
-  if (generation !== tunnelGeneration)
+  if (slots.get(owner) !== slot)
     throw new Error("SSH tunnel start was superseded by another target.");
 }
 
-export function getSshTunnelUrl(): string | null {
-  if (!activeConfig || !tunnelRunning) return null;
-  return `http://127.0.0.1:${activeConfig.localPort}`;
+export function getSshTunnelUrl(
+  owner = "",
+  expected?: SshConfig,
+): string | null {
+  const slot = slots.get(owner);
+  if (!slot || (expected && slot.machine !== sshMachineKey(expected)))
+    return null;
+  const port = slot.port;
+  return port ? `http://127.0.0.1:${port}` : null;
 }
 
-export function getSshTunnelGeneration(): number {
-  return tunnelGeneration;
+export function getSshTunnelGeneration(owner = ""): number {
+  return slots.get(owner)?.generation ?? 0;
 }
 
-export function isSshTunnelActive(): boolean {
-  return tunnelRunning && activeConfig !== null;
+export function isSshTunnelActive(owner = ""): boolean {
+  return !!slots.get(owner)?.port;
 }
 
 function checkHttpPath(
@@ -86,47 +120,41 @@ async function checkTunnelHealth(
   return checkHttpPath(port, "/api/status", timeoutMs);
 }
 
-async function waitForHealth(
-  port: number,
-  timeoutMs: number,
-  generation: number,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() <= deadline) {
-    assertTunnelStartCurrent(generation);
-    const healthy = await checkTunnelHealth(port, 1500);
-    assertTunnelStartCurrent(generation);
-    if (healthy) return;
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  throw new Error(`SSH tunnel health check failed after ${timeoutMs}ms`);
+export async function isSshTunnelHealthy(owner = ""): Promise<boolean> {
+  const slot = slots.get(owner);
+  return (
+    !!slot?.port &&
+    (await checkTunnelHealth(slot.port)) &&
+    slots.get(owner) === slot
+  );
 }
 
-export async function isSshTunnelHealthy(): Promise<boolean> {
-  return activeConfig !== null && tunnelRunning
-    ? checkTunnelHealth(activeConfig.localPort)
-    : false;
-}
-
+// Reserve the port before closing the probe. Concurrent hosts often request
+// the same preferred port, and SSH will not bind until after spawn.
 function findFreePort(preferred: number): Promise<number> {
-  return new Promise((resolve) => {
-    const server = net.createServer();
-    server.listen(preferred, "127.0.0.1", () => {
-      const port = (server.address() as net.AddressInfo).port;
-      server.close(() => resolve(port));
-    });
-    server.on("error", () => {
-      const fallback = net.createServer();
-      fallback.listen(0, "127.0.0.1", () => {
-        const port = (fallback.address() as net.AddressInfo).port;
-        fallback.close(() => resolve(port));
+  return new Promise((resolve, reject) => {
+    const probe = (port: number): void => {
+      const server = net.createServer();
+      server.on("error", (error) => {
+        if (port) probe(0);
+        else reject(error);
       });
-    });
+      server.listen(port, "127.0.0.1", () => {
+        const selected = (server.address() as net.AddressInfo).port;
+        if (reservedPorts.has(selected)) {
+          server.close(() => probe(0));
+          return;
+        }
+        reservedPorts.add(selected);
+        server.close(() => resolve(selected));
+      });
+    };
+    probe(reservedPorts.has(preferred) ? 0 : preferred);
   });
 }
 
 function buildSshArgs(config: SshConfig, localPort: number): string[] {
-  const keyPath = config.keyPath || join(homedir(), ".ssh", "id_rsa");
+  const keyPath = config.keyPath?.trim() || join(homedir(), ".ssh", "id_rsa");
   return [
     "-N",
     "-L",
@@ -135,6 +163,8 @@ function buildSshArgs(config: SshConfig, localPort: number): string[] {
     String(config.port),
     "-i",
     keyPath,
+    "-o",
+    "IdentitiesOnly=yes",
     "-o",
     "StrictHostKeyChecking=accept-new",
     "-o",
@@ -151,227 +181,191 @@ function buildSshArgs(config: SshConfig, localPort: number): string[] {
 }
 
 function tunnelTargetKey(config: SshConfig): string {
-  return [
-    config.host,
-    config.port || 22,
-    config.username,
-    config.keyPath || join(homedir(), ".ssh", "id_rsa"),
-    config.remotePort,
-  ].join("\n");
+  return [sshMachineKey(config), config.remotePort, config.localPort].join(":");
 }
 
-async function startSshTunnelInner(config: SshConfig): Promise<void> {
-  assertTunnelAdmission();
-  stopSshTunnel();
-  const generation = ++tunnelGeneration;
-
+async function launch(
+  config: SshConfig,
+  owner: string,
+  slot: TunnelSlot,
+): Promise<void> {
   const keyPath = config.keyPath?.trim() || join(homedir(), ".ssh", "id_rsa");
   if (!existsSync(keyPath)) {
     throw new Error(`SSH private key file not found at: ${keyPath}`);
   }
-
-  const localPort = await findFreePort(config.localPort || 18642);
-  // Stop may have invalidated this launch while its port was being selected.
-  // No await separates this check from spawning and recording the owned child.
-  assertTunnelStartCurrent(generation);
-  activeConfig = { ...config, localPort };
-  activeTargetKey = tunnelTargetKey(config);
-  tunnelRunning = false;
-
-  let spawnError: Error | null = null;
-
-  const spawnedProcess = spawn("ssh", buildSshArgs(config, localPort), {
-    stdio: "ignore",
-    detached: false,
-    ...HIDDEN_SUBPROCESS_OPTIONS,
-  });
-  tunnelProcess = spawnedProcess;
-
-  spawnedProcess.on("exit", () => {
-    if (tunnelProcess === spawnedProcess) tunnelProcess = null;
-    // With ControlMaster=auto, the spawned SSH process exits immediately
-    // after handing off to the master. The tunnel may still be alive via
-    // the mux master, so check health before declaring it dead. An older
-    // process may exit after a profile/port retarget; never let that stale
-    // callback clear the newer tunnel's global state.
-    checkTunnelHealth(localPort, 2000).then((healthy) => {
-      if (!healthy && generation === tunnelGeneration) {
-        tunnelRunning = false;
-        activeConfig = null;
-        activeTargetKey = null;
-      }
+  const port = await findFreePort(config.localPort || 18642);
+  try {
+    assertCurrent(owner, slot);
+    if (slot.machine !== sshMachineKey(config))
+      throw new Error("SSH credential changed during setup.");
+    const child = spawn("ssh", buildSshArgs(config, port), {
+      stdio: "ignore",
+      detached: false,
+      ...HIDDEN_SUBPROCESS_OPTIONS,
     });
-  });
-
-  spawnedProcess.on("error", (err) => {
-    if (generation !== tunnelGeneration) return;
-    if (tunnelProcess === spawnedProcess) tunnelProcess = null;
-    if (err && "code" in err && err.code === "ENOENT") {
-      spawnError = new Error(
-        "System SSH binary not found on your system PATH. Please ensure an SSH client is installed.",
+    slot.child = child;
+    let failure: Error | undefined;
+    // Multiplexing is disabled for forwards. A dead child cannot own a
+    // healthy-looking endpoint, even if another process acquired its port.
+    const lost = (error: Error): void => {
+      failure = error;
+      if (slots.get(owner) === slot) slots.delete(owner);
+    };
+    child.once("exit", () => lost(new Error("SSH tunnel process exited.")));
+    child.once("error", (error: NodeJS.ErrnoException) => {
+      lost(
+        error.code === "ENOENT"
+          ? new Error(
+              "System SSH binary not found on your system PATH. Please ensure an SSH client is installed.",
+            )
+          : error,
       );
-    } else {
-      spawnError = err;
-    }
-    tunnelRunning = false;
-    activeConfig = null;
-    activeTargetKey = null;
-  });
-
-  try {
-    // Poll for both port readiness and checking if spawnError was set
-    const deadline = Date.now() + 12000;
-    while (Date.now() <= deadline) {
-      assertTunnelStartCurrent(generation);
-      if (spawnError) throw spawnError;
-
-      const portOpen = await new Promise<boolean>((resolve) => {
-        const socket = net.connect(localPort, "127.0.0.1", () => {
-          socket.destroy();
-          resolve(true);
-        });
-        socket.on("error", () => {
-          socket.destroy();
-          resolve(false);
-        });
-      });
-
-      assertTunnelStartCurrent(generation);
-      if (portOpen) break;
-
-      await new Promise((resolve) => setTimeout(resolve, 400));
-    }
-
-    if (spawnError) throw spawnError;
-
-    assertTunnelStartCurrent(generation);
-    tunnelRunning = true;
-    await waitForHealth(localPort, 20000, generation);
-  } catch (err) {
-    if (generation === tunnelGeneration) stopSshTunnel();
-    throw err;
-  }
-}
-
-export async function startSshTunnel(config: SshConfig): Promise<void> {
-  assertTunnelAdmission();
-  const requestedTargetKey = tunnelTargetKey(config);
-  if (tunnelStartPromise) {
-    const pendingPromise = tunnelStartPromise;
-    const pendingTargetKey = tunnelStartTargetKey;
-    try {
-      await pendingPromise;
-    } catch (err) {
+    });
+    const check = (): void => {
       assertTunnelAdmission();
-      if (pendingTargetKey === requestedTargetKey) throw err;
+      if (failure) throw failure;
+      assertCurrent(owner, slot);
+    };
+    const deadline = Date.now() + 32000;
+    while (Date.now() <= deadline) {
+      check();
+      const healthy = await checkTunnelHealth(port, 1500);
+      check();
+      if (healthy) {
+        if (slot.machine !== sshMachineKey(config))
+          throw new Error("SSH credential changed during setup.");
+        slot.port = port;
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500));
     }
-    assertTunnelAdmission();
-    if (isSshTunnelActive() && activeTargetKey === requestedTargetKey) {
-      return;
-    }
-    return startSshTunnel(config);
-  }
-
-  const startPromise = startSshTunnelInner(config);
-  tunnelStartPromise = startPromise;
-  tunnelStartTargetKey = requestedTargetKey;
-  try {
-    await startPromise;
+    throw new Error("SSH tunnel health check failed after 32000ms");
   } finally {
-    if (tunnelStartPromise === startPromise) {
-      tunnelStartPromise = null;
-      tunnelStartTargetKey = null;
-    }
+    reservedPorts.delete(port);
   }
 }
 
-export function stopSshTunnel(): void {
-  tunnelGeneration++;
-  if (tunnelProcess && !tunnelProcess.killed) {
-    tunnelProcess.kill("SIGTERM");
+export async function startSshTunnel(
+  config: SshConfig,
+  owner = "",
+): Promise<void> {
+  assertTunnelAdmission();
+  const key = tunnelTargetKey(config);
+  const previous = slots.get(owner);
+  if (previous?.pending) {
+    if (previous.pending.key === key) return previous.pending.promise;
+    // Keep retargets on the same owner ordered. A stopped launch must not
+    // later resurrect its queued requests.
+    await previous.pending.promise;
+    assertCurrent(owner, previous);
   }
-  tunnelRunning = false;
-  activeConfig = null;
-  activeTargetKey = null;
+  stopSshTunnel(owner);
+  const slot: TunnelSlot = {
+    generation: ++nextGeneration,
+    target: key,
+    machine: sshMachineKey(config),
+  };
+  slots.set(owner, slot);
+  const promise = launch(config, owner, slot);
+  slot.pending = { key, promise };
+  try {
+    await promise;
+    assertCurrent(owner, slot);
+  } catch (error) {
+    if (slots.get(owner) === slot) stopSshTunnel(owner);
+    throw error;
+  } finally {
+    slot.pending = undefined;
+  }
 }
 
-export async function ensureSshTunnel(config: SshConfig): Promise<void> {
+export function stopSshTunnel(owner = ""): Promise<boolean> {
+  const slot = slots.get(owner);
+  slots.delete(owner);
+  return slot?.child ? stopOwnedChild(slot.child) : Promise.resolve(true);
+}
+
+export async function ensureSshTunnel(
+  config: SshConfig,
+  owner = "",
+): Promise<void> {
   assertTunnelAdmission();
-  if (
-    isSshTunnelActive() &&
-    activeTargetKey === tunnelTargetKey(config) &&
-    (await isSshTunnelHealthy())
-  ) {
-    assertTunnelAdmission();
-    return;
+  const slot = slots.get(owner);
+  if (slot?.port && slot.target === tunnelTargetKey(config)) {
+    const healthy = await checkTunnelHealth(slot.port);
+    assertCurrent(owner, slot);
+    if (healthy) return;
   }
-  assertTunnelAdmission();
-  await startSshTunnel(config);
+  await startSshTunnel(config, owner);
 }
 
 // Test SSH reachability + hermes health endpoint through a temporary tunnel
 export function testSshConnection(config: SshConfig): Promise<boolean> {
+  if (shutdownStarted) return Promise.resolve(false);
   return findFreePort(config.localPort || 19642)
-    .then(
-      (localPort) =>
-        new Promise<boolean>((resolve) => {
-          const args = buildSshArgs(config, localPort);
-          const proc = spawn("ssh", args, {
-            stdio: "ignore",
-            ...HIDDEN_SUBPROCESS_OPTIONS,
+    .then((localPort) =>
+      new Promise<boolean>((resolve) => {
+        assertTunnelAdmission();
+        const args = buildSshArgs(config, localPort);
+        const proc = spawn("ssh", args, {
+          stdio: "ignore",
+          ...HIDDEN_SUBPROCESS_OPTIONS,
+        });
+
+        temporary.add(proc);
+        let done = false;
+        const finish = (result: boolean): void => {
+          if (done) return;
+          done = true;
+          clearTimeout(timeout);
+          if (temporary.delete(proc)) stopOwnedChild(proc);
+          resolve(result && !shutdownStarted);
+        };
+
+        proc.on("error", () => finish(false));
+        proc.on("exit", () => finish(false));
+
+        const timeout = setTimeout(() => finish(false), 20000);
+
+        // Poll until the tunnel port is reachable, then accept either the
+        // legacy API health endpoint or the dashboard status endpoint used by
+        // dashboard-over-SSH.
+        const deadline = Date.now() + 15000;
+        async function poll(): Promise<void> {
+          if (done) return;
+          const portOpen = await new Promise<boolean>((res) => {
+            const s = net.connect(localPort, "127.0.0.1", () => {
+              s.destroy();
+              res(true);
+            });
+            s.on("error", () => {
+              s.destroy();
+              res(false);
+            });
           });
 
-          let done = false;
-          const finish = (result: boolean): void => {
-            if (done) return;
-            done = true;
-            proc.kill("SIGTERM");
-            resolve(result);
-          };
-
-          proc.on("error", () => finish(false));
-
-          const timeout = setTimeout(() => finish(false), 20000);
-
-          // Poll until the tunnel port is reachable, then accept either the
-          // legacy API health endpoint or the dashboard status endpoint used by
-          // dashboard-over-SSH.
-          const deadline = Date.now() + 15000;
-          async function poll(): Promise<void> {
-            if (done) return;
-            const portOpen = await new Promise<boolean>((res) => {
-              const s = net.connect(localPort, "127.0.0.1", () => {
-                s.destroy();
-                res(true);
-              });
-              s.on("error", () => {
-                s.destroy();
-                res(false);
-              });
-            });
-
-            if (!portOpen) {
-              if (Date.now() > deadline) {
-                clearTimeout(timeout);
-                finish(false);
-                return;
-              }
-              setTimeout(poll, 400);
-              return;
-            }
-
-            const healthy = await checkTunnelHealth(localPort, 3000);
-            clearTimeout(timeout);
-            finish(healthy);
-          }
-
-          setTimeout(() => {
-            poll().catch(() => {
+          if (!portOpen) {
+            if (Date.now() > deadline) {
               clearTimeout(timeout);
               finish(false);
-            });
-          }, 600);
-        }),
+              return;
+            }
+            setTimeout(poll, 400);
+            return;
+          }
+
+          const healthy = await checkTunnelHealth(localPort, 3000);
+          clearTimeout(timeout);
+          finish(healthy);
+        }
+
+        setTimeout(() => {
+          poll().catch(() => {
+            clearTimeout(timeout);
+            finish(false);
+          });
+        }, 600);
+      }).finally(() => reservedPorts.delete(localPort)),
     )
     .catch(() => false);
 }
