@@ -58,8 +58,41 @@ export function highlightChatMatch(
   sourceCount: number,
 ): () => void {
   if (typeof Highlight === "undefined" || !CSS.highlights) return () => {};
-  const walker = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT);
   const pattern = literalPattern(query);
+  const repaint = (): Range | undefined =>
+    paintChatMatch(bubble, pattern, ordinal, sourceCount);
+  const current = repaint();
+  if (current) {
+    const viewport = bubble.closest(".chat-messages");
+    const rect = current.getBoundingClientRect();
+    if (viewport && rect.height) {
+      const view = viewport.getBoundingClientRect();
+      viewport.scrollTop +=
+        rect.top + rect.height / 2 - view.top - view.height / 2;
+    }
+  }
+  // Lazy Markdown and syntax highlighting can replace the text nodes after
+  // navigation. Rebuild ranges in this bubble without moving the reader.
+  const observer = new MutationObserver(repaint);
+  observer.observe(bubble, {
+    childList: true,
+    characterData: true,
+    subtree: true,
+  });
+  return () => {
+    observer.disconnect();
+    CSS.highlights.delete("chat-find");
+    CSS.highlights.delete("chat-find-current");
+  };
+}
+
+function paintChatMatch(
+  bubble: HTMLElement,
+  pattern: RegExp,
+  ordinal: number,
+  sourceCount: number,
+): Range | undefined {
+  const walker = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT);
   const highlights = new Highlight();
   let current: Range | undefined;
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -86,16 +119,8 @@ export function highlightChatMatch(
   CSS.highlights.set("chat-find", highlights);
   if (current) {
     CSS.highlights.set("chat-find-current", new Highlight(current));
-    const viewport = bubble.closest(".chat-messages");
-    const rect = current.getBoundingClientRect();
-    if (viewport && rect.height) {
-      const view = viewport.getBoundingClientRect();
-      viewport.scrollTop +=
-        rect.top + rect.height / 2 - view.top - view.height / 2;
-    }
-  }
-  return () => {
-    CSS.highlights.delete("chat-find");
+  } else {
     CSS.highlights.delete("chat-find-current");
-  };
+  }
+  return current;
 }

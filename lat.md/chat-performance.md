@@ -171,10 +171,14 @@ The profile did expose a redundant network request rather than retained objects.
 
 Ctrl+F or Cmd+F searches user and assistant message source in the active conversation. Enter and Shift+Enter cycle through literal, case-insensitive matches, including earlier rows outside the transcript window.
 
-[[src/renderer/src/screens/Chat/chatSearch.ts#findChatMatch]] excludes tool results, transient command loaders and non-bubble rows. [[src/renderer/src/screens/Chat/MessageList.tsx#MessageList]] includes the selected row in the rendered window. Search pauses following before scrolling and leaves **Jump to latest** available.
+[[src/renderer/src/screens/Chat/chatSearch.ts#findChatMatch]] excludes tool results, transient command loaders and non-bubble rows. [[src/renderer/src/screens/Chat/MessageList.tsx#MessageList]] previews an older match above the history control while keeping the normal transcript window and pending interactions mounted. Only explicit history expansion grows the window during a preview. Search pauses following before scrolling and leaves **Jump to latest** available.
 
 [[src/renderer/src/screens/Chat/chatSearch.ts#highlightChatMatch]] paints text ranges in the current bubble without changing the Markdown tree or clipboard selection. A marked source excerpt also reveals matched Markdown syntax that has no visible text. Escape closes search and returns to the composer with its existing draft.
 
 ### Focus during streaming
 
-Completing a response leaves focus in the search bar so Enter continues to navigate matches and cannot send an unsent draft. A visible modal takes precedence over the Find shortcut.
+When a reply finishes, search keeps focus so Enter navigates without sending a draft. Visible modals take precedence over Find. During IME composition, Enter and Escape stay with the input method.
+
+### Dynamic message highlighting
+
+When syntax coloring replaces the selected message’s text nodes, search refreshes its highlights without scrolling again. Closing search or navigating away disconnects the observer and removes the ranges.

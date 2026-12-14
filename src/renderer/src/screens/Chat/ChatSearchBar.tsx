@@ -1,5 +1,6 @@
 import type { ChatMatch } from "./chatSearch";
-import { memo, useEffect } from "react";
+import { memo, useEffect, useRef } from "react";
+import { isImeComposing } from "./keyboard";
 import { Search, X, ChevronUp, ChevronDown } from "lucide-react";
 import { useI18n } from "../../components/useI18n";
 
@@ -27,6 +28,7 @@ export const ChatSearchBar = memo(function ChatSearchBar({
   onNext,
 }: ChatSearchBarProps): React.JSX.Element {
   const { t } = useI18n();
+  const composing = useRef(false);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -34,7 +36,7 @@ export const ChatSearchBar = memo(function ChatSearchBar({
   }, [inputRef]);
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLDivElement>): void {
-    if (e.nativeEvent.isComposing) return;
+    if (composing.current || isImeComposing(e)) return;
     if (e.key === "Escape") {
       e.stopPropagation();
       e.preventDefault();
@@ -62,6 +64,12 @@ export const ChatSearchBar = memo(function ChatSearchBar({
         className="chat-search-input"
         placeholder={t("chat.searchPlaceholder")}
         value={query}
+        onCompositionStart={() => {
+          composing.current = true;
+        }}
+        onCompositionEnd={() => {
+          composing.current = false;
+        }}
         onChange={(e) => onQueryChange(e.target.value)}
       />
       {match && (

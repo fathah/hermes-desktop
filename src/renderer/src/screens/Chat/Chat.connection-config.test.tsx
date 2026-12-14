@@ -1329,7 +1329,7 @@ it("finds repeated Markdown matches across the transcript window and keeps the d
           callId: "call",
           name: "example",
         },
-        ...Array.from({ length: 104 }, (_, i) => ({
+        ...Array.from({ length: 1004 }, (_, i) => ({
           id: "row-" + i,
           role: "agent" as const,
           content: "other row",
@@ -1364,6 +1364,21 @@ it("finds repeated Markdown matches across the transcript window and keeps the d
   expect(
     view.container.querySelector(".chat-search-excerpt mark"),
   ).toHaveTextContent("Target");
+  expect(
+    view.container.querySelectorAll("[data-chat-message-id]"),
+  ).toHaveLength(101);
+  expect(
+    view.container.querySelector('[data-chat-message-id="row-500"]'),
+  ).toBeNull();
+  expect(
+    view.container.querySelector('[data-chat-message-id="last"]'),
+  ).toBeInTheDocument();
+  fireEvent.compositionStart(input);
+  fireEvent.keyDown(input, { key: "Enter", isComposing: false });
+  fireEvent.keyDown(input, { key: "Escape", isComposing: false });
+  fireEvent.compositionEnd(input);
+  fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+  expect(screen.getByText("1/3")).toBeVisible();
   fireEvent.keyDown(input, { key: "Enter" });
   expect(screen.getByText("2/3")).toBeVisible();
   expect(
