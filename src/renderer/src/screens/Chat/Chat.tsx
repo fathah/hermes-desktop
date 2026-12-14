@@ -1069,7 +1069,14 @@ function Chat({
         return;
       }
       if (isLoading) {
-        if (attachments.length === 0 && (await enqueueOnAgent(text))) return;
+        // Local drafts drain after the Agent queue. Keep their follow-ups
+        // behind them even when the follow-up itself has no attachments.
+        if (
+          queueRef.current.length === 0 &&
+          attachments.length === 0 &&
+          (await enqueueOnAgent(text))
+        )
+          return;
         queueRef.current.push({ text, attachments });
         setQueuedMessages([...queueRef.current]);
         return;

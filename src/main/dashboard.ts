@@ -764,9 +764,22 @@ export function existingDashboardReader(
   };
   const connection = current();
   if (!connection) return;
+  // An SSH status probe rebuilds the WebSocket connection even when the
+  // authenticated HTTP endpoint serving this profile-scoped read is unchanged.
+  const ssh = config.mode === "ssh" ? readySshDashboard : undefined;
   const check = (): void => {
-    if (current() !== connection)
-      throw new Error("Agent dashboard changed. Reload history.");
+    const active = current();
+    if (active === connection) return;
+    if (
+      ssh &&
+      active &&
+      readySshDashboard?.tunnelGeneration === ssh.tunnelGeneration &&
+      readySshDashboard.revision === ssh.revision &&
+      active.baseUrl === connection.baseUrl &&
+      active.token === connection.token
+    )
+      return;
+    throw new Error("Agent dashboard changed. Reload history.");
   };
   return async (path) => {
     check();

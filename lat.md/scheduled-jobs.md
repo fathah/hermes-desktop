@@ -52,7 +52,7 @@ An isolated v1.0.3 check seeded completed sessions and delivery outcomes in Agen
 
 Local and SSH history can read the selected profile's existing authenticated dashboard without starting a process or changing the tunnel. Direct Remote retains its own authenticated request path.
 
-[[src/main/dashboard.ts#existingDashboardReader]] captures the current managed process or verified SSH endpoint for the entire read. Each request checks that the owner still matches, including the tunnel generation, settings and active connection. An unavailable SSH dashboard leaves history unsupported.
+[[src/main/dashboard.ts#existingDashboardReader]] captures the current managed process or verified SSH endpoint for the entire read. A successful SSH status refresh preserves pending reads while the active connection, tunnel generation, settings, URL and session token remain unchanged. An unavailable SSH dashboard leaves history unsupported.
 
 Local saved output files have no execution IDs. They retain the bounded file reader with regular-file checks, symlink refusal and a 200,000-character output cap. They appear separately when the local Agent returns sessions and remain accessible without a running dashboard.
 
@@ -206,6 +206,10 @@ Local and SSH history share the selected profile across membership and output re
 
 Local session outcomes never transfer to similarly named output files. Files remain readable when the dashboard becomes unavailable.
 
+### History during SSH status refresh
+
+An HTTP history reply held across a successful SSH status refresh remains valid for the same dashboard. A new token, settings revision or tunnel generation invalidates it even at the same URL.
+
 ### History tunnel replacement
 
 A real HTTP fixture verifies session-token authentication on the existing tunnel and rejects both in-flight and subsequent reads when the tunnel generation changes.
@@ -275,3 +279,11 @@ Private settings changed while a real proxy discovery reply is pending revoke th
 Local and named-profile SSH job creation pass schedule and prompt after an option delimiter. A prompt such as `--help` remains task text instead of producing a false successful help exit.
 
 [[src/main/cronjobs.ts#createCronJob]] places name and delivery options before the delimiter. [[tests/cronjobs.test.ts]] always asserts captured argument arrays for option-looking prompts. When Python is available, additional argparse execution verifies the same contract; only those execution checks skip when Python is absent.
+
+## Unicode history limits
+
+Run-output and preview limits preserve complete Unicode characters. Local reads retain enough overflow to report truncation accurately even when an omitted character occupies two UTF-16 units.
+
+[[src/main/cronjobs.ts#runTextPrefix]] is shared by local previews and local/remote output clipping. [[src/main/cronjobs.history.test.ts]] verifies split-boundary removal, intact characters at the exact limit and correct overflow flags.
+
+The local output read reserves two extra UTF-16 units so trimming a split surrogate pair cannot hide the fact that the file exceeds the display limit.

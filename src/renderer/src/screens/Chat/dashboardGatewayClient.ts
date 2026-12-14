@@ -570,7 +570,7 @@ export class DashboardGatewayClient {
         event = {
           ...event,
           type: event.type.replace(".settled", ".expire"),
-          payload: { request_id: promptId },
+          payload: { request_id: promptId, settled: true },
         };
       } else if (
         (event.type === "approval.request" ||
@@ -863,12 +863,15 @@ export class DashboardGatewayClient {
         )
           this.sessions.delete(sessionId);
       }
-      if (
-        pending.method === "approval.respond" &&
-        result.status === "resolved"
-      ) {
-        pending.resolve({ ...result, resolved: 1 });
-        return;
+      if (result.status === "resolved") {
+        if (pending.method === "approval.respond") {
+          pending.resolve({ ...result, resolved: 1 });
+          return;
+        }
+        if (pending.method === "clarify.respond") {
+          pending.resolve({ ...result, status: "ok" });
+          return;
+        }
       }
     }
     if (

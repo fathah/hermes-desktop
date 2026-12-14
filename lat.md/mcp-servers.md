@@ -21,9 +21,9 @@ The `McpLogo` component shows a logo, source first: the community registry's ico
 
 Registry icons are Iconify-style SVGs — many monochrome (`fill="currentColor"`). Rather than fetch + inline them to theme the colour, `McpLogo` follows the registry's own web UI (`EntryIcon`): render a plain `<img>` on a **white tile in both themes**, so black single-colour glyphs stay legible (they'd vanish on a dark tile) and colour logos keep their colours. This needs no main-process fetch — `<img>` loads directly under CSP `img-src https:`; the generic glyph fallback keeps the normal dark tile. Since the icons are immutable content-addressed assets, [[src/main/app/start.ts#startMainProcess]]'s `onHeadersReceived` rewrites their `Cache-Control` to `max-age=31536000, immutable`, so each is fetched at most once and served from the on-disk HTTP cache across restarts.
 
-## SSH dashboard profile routing
+## SSH profile routing
 
-MCP reads and writes through a machine-wide SSH dashboard carry the selected profile as an explicit query parameter. The default profile is sent explicitly when no named profile is selected.
+MCP reads and writes through a machine-wide SSH dashboard carry the selected profile as an explicit query parameter. Sending `profile=default` explicitly prevents an unqualified request from inheriting a different active profile.
 
 ## Dashboard MCP editing
 

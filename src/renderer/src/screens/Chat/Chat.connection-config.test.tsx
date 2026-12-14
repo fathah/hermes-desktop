@@ -15,6 +15,7 @@ vi.mock("../../components/useI18n", () => {
   return { useI18n: () => ({ t }) };
 });
 const gateway = vi.hoisted(() => ({
+  shared: false,
   clients: [] as Array<{
     onEvent?: (event: unknown) => void;
     closed: boolean;
@@ -30,6 +31,7 @@ vi.mock("./dashboardGatewayClient", () => ({
   DashboardGatewayClient: class {
     activateServerRequests = vi.fn();
     connected = true;
+    usesSessionAuthority = gateway.shared;
     owner: {
       onEvent?: (event: unknown) => void;
       closed: boolean;
@@ -193,6 +195,7 @@ async function fixture(transport: "dashboard" | "auto" = "dashboard"): Promise<{
 beforeEach(() => {
   localStorage.clear();
   localStorage.setItem("hermes-follow-x-dismissed", "true");
+  gateway.shared = false;
   gateway.clients.length = 0;
   gateway.request.mockReset();
   vi.stubGlobal(
@@ -570,6 +573,51 @@ it.each(["send", "quick ask", "background command"])(
     expect(f.api.sendMessage).not.toHaveBeenCalled();
   },
 );
+
+// @lat: [[server-requests#Shared gateway input queue#Mixed queue order]]
+it("drains a pasted attachment before its text follow-up on a busy shared gateway", async () => {
+  await fixture();
+  gateway.shared = true;
+  const ordinary = gateway.request.getMockImplementation()!;
+  gateway.request.mockImplementation((method, params) =>
+    method === "file.attach"
+      ? { attached: true, ref_text: "@notes.txt" }
+      : ordinary(method, params),
+  );
+  renderChat();
+  await send();
+  const box = screen.getByPlaceholderText("chat.typeMessage");
+  const file = new File(["notes"], "notes.txt", { type: "text/plain" });
+  fireEvent.paste(box, {
+    clipboardData: { items: [{ kind: "file", getAsFile: () => file }] },
+  });
+  await screen.findByRole("button", { name: "Remove notes.txt" });
+  for (const text of ["read the notes", "summarize them"]) {
+    fireEvent.change(box, { target: { value: text } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(box).toHaveValue(""));
+  }
+  const submissions = (): string[] =>
+    gateway.request.mock.calls
+      .filter(([method]) => method === "prompt.submit")
+      .map(([, params]) => params.text);
+  expect(submissions()).toEqual(["new prompt"]);
+  await complete();
+  await waitFor(() =>
+    expect(submissions()).toEqual([
+      "new prompt",
+      "@notes.txt\n\nread the notes",
+    ]),
+  );
+  await complete("notes received");
+  await waitFor(() =>
+    expect(submissions()).toEqual([
+      "new prompt",
+      "@notes.txt\n\nread the notes",
+      "summarize them",
+    ]),
+  );
+});
 
 // @lat: [[remote-profiles#Tests#Refused queued submissions remain recoverable]]
 it("restores a queued prompt when private authority refuses its drain", async () => {

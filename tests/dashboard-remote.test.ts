@@ -125,6 +125,7 @@ async function readinessServer(
   sessions: ReadinessReply,
   profiles: ReadinessReply = { status: 200 },
   websocket = true,
+  onHistory?: (res: http.ServerResponse) => void,
 ): Promise<{
   url: string;
   seen: Array<{ path: string; token: string | string[] | undefined }>;
@@ -137,6 +138,7 @@ async function readinessServer(
     const path = req.url || "/";
     const token = req.headers["x-hermes-session-token"];
     seen.push({ path, token });
+    if (onHistory && path.startsWith("/api/cron/")) return onHistory(res);
     const reply =
       path === "/api/sessions?limit=1"
         ? sessions
@@ -600,6 +602,53 @@ describe("connection-scoped dashboard status", () => {
       error: expect.stringContaining("one SSH tunnel"),
     });
   });
+
+  // @lat: [[scheduled-jobs#Test specifications#History during SSH status refresh]]
+  it.each(["unchanged", "token", "settings", "tunnel"])(
+    "checks an in-flight SSH history read after a successful status probe (%s)",
+    async (change) => {
+      let received!: (res: http.ServerResponse) => void;
+      const response = new Promise<http.ServerResponse>((resolve) => {
+        received = resolve;
+      });
+      const { url } = await readinessServer(
+        { status: 200 },
+        { status: 200 },
+        true,
+        received,
+      );
+      expect((await transportStatus("ssh", url)).running).toBe(true);
+      const settings = configMocks.getConnectionConfig();
+      const read = existingDashboardReader(
+        settings,
+        "work",
+        "connection-active",
+      )!;
+      const pending = read("/api/cron/jobs/job1/runs?profile=work");
+      const res = await response;
+      if (change === "token")
+        sshMocks.ensureDashboard.mockResolvedValue({
+          port: 9119,
+          token: "rotated",
+        });
+      if (change === "settings")
+        configMocks.getConnectionConfig.mockReturnValue({
+          ...settings,
+          ssh: { ...settings.ssh, username: "other" },
+        });
+      if (change === "tunnel")
+        sshMocks.tunnelGeneration.mockReturnValue(
+          sshMocks.tunnelGeneration() + 1,
+        );
+      const status = await getDashboardStatus("work", "connection-active");
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end('{"runs":[]}');
+      expect(status.running).toBe(true);
+      if (change === "unchanged")
+        await expect(pending).resolves.toEqual({ runs: [] });
+      else await expect(pending).rejects.toThrow("dashboard changed");
+    },
+  );
 
   // @lat: [[scheduled-jobs#Test specifications#History tunnel replacement]]
   it("reads through the authenticated SSH tunnel and discards replies across a tunnel replacement", async () => {

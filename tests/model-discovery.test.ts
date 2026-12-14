@@ -229,7 +229,7 @@ describe("model-discovery", () => {
           undefined,
         ),
       ).toEqual({
-        models: ["MiniMax-M3.1-Flash", "MiniMax-M3"],
+        models: ["MiniMax-M3.1-Flash", "MiniMax-M4", "MiniMax-M3"],
         status: "unsupported",
         cached: false,
       });

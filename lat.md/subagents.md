@@ -31,7 +31,7 @@ Expanding a row reveals the child's own stream, its live output tail (`subagent.
 
 [[src/renderer/src/screens/Chat/hooks/useDashboardChatTransport.ts]] intercepts `subagent.*` events before they reach the message-stream adapter (they never append to the transcript) and keys the roster by the durable session id the chat is showing.
 
-The roster RPCs (`subagent.list`, `subagent.steer`, `subagent.interrupt`, `subagent.tail`) are bound to this conversation's runtime session, so a control can never address whichever session happens to be active. `list` answers empty only for a new conversation. Reopened conversations use the Agent’s lazy watch resume for roster reads and controls without sending a message, auto-continuing an interrupted turn or creating a replacement conversation. Connection, profile, revision and conversation changes reject late resumes.
+The roster RPCs (`subagent.list`, `subagent.steer`, `subagent.interrupt`, `subagent.tail`) are bound to this conversation's runtime session, so a control can never address whichever session happens to be active. `list` answers empty only for a new conversation. Reopening a conversation resumes its roster without sending a message or creating a replacement conversation. Standalone dashboards use lazy watch mode. Shared gateways reject the `lazy` parameter and return the [[server-requests#Shared gateway input queue|pending queue]] with the session snapshot. Connection, profile, revision and conversation changes reject late resumes.
 
 ## Agent restart recovery
 
@@ -104,3 +104,7 @@ Leaving a conversation invalidates a pending child control even if the same dura
 ### Continued attempts
 
 A later Agent attempt can reuse the same child ID after restart. Old snapshots cannot revive the prior attempt, and old completion frames cannot stop the restored row.
+
+### Held queue on reopen
+
+Opening a saved chat on a shared gateway restores queued messages and the held state directly from the resume response. The user can resume the queue without submitting another prompt or waiting for a later event.
