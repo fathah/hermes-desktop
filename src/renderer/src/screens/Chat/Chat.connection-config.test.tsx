@@ -1310,3 +1310,109 @@ it("actual Chat observes its transcript and exposes Jump to latest only while re
   expect(observer.disconnected).toBe(true);
   vi.unstubAllGlobals();
 });
+
+// @lat: [[chat-performance#In-session search]]
+it("finds repeated Markdown matches across the transcript window and keeps the draft", async () => {
+  await fixture();
+  const view = render(
+    <Chat
+      runId="search"
+      connectionId="a"
+      profile="work"
+      initialMessages={[
+        { id: "early", role: "user", content: "**Target** and TARGET" },
+        {
+          id: "tool",
+          role: "agent",
+          kind: "tool_result",
+          content: "Target",
+          callId: "call",
+          name: "example",
+        },
+        ...Array.from({ length: 104 }, (_, i) => ({
+          id: "row-" + i,
+          role: "agent" as const,
+          content: "other row",
+        })),
+        { id: "last", role: "agent", content: "A **target** response" },
+      ]}
+    />,
+  );
+  await waitFor(() =>
+    expect(gateway.request).toHaveBeenCalledWith(
+      "commands.catalog",
+      expect.anything(),
+    ),
+  );
+  const draft = screen.getByPlaceholderText("chat.typeMessage");
+  fireEvent.change(draft, { target: { value: "draft text" } });
+  expect(
+    view.container.querySelector('[data-chat-message-id="early"]'),
+  ).toBeNull();
+  fireEvent.keyDown(draft, { key: "f", ctrlKey: true });
+  const input = screen.getByRole("searchbox");
+  expect(input).toHaveFocus();
+  fireEvent.change(input, { target: { value: "not found" } });
+  fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+  expect(screen.getByText("chat.searchNoMatch")).toBeVisible();
+  expect(screen.getByTitle("chat.searchPrev")).toBeDisabled();
+  fireEvent.change(input, { target: { value: "target" } });
+  expect(screen.getByText("1/3")).toBeVisible();
+  expect(
+    view.container.querySelector('[data-chat-message-id="early"] strong'),
+  ).toHaveTextContent("Target");
+  expect(
+    view.container.querySelector(".chat-search-excerpt mark"),
+  ).toHaveTextContent("Target");
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(screen.getByText("2/3")).toBeVisible();
+  expect(
+    view.container.querySelector(".chat-search-excerpt mark"),
+  ).toHaveTextContent("TARGET");
+  fireEvent.click(screen.getByTitle("chat.searchNext"));
+  expect(screen.getByText("3/3")).toBeVisible();
+  expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts.at(-1)).toBe(
+    view.container.querySelector('[data-chat-message-id="last"]'),
+  );
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(screen.getByText("1/3")).toBeVisible();
+  fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+  expect(screen.getByText("3/3")).toBeVisible();
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(draft).toHaveValue("draft text");
+  expect(draft).toHaveFocus();
+});
+
+it("only opens find on the active run and treats query punctuation literally", async () => {
+  await fixture();
+  const chat = (active: boolean): React.JSX.Element => (
+    <Chat
+      runId="tab"
+      connectionId="a"
+      active={active}
+      initialMessages={[
+        {
+          id: "one",
+          role: "agent",
+          content: "[docs](https://example.com/a.b) axb",
+        },
+      ]}
+    />
+  );
+  const view = render(chat(false));
+  fireEvent.keyDown(window, { key: "f", metaKey: true });
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  view.rerender(chat(true));
+  fireEvent.keyDown(window, { key: "f", metaKey: true });
+  const input = screen.getByRole("searchbox");
+  fireEvent.change(input, { target: { value: "a.b" } });
+  expect(screen.getByText("1/1")).toBeVisible();
+  expect(
+    view.container.querySelector(".chat-search-excerpt mark"),
+  ).toHaveTextContent("a.b");
+  fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+  expect(input).toBeVisible();
+  fireEvent.click(screen.getByTitle("chat.searchClose"));
+  expect(screen.queryByRole("searchbox")).toBeNull();
+});

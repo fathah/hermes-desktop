@@ -166,3 +166,11 @@ Renderer memory changes require real Chromium heap evidence before a retention f
 Issue #883 was profiled with production `MessageRow`/`AgentMarkdown` rendering and heap snapshots at baseline, 5 table-heavy turns, 50 turns, and after unmount. Used heap rose from 2.50 MB to 6.68 MB while 17,169 transcript nodes were live, then fell to 4.05 MB and 19 nodes after unmount. Detached-node count stayed flat at five after content was mounted and after unmount, so the run did not reproduce a detached DOM leak; the growth was live transcript DOM.
 
 The profile did expose a redundant network request rather than retained objects. [[src/renderer/src/screens/Chat/hooks/useDashboardChatTransport.ts#useDashboardChatTransport]] now reuses the first `model.options` response when no slash command changed model state, while retaining the second read after `slash.exec` because commands can mutate the active model. [[src/renderer/src/screens/Chat/hooks/useDashboardChatTransport.test.tsx]] protects the one-read path.
+
+## In-session search
+
+Ctrl+F or Cmd+F searches user and assistant message source in the active conversation. Enter and Shift+Enter cycle through literal, case-insensitive matches, including earlier rows outside the transcript window.
+
+[[src/renderer/src/screens/Chat/chatSearch.ts#findChatMatch]] excludes tool results, transient command loaders and non-bubble rows. [[src/renderer/src/screens/Chat/MessageList.tsx#MessageList]] includes the selected row in the rendered window. Search pauses following before scrolling and leaves **Jump to latest** available.
+
+[[src/renderer/src/screens/Chat/chatSearch.ts#highlightChatMatch]] paints text ranges in the current bubble without changing the Markdown tree or clipboard selection. A marked source excerpt also reveals matched Markdown syntax that has no visible text. Escape closes search and returns to the composer with its existing draft.

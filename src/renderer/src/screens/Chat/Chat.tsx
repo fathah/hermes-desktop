@@ -1,8 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import toast from "react-hot-toast";
 import { Zap, Globe } from "lucide-react";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { ChatEmptyState } from "./ChatEmptyState";
+import { ChatSearchBar } from "./ChatSearchBar";
+import { findChatMatch, highlightChatMatch } from "./chatSearch";
 import { MessageList } from "./MessageList";
 import { ModelPicker } from "./ModelPicker";
 import { ReasoningEffortPicker } from "./ReasoningEffortPicker";
@@ -305,6 +314,11 @@ function Chat({
     };
   }, []);
   const [queuedMessages, setQueuedMessages] = useState<QueuedMessage[]>([]);
+  // Session search (Ctrl+F / Cmd+F)
+  const searchInput = useRef<HTMLInputElement>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchMatchIndex, setSearchMatchIndex] = useState(0);
   const activeTurnRef = useRef<ActiveTurn | null>(null);
   const dashboardChatEnabled = dashboardChatEnabledForConnection(
     import.meta.env.VITE_HERMES_DESKTOP_DASHBOARD_CHAT,
@@ -463,17 +477,23 @@ function Chat({
     };
   }, [connectionId, setConnectionAuthority]);
 
-  const { containerRef, contentRef, bottomRef, isFollowing, jumpToLatest } =
-    useChatScroll(
-      messages,
-      JSON.stringify([
-        runId,
-        connectionId,
-        profile,
-        hermesSessionId,
-        connectionRevision,
-      ]),
-    );
+  const {
+    containerRef,
+    contentRef,
+    bottomRef,
+    isFollowing,
+    jumpToLatest,
+    pauseFollowing,
+  } = useChatScroll(
+    messages,
+    JSON.stringify([
+      runId,
+      connectionId,
+      profile,
+      hermesSessionId,
+      connectionRevision,
+    ]),
+  );
   const modelConfig = useModelConfig(profile);
   const { reload: reloadModelConfig, selectModel } = modelConfig;
   const chatCurrentModel =
@@ -650,6 +670,21 @@ function Chat({
       if ((e.metaKey || e.ctrlKey) && e.key === "n") {
         e.preventDefault();
         onNewChat?.();
+      }
+      // Ctrl/Cmd+F — open in-session search
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        e.key?.toLowerCase() === "f" &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.isComposing &&
+        !e.defaultPrevented &&
+        !document.querySelector('[role="dialog"][aria-modal="true"]')
+      ) {
+        e.preventDefault();
+        setSearchOpen(true);
+        searchInput.current?.focus();
+        searchInput.current?.select();
       }
     }
     window.addEventListener("keydown", onKey);
@@ -1090,6 +1125,56 @@ function Chat({
     chatInputRef.current?.setText(text);
   }, []);
 
+  const { count: totalMatches, match } = useMemo(
+    () =>
+      findChatMatch(
+        messages,
+        active && searchOpen ? searchQuery : "",
+        searchMatchIndex,
+      ),
+    [messages, active, searchOpen, searchQuery, searchMatchIndex],
+  );
+  const safeMatchIndex = Math.min(
+    searchMatchIndex,
+    Math.max(0, totalMatches - 1),
+  );
+  const matchId = match?.id;
+  const ordinal = match?.ordinal;
+  const matchText = match?.text;
+  useLayoutEffect(() => {
+    if (matchId === undefined || ordinal === undefined) return;
+    const bubble = Array.from(
+      contentRef.current?.querySelectorAll<HTMLElement>(
+        "[data-chat-message-id]",
+      ) ?? [],
+    ).find((element) => element.dataset.chatMessageId === matchId);
+    if (!bubble) return;
+    pauseFollowing();
+    bubble.scrollIntoView({ block: "center", behavior: "instant" });
+    return highlightChatMatch(bubble, searchQuery, ordinal);
+  }, [contentRef, matchId, ordinal, matchText, searchQuery, pauseFollowing]);
+
+  const handleSearchClose = useCallback(() => {
+    setSearchOpen(false);
+    setSearchQuery("");
+    setSearchMatchIndex(0);
+    chatInputRef.current?.focus();
+  }, []);
+
+  const handleSearchPrev = useCallback(() => {
+    if (totalMatches)
+      setSearchMatchIndex((safeMatchIndex + totalMatches - 1) % totalMatches);
+  }, [safeMatchIndex, totalMatches]);
+
+  const handleSearchNext = useCallback(() => {
+    if (totalMatches) setSearchMatchIndex((safeMatchIndex + 1) % totalMatches);
+  }, [safeMatchIndex, totalMatches]);
+
+  const handleSearchQueryChange = useCallback((q: string) => {
+    setSearchQuery(q);
+    setSearchMatchIndex(0);
+  }, []);
+
   const handlePickFolder = useCallback(async () => {
     if (remoteMode) {
       setFolderPickerOpen(true);
@@ -1355,6 +1440,19 @@ function Chat({
     >
       <ConfigHealthBanner profile={profile} onOpenDiagnose={onOpenDiagnose} />
 
+      {active && searchOpen && (
+        <ChatSearchBar
+          inputRef={searchInput}
+          query={searchQuery}
+          onQueryChange={handleSearchQueryChange}
+          onClose={handleSearchClose}
+          match={match}
+          matchIndex={safeMatchIndex}
+          totalMatches={totalMatches}
+          onPrev={handleSearchPrev}
+          onNext={handleSearchNext}
+        />
+      )}
       <div className="chat-body">
         <div className="chat-transcript-pane">
           <div className="chat-messages" ref={containerRef}>
@@ -1366,6 +1464,7 @@ function Chat({
                 />
               ) : (
                 <MessageList
+                  searchMatchId={matchId}
                   messages={messages}
                   isLoading={isLoading}
                   toolProgress={toolProgress}

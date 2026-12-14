@@ -40,6 +40,7 @@ function isToolRow(m: ChatMessage): m is ToolCallMessage | ToolResultMessage {
 }
 
 interface MessageListProps {
+  searchMatchId?: string;
   messages: ChatMessage[];
   isLoading: boolean;
   toolProgress: string | null;
@@ -99,6 +100,7 @@ function isBubble(m: ChatMessage): m is import("./types").ChatBubbleMessage {
 }
 
 export const MessageList = memo(function MessageList({
+  searchMatchId,
   messages,
   isLoading,
   toolProgress,
@@ -274,6 +276,10 @@ export const MessageList = memo(function MessageList({
       (message.kind === "clarify" && !message.resolved),
   );
   if (pendingIndex >= 0) windowStart = Math.min(windowStart, pendingIndex);
+  if (searchMatchId !== undefined) {
+    const index = visibleMessages.findIndex((row) => row.id === searchMatchId);
+    if (index >= 0) windowStart = Math.min(windowStart, index);
+  }
   const hiddenCount = windowStart;
   const windowedMessages =
     windowStart > 0 ? visibleMessages.slice(windowStart) : visibleMessages;
