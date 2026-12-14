@@ -68,6 +68,8 @@ Model discovery results belong to the current provider, endpoint, credential, an
 
 [[src/renderer/src/hooks/useDiscoveredModels.ts#useDiscoveredModels]] invalidates pending responses when disabled or unmounted, so closing the picker cannot repopulate its idle state. It retains the debounce and can fetch again after reopening. [[src/renderer/src/hooks/useDiscoveredModels.test.ts]] verifies request changes, late responses, and restart behavior.
 
+In Local mode, [[src/main/model-discovery.ts#discoverProviderModels|OpenRouter discovery]] queries `https://openrouter.ai/api/v1/models` with the configured key and includes every distinct nonempty model ID, including `:free` variants. The provider card's [[src/renderer/src/components/ProviderKeysSection.tsx#ProviderModelsManager|Add model ID]] also accepts an exact ID typed by the user. In Remote mode, [[src/main/remote-providers.ts#discoverModelsRemote|discovery]] uses the selected Agent's `/api/model/options` catalog for the active profile, so the models offered depend on that Agent.
+
 ### Authenticated OAuth providers are selectable
 
 OAuth plans with usable `auth.json` credentials appear in the active-model picker even though they have no API-key environment variable.

@@ -3,6 +3,19 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 
+export function assertManagedAgentVersion(stamp, cliOutput, expectedVersion) {
+  assert.equal(
+    stamp.baseVersion,
+    expectedVersion,
+    "Unexpected Agent install stamp",
+  );
+  assert.equal(
+    cliOutput.match(/^Hermes Agent v(\S+)/m)?.[1],
+    expectedVersion,
+    "Unexpected Agent CLI version",
+  );
+}
+
 // @lat: [[native-release-acceptance#Disposable native installation]]
 export async function waitForWelcomeReady(page) {
   await page

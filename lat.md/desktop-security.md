@@ -8,9 +8,9 @@ Unix installation downloads a commit-pinned Agent bootstrap script, verifies its
 
 [[src/main/installer-download.ts#verifiedInstallerCommand]] stages the file under a unique temporary path and removes it on success, download failure, checksum mismatch, or installer failure. [[src/main/installer.ts#runInstall]] preserves verification failures instead of applying its legacy installed-binary warning fallback.
 
-The reviewed Agent v0.23.1 commit and matching POSIX/Windows bootstrap digests follow [[installer-runtime#Reviewed installation baseline]]. Each verified bootstrap receives that same Agent commit for fresh installation; existing newer checkouts retain upstream's rollback guard. Bump the commit and both digests together after review. Explicit Agent and dependency updates remain upstream-owned.
+The [[installer-runtime#Reviewed installation baseline]] ties the Agent version and commit to the POSIX and Windows bootstrap digests. Both wrappers verify the download on every run. Only fresh installations receive an explicit commit, so an existing checkout keeps the Agent's channel and downgrade checks.
 
-[[tests/installer-download.test.ts]] executes the shell pipeline with real checksum tools and a harmless downloaded fixture. [[tests/installer-verification-result.test.ts]] checks that verification failure cannot become a successful install result merely because binaries already exist.
+[[tests/installer-download.test.ts]] executes the shell pipeline with real checksum tools and a harmless fixture. It checks the selected home and arguments for fresh installs and updates, even with conflicting shell settings. [[tests/installer-verification-result.test.ts]] checks that verification failure cannot become a successful install result merely because binaries already exist.
 
 ## Memory provider HTML boundary
 
@@ -34,7 +34,7 @@ Translation labels are plain text. Password dialogs escape values before interpo
 
 Windows downloads immutable bootstrap bytes and checks SHA-256 before converting UTF-8 for PowerShell 5.1 or executing the script. Verification failure cannot become install success.
 
-[[src/main/installer-windows-download.ts#verifiedWindowsInstallerScript]] downloads to a unique temporary file, checks the build-pinned digest, converts verified text to a BOM-bearing script, and passes the matching Agent commit. Its finally block removes the staged file on download, verification and installer failures. Explicit Agent updates remain an upstream-managed operation.
+[[src/main/installer-windows-download.ts#verifiedWindowsInstallerScript]] downloads to a unique temporary file, checks the build-pinned digest and converts verified text to a BOM-bearing script. It passes the matching Agent commit only when the target lacks a `.git` entry. Its finally block removes the staged file on download, verification and installer failures.
 
 [[src/main/installer.ts#runInstallWindows]] writes the generated wrapper with exactly one UTF-8 BOM, because PowerShell 5.1 would otherwise read a non-ASCII profile path in it with the ANSI code page.
 

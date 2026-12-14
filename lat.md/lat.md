@@ -27,7 +27,7 @@ This directory defines the high-level concepts, business logic, and architecture
 - [[connections]] — the versioned main-process connection registry, stable active connection identity, and lossless migration from the legacy singleton configuration.
 - [[subagents]] — the in-chat roster of a conversation's delegated children, fed by relayed `subagent.*` events and the `subagent.list` roster.
 - [[session-title-generation]] — Unicode-safe automatic titles for untitled local sessions.
-- [[sidebar-navigation]] — the recent-sessions list under the Chat nav item, capped at five with a "Show more" button that opens the full session list in a modal.
+- [[sidebar-navigation]] — paged sidebar history, project groups, row actions and the Search Sessions modal opened with Cmd/Ctrl+K.
 - [[context-folder]] — the per-session linked working folder, persisted in a desktop-owned state.db table so a re-opened conversation restores its folder.
 - [[main-process]] — the Electron main-process entrypoint, app lifecycle modules, and centralized IPC registry.
 - [[remote-dashboard-oauth]] — direct Remote dashboard browser authentication, main-process cookie isolation, and single-use WebSocket ticket handling.
@@ -72,3 +72,4 @@ This directory defines the high-level concepts, business logic, and architecture
 - [[main-server-requests]] — Main-process request correlation, native secret collection, cancellation and safe replay restoration.
 - [[compatibility-validation]] — Current and legacy Agent evidence with Local, SSH and Remote validation boundaries.
 - [[native-release-acceptance]] — Disposable native installer, launch, SQLite and actual updater acceptance across shipping platforms.
+- [[release-storyline]] — AI-guided desktop release checks, conditional UI coverage and a separate results sheet for each candidate.

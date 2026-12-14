@@ -19,6 +19,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import vm from "node:vm";
 import { load } from "js-yaml";
 import { describe, expect, it } from "vitest";
+import { assertManagedAgentVersion } from "../scripts/native-acceptance-helpers.mjs";
+import { PINNED_INSTALL_VERSION } from "../src/main/installer-download";
 
 const root = join(import.meta.dirname, "..");
 const script = join(root, "scripts/verify-managed-install.mjs");
@@ -35,6 +37,28 @@ const python = ["python3", "python"].find(
 );
 
 describe("actual managed installer acceptance boundary", () => {
+  // @lat: [[native-release-acceptance#Managed Agent provisioning#Managed version evidence]]
+  it("requires the pinned release in both the install stamp and the CLI banner", () => {
+    const stamp = { baseVersion: PINNED_INSTALL_VERSION };
+    const banner = `Hermes Agent v${PINNED_INSTALL_VERSION} (2026.12.10) · stable`;
+    const verify = (base: typeof stamp, output: string): void =>
+      assertManagedAgentVersion(base, output, PINNED_INSTALL_VERSION);
+
+    verify(stamp, banner);
+    expect(() => verify({ baseVersion: "0.23.1" }, banner)).toThrow(
+      "install stamp",
+    );
+    expect(() =>
+      verify(
+        stamp,
+        `Hermes Agent v0.23.1\nUpdate available: v${PINNED_INSTALL_VERSION}`,
+      ),
+    ).toThrow("CLI version");
+    expect(() =>
+      verify(stamp, `Hermes Agent v${PINNED_INSTALL_VERSION}0`),
+    ).toThrow("CLI version");
+  });
+
   // @lat: [[native-release-acceptance#Managed Agent provisioning#Managed installation requires CI]]
   it("refuses non-CI execution before creating an installation", () => {
     const result = spawnSync(process.execPath, [script], {
