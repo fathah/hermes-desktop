@@ -594,3 +594,41 @@ SSH cards show status from the host. Sign-in instructions point to that host bec
 Replacing a configuration value removes the entire old scalar, including hashes inside plain URL fragments or quoted strings. Only a whitespace-separated comment outside the scalar is preserved.
 
 [[src/main/config.ts#inlineYamlValueLength]] handles escaped double quotes and doubled YAML single quotes for both nested and top-level updates. [[tests/config-value-paths.test.ts]] validates the resulting document with the YAML parser and checks sibling/comment preservation.
+
+## Hopscotch provider preset
+
+Hopscotch is an optional OpenAI-compatible router preset, with a dedicated API-key field and model discovery. One key reaches models from many providers.
+
+Select **Local / OpenAI-Compatible** during setup, then **Hopscotch** under remote APIs. Paste a key and enter a chat model ID such as `google-aistudio/gemini-4-neon`. To fetch the catalog, finish setup and open the model picker under Providers. The preset uses https://api.hopscotchlabs.ai/v1 and stores models as `custom` with that base URL. Model IDs name the serving provider in the `provider/model` form and are preserved; a bare ID is rejected. Setup is at https://docs.hopscotchlabs.ai/integrations/hermes-agent.
+
+The key is stored as `HOPSCOTCHLABS_API_KEY`, matching Hermes Agent's hostname-derived variable for `api.hopscotchlabs.ai`. The existing CLI path forwards the selected endpoint's resolved key to this variable and the legacy `OPENAI_API_KEY` slot; no native agent provider id is required.
+
+### Credential host boundary
+
+Hopscotch key lookup uses the parsed HTTP(S) hostname and accepts only api.hopscotchlabs.ai. URL credentials, paths, lookalike hosts and the bare hopscotchlabs.ai site cannot identify the provider.
+
+[[src/shared/url-key-map.ts#matchesProviderUrl]] applies this boundary to shared key lookup and runtime hydration. Tests preserve valid ports, credentials and trailing DNS dots while rejecting userinfo spoofs and misleading paths.
+
+### Installer readiness
+
+Hopscotch configurations stored as custom or auto resolve to their dedicated key at the configured endpoint, so a saved key is recognized on restart.
+
+[[src/main/installer.ts#expectedEnvKeyForModel]] uses the same strict hostname boundary. Tests cover the supported endpoint and reject misleading paths and lookalike hosts.
+
+### Setup persistence
+
+The Hopscotch preset keeps its endpoint, credential field, discovery URL and display identity consistent after a model is saved as custom.
+
+Registry tests verify the preset against both endpoint registries, the compatible runtime provider set, the dedicated settings field and reverse branding.
+
+### Vault credentials reach CLI
+
+Hopscotch CLI fallback forwards the selected profile's resolved key from its vault, profile or process environment using the existing compatible-provider path.
+
+[[src/main/hermes.ts#sendMessageViaCli]] supplies HOPSCOTCHLABS_API_KEY and the legacy OPENAI_API_KEY slot. Tests verify credential precedence, URL credentials and paths, and a single vault enumeration.
+
+### Rendered setup save and reload
+
+The real Setup form saves Hopscotch credentials and the chosen custom model to its selected profile, then real config readers reopen the files without changing another profile.
+
+An isolated fixture selects the preset and enters a model ID and fake key. Actual config writers persist `custom`, the unchanged model ID, the endpoint and `HOPSCOTCHLABS_API_KEY`; fresh readers recover them and reverse branding remains Hopscotch.
