@@ -141,3 +141,27 @@ it("shows a received request and refreshes the accepted network on approval", as
     "accept",
   );
 });
+
+// @lat: [[world-preview#Verification#Legacy inbox pages preserve other counts]]
+it("does not replace the Received count with zero when an older server pages Sent", async () => {
+  const worldConnections = vi
+    .fn()
+    .mockImplementation(async ({ relationship }) => ({
+      peers:
+        relationship === "incoming"
+          ? [{ ...peer, relationship: "incoming" }]
+          : [],
+      connectionCount: 3,
+      hasMore: false,
+    }));
+  vi.stubGlobal("hermesAPI", { worldConnections });
+  render(<WorldConnections {...roster} agent={owned[0]} />);
+
+  await screen.findByText("First has no connections yet");
+  fireEvent.click(screen.getByRole("tab", { name: /^Received/ }));
+  await screen.findByRole("tab", { name: "Received 1" });
+
+  fireEvent.click(screen.getByRole("tab", { name: /^Sent/ }));
+  await screen.findByRole("tab", { name: "Sent 0" });
+  expect(screen.getByRole("tab", { name: "Received 1" })).toBeInTheDocument();
+});

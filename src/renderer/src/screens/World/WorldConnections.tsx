@@ -170,21 +170,21 @@ function WorldConnectionContent({
         });
         if (ignore) return;
         if (!targetId) {
-          setCounts(
-            next.counts ?? {
+          setCounts((previous) => {
+            if (next.counts) return next.counts;
+            // Legacy responses describe only the requested group.
+            return {
+              ...previous,
               connected: next.connectionCount,
-              ...(page === 1 && !next.hasMore
+              ...(group !== "connected" && page === 1 && !next.hasMore
                 ? {
-                    incoming: next.peers.filter(
-                      (peer) => peer.relationship === "incoming",
-                    ).length,
-                    outgoing: next.peers.filter(
-                      (peer) => peer.relationship === "outgoing",
+                    [group]: next.peers.filter(
+                      (peer) => peer.relationship === group,
                     ).length,
                   }
                 : {}),
-            },
-          );
+            };
+          });
         }
         if (!next.peers.length && !targetId && page > 1) {
           setPage(page - 1);
