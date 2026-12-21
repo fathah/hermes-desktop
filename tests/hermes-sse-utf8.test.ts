@@ -91,15 +91,19 @@ afterEach(() => {
 });
 
 describe.each(["chat completions", "runs"])("%s SSE UTF-8", (mode) => {
+  // @lat: [[chat-commands#SSE event framing]]
   // @lat: [[chat-commands#SSE byte decoding]]
-  it.each(
-    [1, 3, 4096].flatMap((size) => [
-      { size, terminated: true },
-      { size, terminated: false },
+  it.each([
+    ...[1, 3, 4096].flatMap((size) => [
+      { size, terminated: true, framing: "LF" },
+      { size, terminated: false, framing: "LF" },
     ]),
-  )(
-    "preserves text with $size-byte chunks (terminal delimiter: $terminated)",
-    async ({ size, terminated }) => {
+    { size: 1, terminated: true, framing: "CRLF" },
+    { size: 3, terminated: false, framing: "CR" },
+    { size: 3, terminated: true, framing: "multiline" },
+  ])(
+    "preserves text with $size-byte chunks ($framing, terminal delimiter: $terminated)",
+    async ({ size, terminated, framing }) => {
       transport.runs = mode === "runs";
       transport.requests = [];
       transport.response = null;
@@ -144,13 +148,21 @@ describe.each(["chat completions", "runs"])("%s SSE UTF-8", (mode) => {
             { choices: [{ delta: { content: text } }] },
             "[DONE]",
           ];
+      const newline =
+        framing === "CRLF" ? "\r\n" : framing === "CR" ? "\r" : "\n";
+      const delimiter = newline.repeat(2);
       const bytes = Buffer.from(
         events
-          .map(
-            (event) =>
-              `data: ${typeof event === "string" ? event : JSON.stringify(event)}`,
-          )
-          .join("\n\n") + (terminated ? "\n\n" : ""),
+          .map((event) => {
+            if (framing === "multiline" && typeof event !== "string") {
+              return JSON.stringify(event, null, 2)
+                .split("\n")
+                .map((line) => `data:${line.startsWith(" ") ? " " : ""}${line}`)
+                .join(newline);
+            }
+            return `data: ${typeof event === "string" ? event : JSON.stringify(event)}`;
+          })
+          .join(delimiter) + (terminated ? delimiter : ""),
       );
       for (let offset = 0; offset < bytes.length; offset += size) {
         transport.response!.write(bytes.subarray(offset, offset + size));

@@ -120,21 +120,43 @@ export function processSseData(
 }
 
 /**
- * Parse a full SSE block (may contain `event:` and `data:` lines).
- * Returns { eventType, data } or null if no data line found.
+ * Hold incomplete events across HTTP chunks. CRLF counts as a single line
+ * ending; a trailing CR may be the first half of a CRLF in the next chunk.
  */
+export class SseEventBuffer {
+  private pending = "";
+
+  push(text: string, flush = false): string[] {
+    this.pending += text;
+    const length =
+      !flush && this.pending.endsWith("\r")
+        ? this.pending.length - 1
+        : this.pending.length;
+    const events = this.pending
+      .slice(0, length)
+      .split(/(?:\r\n|\r(?!\n)|\n){2}/);
+    if (flush) {
+      this.pending = "";
+    } else {
+      this.pending = (events.pop() ?? "") + this.pending.slice(length);
+    }
+    return events;
+  }
+}
+
+/** Parse the event and data fields from one complete SSE block. */
 export function parseSseBlock(
   block: string,
 ): { eventType: string; data: string } | null {
   let eventType = "";
-  let dataLine = "";
-  for (const line of block.split("\n")) {
-    if (line.startsWith("event: ")) {
-      eventType = line.slice(7).trim();
-    } else if (line.startsWith("data: ")) {
-      dataLine = line.slice(6);
-    }
+  const dataLines: string[] = [];
+  for (const line of block.split(/\r\n|\r|\n/)) {
+    const separator = line.indexOf(":");
+    const field = separator < 0 ? line : line.slice(0, separator);
+    const value =
+      separator < 0 ? "" : line.slice(separator + 1).replace(/^ /, "");
+    if (field === "event") eventType = value.trim();
+    if (field === "data") dataLines.push(value);
   }
-  if (!dataLine) return null;
-  return { eventType, data: dataLine };
+  return dataLines.length ? { eventType, data: dataLines.join("\n") } : null;
 }
