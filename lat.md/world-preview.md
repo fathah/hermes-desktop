@@ -88,7 +88,11 @@ The **Browse pets** control in My agents and profile World settings offers the b
 
 [[src/renderer/src/screens/World/WorldPetPicker.tsx]] shows each page of the approved catalog as cards with the pet's first idle frame, name, and creator when available. A paw icon fills the preview while artwork loads or when it is unavailable. Selecting a card opens its source link and confirmation action. The desktop mascot and private installed pets remain in [[shared-pets]].
 
-The picker and map share a renderer cache of idle frames cropped from Petdex CDN artwork. The map looks up library pets in its current viewport and drops images from MapLibre when those pets leave the viewport. A completed pin refresh retries any missing artwork even when the returned pins are identical.
+The picker and map share a renderer cache of idle frames cropped from Petdex CDN artwork. A preview that fails to decode or is too small for the idle crop falls back to the catalog spritesheet. The map looks up library pets in its current viewport and drops images from MapLibre when those pets leave the viewport. A completed pin refresh retries any missing artwork even when the returned pins are identical.
+
+### Undersized previews use the catalog sprite
+
+If a decoded preview cannot fit an idle frame, the picker and map try the catalog spritesheet before falling back to the default artwork.
 
 ## Agent connections
 
