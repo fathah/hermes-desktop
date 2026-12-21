@@ -312,3 +312,48 @@ it.each(["slider", "img", "button"] as const)(
     expect(control).toHaveFocus();
   },
 );
+
+// @lat: [[chat-performance#Slash command palette uses fixed-row virtualization#Selection survives catalog shrinkage]]
+it("keeps a valid highlighted command when the open catalogue shrinks", async () => {
+  const setup = vi.fn();
+  const alpha = {
+    name: "/alpha",
+    description: "Alpha",
+    category: "chat",
+  } as const;
+  const beta = {
+    name: "/beta",
+    description: "Beta",
+    category: "chat",
+  } as const;
+  const onSubmit = vi.fn();
+  const input = (commands: [typeof alpha, typeof beta?]): React.JSX.Element => (
+    <ChatInput
+      isLoading={false}
+      hasSession
+      slashCommands={commands.filter((command) => command !== undefined)}
+      onSubmit={onSubmit}
+      onQuickAsk={setup}
+      onAbort={setup}
+    />
+  );
+
+  const { rerender } = render(input([alpha, beta]));
+  const textarea = screen.getByPlaceholderText("chat.typeMessage");
+  fireEvent.change(textarea, { target: { value: "/" } });
+  fireEvent.keyDown(textarea, { key: "ArrowDown" });
+  expect(screen.getByRole("option", { selected: true })).toHaveTextContent(
+    /^beta/,
+  );
+
+  rerender(input([alpha]));
+  expect(screen.getByRole("option", { selected: true })).toHaveTextContent(
+    /^alpha/,
+  );
+  await act(async () => fireEvent.keyDown(textarea, { key: "Enter" }));
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(
+    "/alpha",
+    [],
+    expect.any(Function),
+  );
+});

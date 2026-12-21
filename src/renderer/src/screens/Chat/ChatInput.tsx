@@ -412,6 +412,10 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
         .map(({ command }) => command);
     }, [searchableSlashCommands, slashMenuOpen, slashFilter]);
 
+    const activeSlashIndex = Math.min(
+      slashSelectedIndex,
+      Math.max(0, filteredSlashCommands.length - 1),
+    );
     const slashVirtualLayout = useMemo(() => {
       return createSlashCommandVirtualLayout(filteredSlashCommands);
     }, [filteredSlashCommands]);
@@ -427,8 +431,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     useLayoutEffect(() => {
       if (!slashMenuOpen) return;
       const list = slashMenuListRef.current;
-      const commandTop =
-        slashVirtualLayout.commandTops[slashSelectedIndex] ?? 0;
+      const commandTop = slashVirtualLayout.commandTops[activeSlashIndex] ?? 0;
       const nextScrollTop = getSlashCommandScrollTop(
         commandTop,
         slashMenuScrollTop,
@@ -441,7 +444,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       slashMenuOpen,
       slashMenuScrollTop,
       slashMenuViewportHeight,
-      slashSelectedIndex,
+      activeSlashIndex,
       slashVirtualLayout,
     ]);
 
@@ -572,21 +575,23 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       if (slashMenuOpen && filteredSlashCommands.length > 0) {
         if (e.key === "ArrowDown") {
           e.preventDefault();
-          setSlashSelectedIndex((i) =>
-            i < filteredSlashCommands.length - 1 ? i + 1 : 0,
+          setSlashSelectedIndex(
+            (activeSlashIndex + 1) % filteredSlashCommands.length,
           );
           return;
         }
         if (e.key === "ArrowUp") {
           e.preventDefault();
-          setSlashSelectedIndex((i) =>
-            i > 0 ? i - 1 : filteredSlashCommands.length - 1,
+          setSlashSelectedIndex(
+            activeSlashIndex > 0
+              ? activeSlashIndex - 1
+              : filteredSlashCommands.length - 1,
           );
           return;
         }
         if (e.key === "Enter" || e.key === "Tab") {
           e.preventDefault();
-          handleSlashSelect(filteredSlashCommands[slashSelectedIndex]);
+          handleSlashSelect(filteredSlashCommands[activeSlashIndex]);
           return;
         }
         if (e.key === "Escape") {
@@ -823,8 +828,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
                       <button
                         key={row.command.name}
                         role="option"
-                        aria-selected={row.commandIndex === slashSelectedIndex}
-                        className={`slash-menu-item ${row.commandIndex === slashSelectedIndex ? "slash-menu-item-active" : ""}`}
+                        aria-selected={row.commandIndex === activeSlashIndex}
+                        className={`slash-menu-item ${row.commandIndex === activeSlashIndex ? "slash-menu-item-active" : ""}`}
                         style={{
                           height: row.height,
                           transform: `translateY(${row.top}px)`,

@@ -159,6 +159,10 @@ Search text is normalized when the command catalog or locale changes. The virtua
 
 Slash search matches the displayed description, English description and command name. Changing the locale updates matches for the active query while preserving native command names and their ranking.
 
+### Selection survives catalog shrinkage
+
+If an updated command catalog removes highlighted rows, the active index is clamped to a visible option. Keyboard navigation and confirmation use the same displayed option.
+
 ## Table-heavy transcript heap profile
 
 Renderer memory changes require real Chromium heap evidence before a retention fix is attempted; long transcripts legitimately retain their mounted DOM.
