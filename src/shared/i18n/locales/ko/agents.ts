@@ -1,7 +1,6 @@
 export default {
   title: "프로필",
-  subtitle:
-    "각 프로필은 자체 구성·메모리·스킬을 가진 독립적인 Hermes 워크스페이스입니다",
+  subtitle: "에이전트마다 별도의 작업 공간이 있습니다.",
   newAgent: "새 에이전트",
   namePlaceholder: "에이전트 이름 (예: coder)",
   createTitle: "새 프로필",
@@ -93,7 +92,7 @@ export default {
   syncSignedOut: "동기화되지 않음",
   syncSignedOutHint:
     "에이전트를 클라우드에 백업하려면 제공자 페이지에서 Hermes One 계정에 로그인하세요.",
-  syncUpToDate: "Hermes One 계정과 동기화됨",
+  syncUpToDate: "프로필 변경 없음",
   syncSummary:
     "동기화 완료: 업로드 {{pushed}}개, 가져옴 {{pulled}}개, 신규 {{created}}개",
   syncErrors: "동기화를 마쳤지만 오류가 {{count}}개 있습니다",

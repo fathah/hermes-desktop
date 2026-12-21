@@ -78,6 +78,12 @@ Windows installation may update the disposable runner's user PATH registry; Linu
 
 Acceptance requires the installer completion marker and source stamp, native Windows `hermes.exe`, its runtime-command query, Desktop's managed resolver and CLI version. A raw helper must load core/web dependencies from the recorded PM generation, preserve a quoted argument and keep the selected home. Reports and installer logs are retained without uploading the generated home.
 
+The checkout, stamp and completion marker must independently match the commit in the [[installer-runtime#Reviewed installation baseline]].
+
+### Managed version evidence
+
+The source stamp and the CLI banner must both match [[src/main/installer-download.ts#PINNED_INSTALL_VERSION]]. A version prefix or a release mentioned only in an update notice must fail the check.
+
 ### Managed installation requires CI
 
 The real runner refuses non-CI execution before creating an installation, ensuring that its system-side effects belong only to disposable CI machines.

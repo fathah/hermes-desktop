@@ -524,6 +524,26 @@ describe("ensureDashboardRuntimeSession", () => {
     ]);
   });
 
+  // @lat: [[server-requests#Reconnect session identity]]
+  it("does not create a replacement when the saved standalone session disappears during reconnect", async () => {
+    const calls: string[] = [];
+    await expect(
+      ensureDashboardRuntimeSession({
+        client: {
+          replayEpoch: "epoch",
+          async request(method: string): Promise<never> {
+            calls.push(method);
+            throw new Error("session not found");
+          },
+        },
+        messages: [],
+        resumeOnly: true,
+        storedSessionId: "missing-stored",
+      }),
+    ).rejects.toThrow("session not found");
+    expect(calls).toEqual(["session.resume"]);
+  });
+
   it("creates a seeded session when a stale stored id cannot be resumed", async () => {
     const calls: Array<{ method: string; params: unknown }> = [];
     const client = {

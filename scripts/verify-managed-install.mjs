@@ -9,6 +9,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
+import { assertManagedAgentVersion } from "./native-acceptance-helpers.mjs";
 
 const args = Object.fromEntries(
   process.argv.slice(2).map((argument) => {
@@ -345,6 +346,7 @@ function captureProbe(name, python, argv) {
 
 try {
   const {
+    PINNED_INSTALL_VERSION,
     PINNED_INSTALL_COMMIT,
     PINNED_INSTALL_SHA256,
     verifiedInstallerCommand,
@@ -362,7 +364,7 @@ try {
   checkpoint("verified installer");
   if (process.platform === "win32") {
     const verified = verifiedWindowsInstallerScript(hermesHome, repo);
-    const invocation = `-Commit '${PINNED_INSTALL_COMMIT}'`;
+    const invocation = "-SkipSetup";
     assert.equal(
       verified.split(invocation).length,
       2,
@@ -386,7 +388,8 @@ try {
     ]);
   } else {
     const command =
-      verifiedInstallerCommand() + " --skip-browser --skip-computer-use";
+      verifiedInstallerCommand(hermesHome) +
+      " --skip-browser --skip-computer-use";
     report.installerCommand = command;
     await install("/bin/bash", ["-c", command]);
   }
@@ -398,7 +401,6 @@ try {
   const stamp = readJson(path.join(repo, "install-stamp.json"));
   const completed = readJson(path.join(repo, ".hermes-bootstrap-complete"));
   assert.equal(stamp.commit, PINNED_INSTALL_COMMIT);
-  assert.equal(stamp.baseVersion, "0.23.1");
   assert.equal(completed.pinnedCommit, PINNED_INSTALL_COMMIT);
   const launcher = path.join(
     repo,
@@ -444,9 +446,9 @@ try {
     "Verified pinned installer genuinely provisions PM state and the native canonical launcher",
   );
   report.version = execute(runtime.python, [...runtime.cliPrefix, "--version"]);
-  assert.match(report.version, /Hermes Agent v0\.23\.1\b/);
+  assertManagedAgentVersion(stamp, report.version, PINNED_INSTALL_VERSION);
   report.checks.push(
-    "Desktop discovers the managed runtime and executes Agent v0.23.1 through its exact CLI prefix",
+    `Desktop discovers the managed runtime and executes Agent v${PINNED_INSTALL_VERSION} through its exact CLI prefix`,
   );
   checkpoint("managed raw Python bootstrap");
   const quoted = "quoted ' argument with spaces";

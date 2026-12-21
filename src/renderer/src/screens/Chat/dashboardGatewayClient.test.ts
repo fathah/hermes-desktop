@@ -101,6 +101,137 @@ const approvalFrame = (
 });
 
 describe("current Agent blocking requests", () => {
+  it("guards reasoning with the latest model receipt and rejects unknown sessions", async () => {
+    const { client, socket } = await openClient();
+    socket.receive({
+      method: "event",
+      params: { type: "gateway.ready", payload: { session_authority: true } },
+    });
+    const session = { session_id: "saved", profile: "work" };
+    const change = (): Promise<unknown> =>
+      client.request("session.reasoning", {
+        ...session,
+        payload: { effort: "ultra" },
+      });
+    await expect(change()).rejects.toThrow("session revision is unavailable");
+    const resume = client.request("session.resume", session);
+    socket.receive({
+      id: socket.sent.at(-1)?.id,
+      result: { ...session, revision: 5, execution_generation: 2 },
+    });
+    await resume;
+    const model = client.request("session.model", {
+      ...session,
+      payload: { model: "latest" },
+    });
+    socket.receive({
+      id: socket.sent.at(-1)?.id,
+      result: { revision: 6, execution_generation: 3 },
+    });
+    await model;
+    const reasoning = change();
+    expect(socket.sent.at(-1)).toMatchObject({
+      method: "session.mutate",
+      params: {
+        ...session,
+        request_id: expect.any(String),
+        expected_revision: 6,
+        expected_generation: 3,
+        operation: "reasoning",
+        payload: { effort: "ultra" },
+      },
+    });
+    socket.receive({ id: socket.sent.at(-1)?.id, result: { revision: 7 } });
+    await reasoning;
+    client.close();
+  });
+
+  it("uses the shared subscription, profile, and execution identity negotiated from gateway.ready", async () => {
+    const { client, socket, onEvent } = await openClient();
+    socket.receive({
+      method: "event",
+      params: { type: "gateway.ready", payload: { session_authority: true } },
+    });
+    const create = client.request("session.create", {
+      profile: "work",
+      cols: 96,
+      request_id: "create-1",
+    });
+    expect(socket.sent.at(-1)).toMatchObject({
+      method: "session.create",
+      params: { profile: "work", source: "gui", request_id: "create-1" },
+    });
+    expect(socket.sent.at(-1)?.params).not.toHaveProperty("cols");
+    socket.receive({
+      id: socket.sent.at(-1)?.id,
+      result: {
+        session_id: "session-1",
+        subscription_id: "subscription-1",
+        execution_generation: 5,
+        revision: 7,
+        prompts: [
+          {
+            kind: "approval",
+            prompt_id: "approve-1",
+            command: "echo check",
+            execution_generation: 5,
+            choices: ["once", "deny"],
+          },
+        ],
+      },
+    });
+    await create;
+    expect(onEvent).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "approval.request" }),
+    );
+    client.activateServerRequests("session-1");
+    expect(onEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "approval.request",
+        payload: expect.objectContaining({
+          request_id: "approve-1",
+          server_request_replay: true,
+        }),
+      }),
+    );
+    const answer = client.request("approval.respond", {
+      session_id: "session-1",
+      request_id: "approve-1",
+      choice: "once",
+      profile: "work",
+    });
+    expect(socket.sent.at(-1)).toMatchObject({
+      method: "approval.respond",
+      params: {
+        session_id: "session-1",
+        profile: "work",
+        prompt_id: "approve-1",
+        execution_generation: 5,
+        choice: "once",
+      },
+    });
+    socket.receive({
+      id: socket.sent.at(-1)?.id,
+      result: { status: "resolved" },
+    });
+    await expect(answer).resolves.toMatchObject({ resolved: 1 });
+    const detach = client.request("session.close", {
+      session_id: "session-1",
+      profile: "work",
+    });
+    expect(socket.sent.at(-1)).toMatchObject({
+      method: "session.detach",
+      params: {
+        session_id: "session-1",
+        subscription_id: "subscription-1",
+        profile: "work",
+      },
+    });
+    socket.receive({ id: socket.sent.at(-1)?.id, result: { detached: true } });
+    await detach;
+    client.close();
+  });
+
   // @lat: [[server-requests#Matching request replies]]
   it("advertises support and answers the received approval ID without issuing a response RPC", async () => {
     const { client, socket, onEvent } = await openClient();

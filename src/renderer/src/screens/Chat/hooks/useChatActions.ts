@@ -93,13 +93,19 @@ interface UseChatActionsResult {
     text: string,
     attachments?: Attachment[],
     skipLoadingCheck?: boolean,
+    onDisplayed?: () => void,
   ) => Promise<void>;
-  handleQuickAsk: (text: string, attachments?: Attachment[]) => Promise<void>;
+  handleQuickAsk: (
+    text: string,
+    attachments?: Attachment[],
+    onDisplayed?: () => void,
+  ) => Promise<void>;
   /** Launch a side-question (`/btw`) background prompt. Bypasses the busy queue;
    *  `question` is the text after the command. */
   handleBackground: (
     question: string,
     attachments?: Attachment[],
+    onDisplayed?: () => void,
   ) => Promise<void>;
   handleAbort: () => void;
   handleApprove: () => void;
@@ -188,10 +194,12 @@ export function useChatActions({
             text,
             profile,
             hermesSessionId || undefined,
-            messagesRef.current.filter(shouldSendToAgent).map((m) => ({
-              role: m.role,
-              content: m.content,
-            })),
+            // Dashboard setup can outlast a render. IPC already carries this
+            // prompt as text, even if its bubble is now in the transcript.
+            messagesRef.current
+              .filter(shouldSendToAgent)
+              .filter((m) => m.id !== admittedTurn?.userId)
+              .map((m) => ({ role: m.role, content: m.content })),
             attachments,
             contextFolder ?? undefined,
             runId,
@@ -235,11 +243,16 @@ export function useChatActions({
   // Renders a distinct user bubble and sends `/btw <question>` so the agent
   // answers without folding it into the main context.
   const runQuickAsk = useCallback(
-    async (question: string, attachments?: Attachment[]): Promise<void> => {
+    async (
+      question: string,
+      attachments?: Attachment[],
+      onDisplayed?: () => void,
+    ): Promise<void> => {
       if (!question) return;
       await requireSendAuthority();
       setIsLoading(true);
       const turn = pushUser(`💭 ${question}`, "user-btw", attachments);
+      onDisplayed?.();
       activeTurnRef.current = {
         ...turn,
         startIndex: messagesRef.current.length,
@@ -256,7 +269,11 @@ export function useChatActions({
   // arrives later as a `background.complete` message. The legacy transport has
   // no background RPC, so it falls back to the blocking quick-ask.
   const runBackground = useCallback(
-    async (question: string, attachments?: Attachment[]): Promise<void> => {
+    async (
+      question: string,
+      attachments?: Attachment[],
+      onDisplayed?: () => void,
+    ): Promise<void> => {
       if (!question) return;
       await requireSendAuthority();
       // `prompt.background` is text-only — it can't carry attachments. When the
@@ -267,6 +284,7 @@ export function useChatActions({
       const hasAttachments = (attachments?.length ?? 0) > 0;
       if (runBackgroundViaDashboard && !hasAttachments) {
         pushUser(`💭 ${question}`, "user-btw");
+        onDisplayed?.();
         const r = await runBackgroundViaDashboard(question);
         if (r.error) addAgentMessage?.(`error: ${r.error}`);
         return;
@@ -275,7 +293,7 @@ export function useChatActions({
         throw new Error(
           "Wait for the current turn before sending this side question with attachments.",
         );
-      await runQuickAsk(question, attachments);
+      await runQuickAsk(question, attachments, onDisplayed);
     },
     [
       requireSendAuthority,
@@ -291,6 +309,7 @@ export function useChatActions({
       text: string,
       attachments?: Attachment[],
       skipLoadingCheck = false,
+      onDisplayed?: () => void,
     ): Promise<void> => {
       const hasPayload = text.length > 0 || (attachments?.length ?? 0) > 0;
       if (!hasPayload) return;
@@ -310,7 +329,8 @@ export function useChatActions({
       // the queue-drain path and completeness.)
       const bgQuestion = parseBackgroundCommand(text);
       if (bgQuestion !== null) {
-        if (bgQuestion) await runBackground(bgQuestion, attachments);
+        if (bgQuestion)
+          await runBackground(bgQuestion, attachments, onDisplayed);
         return;
       }
 
@@ -327,6 +347,7 @@ export function useChatActions({
           definition?.target === "desktop" && definition.uiAction === true
         );
         const turn = shouldShowUser ? pushUser(text) : createTurn("slash");
+        if (shouldShowUser) onDisplayed?.();
         const startIndex = messagesRef.current.length;
         // Reuse this turn's id for the pending loader bubble rather than
         // minting a second throwaway turn — keeps the loader correlated to it.
@@ -428,8 +449,12 @@ export function useChatActions({
       setIsLoading(true);
       isLoadingRef.current = true;
       const turn = pushUser(text, "user", attachments);
+      onDisplayed?.();
       activeTurnRef.current = {
         ...turn,
+        // A queue drain can contain an expanded /skill prompt, even when
+        // its prepared content no longer starts with a slash.
+        routeEligible: !skipLoadingCheck && !cmdName && !attachments?.length,
         startIndex: messagesRef.current.length,
         status: "running",
       };
@@ -458,8 +483,12 @@ export function useChatActions({
 
   // The 💭 quick-ask button is a side question — same concurrent background flow.
   const handleQuickAsk = useCallback(
-    async (text: string, attachments?: Attachment[]): Promise<void> => {
-      await runBackground(text.trim(), attachments);
+    async (
+      text: string,
+      attachments?: Attachment[],
+      onDisplayed?: () => void,
+    ): Promise<void> => {
+      await runBackground(text.trim(), attachments, onDisplayed);
     },
     [runBackground],
   );

@@ -56,14 +56,14 @@ export default {
   },
   pet: {
     label: "Pets",
-    hint: "Shared with Hermes Agent and the official desktop for this profile. Select a pet to install and activate it.",
+    hint: "Shared with Hermes Agent and the official desktop for this profile.",
     loading: "Loading pets…",
     enabled: "Show pet",
     scale: "Size",
     search: "Search pets",
     active: "Active",
     installed: "Installed",
-    adopt: "Adopt",
+    available: "Available",
     rename: "Rename",
     export: "Export",
     remove: "Remove",
@@ -101,17 +101,34 @@ export default {
     enable: "Enable spellcheck",
     enableHint: "Show spelling suggestions in message fields.",
     useSystem: "Use system languages",
-    useSystemHint:
-      "Use the dictionaries Electron selected from your operating-system language settings.",
+    useSystemHint: "Follow your system’s language preferences.",
     chooseLanguages: "Choose spellcheck languages",
     chooseLanguagesHint:
-      "Select one or more installed dictionaries. The selection applies immediately.",
+      "Select one or more dictionaries. Changes apply immediately.",
     unavailable:
       "No spellcheck dictionaries are available in this installation.",
   },
+  chatRouting: {
+    providerUnavailable:
+      "Cloud routing is unavailable. Chat continues as usual.",
+    restart: "Quit and reopen Hermes One to load this setting.",
+    allowance:
+      "{{remaining}} of {{limit}} cloud requests left · Resets at {{time}}",
+    exhausted: "Daily limit reached. Chat continues as usual.",
+    zeroLimit: "Cloud routing is disabled. Chat continues as usual.",
+    unavailable: "Daily allowance unavailable.",
+    label: "Hermes One Decision Model",
+    hint: "Picks tools and skills locally. May send up to 512 characters to the cloud.",
+    detailsLabel: "What goes to the cloud?",
+    details:
+      "For some local chats, Hermes One sends a cloud provider up to 10 tool and skill names and a message sample. Longer messages share only the first and last 256 characters. Your daily limit is shared across devices. Hermes Agent receives your full message even if the request times out.",
+    signedOut: "Sign in to Hermes One under {{providers}} to use this feature.",
+    readFailed: "Couldn’t load your sharing preference.",
+    saveFailed: "Couldn’t save your sharing preference. Try again.",
+  },
   analytics: {
     label: "Send anonymous usage analytics",
-    hint: "Collected anonymously and used only to improve Hermes One — never your chats, files, prompts, or any personal data.",
+    hint: "Helps improve Hermes One without sharing chats or files.",
   },
   notDetected: "Not detected",
   updatedSuccessfully: "Updated successfully!",

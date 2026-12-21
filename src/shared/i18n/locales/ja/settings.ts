@@ -21,9 +21,28 @@ export default {
     community: "コミュニティ",
     logs: "ログと診断",
   },
+  chatRouting: {
+    providerUnavailable:
+      "クラウドでの選択は利用できません。チャットは通常どおり続けられます。",
+    restart: "この設定を読み込むには Hermes One を再起動してください。",
+    allowance:
+      "クラウドへのリクエストは残り {{remaining}} / {{limit}} 回 · {{time}} にリセット",
+    exhausted: "本日の上限に達しました。チャットは通常どおり続けられます。",
+    zeroLimit: "クラウドでの選択は無効です。チャットは通常どおり続けられます。",
+    unavailable: "本日の残り回数を取得できません。",
+    label: "Hermes One Decision Model",
+    hint: "端末でツールとスキルを選択します。必要に応じて最大512文字をクラウドに送信します。",
+    detailsLabel: "クラウドに送信される情報",
+    details:
+      "一部のローカルチャットで、Hermes One はツールとスキルの名前を合計最大10件と、メッセージの一部をクラウド事業者に送信します。長文の場合は最初と最後の各256文字のみを送信します。1日の上限は全端末で共通です。タイムアウトしても Hermes Agent には全文が届きます。",
+    signedOut:
+      "この機能を利用するには「{{providers}}」から Hermes One にサインインしてください。",
+    readFailed: "共有設定を読み込めませんでした。",
+    saveFailed: "共有設定を保存できませんでした。もう一度お試しください。",
+  },
   analytics: {
     label: "匿名の利用状況分析を送信する",
-    hint: "プロジェクトの分析サービスに匿名・集計済みの利用状況データを送信することで Hermes の改善に役立てます。いつでもオフにできます。",
+    hint: "チャットやファイルを共有せずに Hermes One の改善に協力します。",
     disclosure: {
       uuid: "このデバイスにのみ保存されるインストールごとのランダムな識別子（氏名・メールアドレス・アカウント情報は含まれません）。",
       platform: "ご利用の OS、Electron バージョン、Node.js バージョン。",

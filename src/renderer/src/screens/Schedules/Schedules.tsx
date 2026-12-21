@@ -10,7 +10,8 @@ import {
   Alert,
   Clock,
 } from "../../assets/icons";
-import { CronRunHistory } from "./CronRunHistory";
+import type { CronJob } from "../../../../shared/cronjobs";
+import { CronRunHistory, RunBadge } from "./CronRunHistory";
 import { useI18n } from "../../components/useI18n";
 import { localizeDefinition } from "../../../../shared/i18n/definitions";
 import { OrbLoader } from "../../components/OrbLoader";
@@ -34,33 +35,18 @@ const DELIVER_TARGETS = [
   { value: "wecom", label: "WeCom" },
 ];
 
-interface CronJob {
-  id: string;
-  name: string;
-  schedule: string;
-  prompt: string;
-  state: "active" | "paused" | "completed";
-  enabled: boolean;
-  next_run_at: string | null;
-  last_run_at: string | null;
-  last_status: string | null;
-  last_error: string | null;
-  repeat: { times: number | null; completed: number } | null;
-  deliver: string[];
-  skills: string[];
-  script: string | null;
-}
-
 type FrequencyType = "minutes" | "hourly" | "daily" | "weekly" | "custom";
 
 interface SchedulesProps {
   connectionId?: string;
   profile?: string;
+  inboxAvailable?: boolean;
 }
 
 function Schedules({
   profile,
   connectionId,
+  inboxAvailable = false,
 }: SchedulesProps): React.JSX.Element {
   const { t } = useI18n();
   const [jobs, setJobs] = useState<CronJob[]>([]);
@@ -75,6 +61,8 @@ function Schedules({
   const [newName, setNewName] = useState("");
   const [newPrompt, setNewPrompt] = useState("");
   const [newDeliver, setNewDeliver] = useState("local");
+  const delivery =
+    !inboxAvailable && newDeliver === "inbox" ? "local" : newDeliver;
 
   // Schedule builder state
   const [frequency, setFrequency] = useState<FrequencyType>("daily");
@@ -169,7 +157,7 @@ function Schedules({
         buildSchedule(),
         newPrompt.trim() || undefined,
         newName.trim() || undefined,
-        newDeliver !== "local" ? newDeliver : undefined,
+        delivery !== "local" ? delivery : undefined,
         profile,
       );
       if (result.success) {
@@ -445,9 +433,12 @@ function Schedules({
                 </label>
                 <select
                   className="input"
-                  value={newDeliver}
+                  value={delivery}
                   onChange={(e) => setNewDeliver(e.target.value)}
                 >
+                  {inboxAvailable && (
+                    <option value="inbox">{t("navigation.inbox")}</option>
+                  )}
                   {DELIVER_TARGETS.map((t) => (
                     <option key={t.value} value={t.value}>
                       {t.label}
@@ -644,12 +635,21 @@ function Schedules({
                 {job.last_run_at && (
                   <span>
                     {t("schedules.lastRun")}: {formatTime(job.last_run_at)}
-                    {job.last_status && job.last_status !== "ok" && (
-                      <span className="schedules-card-error-icon">
-                        <Alert size={12} />
-                      </span>
-                    )}
+                    {job.last_status &&
+                      !["ok", "delivery_failed", "delivery_queued"].includes(
+                        job.last_status,
+                      ) && (
+                        <span className="schedules-card-error-icon">
+                          <Alert size={12} />
+                        </span>
+                      )}
                   </span>
+                )}
+                {job.last_status === "delivery_failed" && (
+                  <RunBadge label="deliveryFailed" />
+                )}
+                {job.last_status === "delivery_queued" && (
+                  <RunBadge label="deliveryQueued" />
                 )}
                 {job.repeat && job.repeat.times && (
                   <span>
@@ -673,10 +673,17 @@ function Schedules({
               {job.last_error && (
                 <div className="schedules-card-error">{job.last_error}</div>
               )}
+              {job.last_status === "delivery_failed" &&
+                job.last_delivery_error && (
+                  <div className="schedules-delivery-error">
+                    {job.last_delivery_error}
+                  </div>
+                )}
 
               {historyJob === job.id && (
                 <CronRunHistory
                   jobId={job.id}
+                  latestExecution={job.latest_execution}
                   connectionId={connectionId}
                   profile={profile}
                   refreshKey={historyRefresh}

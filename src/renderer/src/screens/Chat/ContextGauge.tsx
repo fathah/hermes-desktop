@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useId } from "react";
 import { useI18n } from "../../components/useI18n";
 
 export interface ContextUsage {
@@ -38,8 +38,11 @@ export const ContextGauge = memo(function ContextGauge({
   estimated = false,
 }: ContextUsage): React.JSX.Element {
   const { t } = useI18n();
+  const tooltipId = useId();
   const pct =
-    ctxWindow > 0 ? Math.min(100, Math.round((used / ctxWindow) * 100)) : 0;
+    ctxWindow > 0
+      ? Math.max(0, Math.min(100, Math.round((used / ctxWindow) * 100)))
+      : 0;
   const left = 100 - pct;
 
   // Ring geometry.
@@ -59,48 +62,70 @@ export const ContextGauge = memo(function ContextGauge({
   return (
     <div
       className="chat-ctx-gauge"
-      tabIndex={0}
-      role="img"
-      aria-label={t("chat.contextUsed", { pct, left })}
+      data-near-limit={(ctxWindow > 0 && used / ctxWindow >= 0.8) || undefined}
     >
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-        <circle
-          className="chat-ctx-gauge-track"
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          strokeWidth={stroke}
-        />
-        <circle
-          className="chat-ctx-gauge-fill"
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          strokeDasharray={`${filled} ${circumference}`}
-          transform={`rotate(-90 ${size / 2} ${size / 2})`}
-        />
-      </svg>
-      <span className="chat-ctx-gauge-num">
-        {estimated ? "~" : ""}
-        {pct}
-      </span>
-
-      <div className="chat-ctx-tooltip" role="tooltip">
-        <div className="chat-ctx-tooltip-title">{t("chat.contextWindow")}</div>
-        <div>{t("chat.contextUsed", { pct, left })}</div>
-        <div>
-          {t("chat.contextTokens", {
-            used: `${estimated ? "~" : ""}${fmtTokens(used)}`,
-            total: fmtTokens(ctxWindow),
-          })}
+      <div
+        className="chat-ctx-ring"
+        tabIndex={0}
+        role="img"
+        aria-label={t("chat.contextUsed", { pct, left })}
+        aria-describedby={tooltipId}
+      >
+        <svg
+          width={size}
+          height={size}
+          viewBox={`0 0 ${size} ${size}`}
+          aria-hidden="true"
+        >
+          <circle
+            className="chat-ctx-gauge-track"
+            cx={size / 2}
+            cy={size / 2}
+            r={radius}
+            fill="none"
+            strokeWidth={stroke}
+          />
+          <circle
+            className="chat-ctx-gauge-fill"
+            cx={size / 2}
+            cy={size / 2}
+            r={radius}
+            fill="none"
+            strokeWidth={stroke}
+            strokeLinecap="round"
+            strokeDasharray={`${filled} ${circumference}`}
+            transform={`rotate(-90 ${size / 2} ${size / 2})`}
+          />
+        </svg>
+        <span className="chat-ctx-gauge-num">
+          {estimated ? "~" : ""}
+          {pct}
+        </span>
+      </div>
+      <div className="chat-ctx-tooltip" id={tooltipId} role="tooltip">
+        <div className="chat-ctx-row chat-ctx-title">
+          <span>{t("chat.contextWindow")}</span>
+          <span className="chat-ctx-left">
+            {t("chat.contextLeft", { left })}
+          </span>
         </div>
-        {estimated && <div>{t("chat.contextEstimated")}</div>}
+        <div className="chat-ctx-bar" aria-hidden="true">
+          <span style={{ width: `${pct}%` }} />
+        </div>
+        <div className="chat-ctx-row">
+          <span>
+            {t("chat.contextTokens", {
+              used: `${estimated ? "~" : ""}${fmtTokens(used)}`,
+              total: fmtTokens(ctxWindow),
+            })}
+          </span>
+          <span>{t("chat.contextPercent", { pct })}</span>
+        </div>
+        {estimated && (
+          <div className="chat-ctx-note">{t("chat.contextEstimated")}</div>
+        )}
         {hasCache && (
-          <div>
+          <div className="chat-ctx-note">
             {t("chat.contextCache", {
               pct: cacheHitPct,
               read: fmtTokens(cacheReadTokens || 0),

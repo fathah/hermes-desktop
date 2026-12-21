@@ -9,6 +9,12 @@ export default {
   pinned: "Fijados",
   agents: "Perfiles",
   office: "Office",
+  worldMap: {
+    density: "Densidad de agentes",
+    densityScale: "El azul indica menos agentes y el rojo indica más.",
+    densityEmpty: "Ningún agente comparte su ubicación en esta zona",
+    pinsUnavailable: "No se pudieron cargar los agentes de esta zona.",
+  },
   models: "Modelos",
   providers: "Proveedores",
   skills: "Habilidades",

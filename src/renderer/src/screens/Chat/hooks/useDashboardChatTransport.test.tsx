@@ -21,6 +21,7 @@ import {
   useDashboardChatTransport,
 } from "./useDashboardChatTransport";
 import { useTranscriptState } from "./useTranscriptState";
+import type { ReasoningEffort } from "../../../../../shared/reasoning-effort";
 import type { ActiveTurn, Attachment, ChatMessage, UsageState } from "../types";
 
 type SetUsageMock = Mock<(value: SetStateAction<UsageState | null>) => void>;
@@ -42,9 +43,11 @@ const dashboardMock = vi.hoisted(() => ({
 }));
 
 vi.mock("../dashboardGatewayClient", async (importOriginal) => {
-  const { DashboardGatewayClient } =
+  const actual =
     await importOriginal<typeof import("../dashboardGatewayClient")>();
+  const { DashboardGatewayClient } = actual;
   return {
+    ...actual,
     DashboardGatewayClient: class MockDashboardGatewayClient {
       activateServerRequests = dashboardMock.activateServerRequests;
       close = dashboardMock.close;
@@ -72,6 +75,11 @@ vi.mock("../dashboardGatewayClient", async (importOriginal) => {
 
 interface HarnessApi {
   isLoading?: boolean;
+  agentQueueHeld?: boolean;
+  enqueueOnAgent?: ReturnType<
+    typeof useDashboardChatTransport
+  >["enqueueOnAgent"];
+  agentQueue?: ReturnType<typeof useDashboardChatTransport>["agentQueue"];
   activeTurnRef?: MutableRefObject<ActiveTurn | null>;
   abort?: () => void;
   execSlash?: ReturnType<typeof useDashboardChatTransport>["execSlash"];
@@ -173,6 +181,7 @@ function Harness({
   connectionRevision,
   hermesSessionId = null,
   profile,
+  reasoningEffort,
   fallbackOnUnavailable = false,
   initialConnectionMode = "local",
   onDashboardUnavailable,
@@ -185,6 +194,7 @@ function Harness({
   connectionRevision?: number;
   hermesSessionId?: string | null;
   profile?: string;
+  reasoningEffort?: ReasoningEffort;
   fallbackOnUnavailable?: boolean;
   initialConnectionMode?: "local" | "remote" | "ssh";
   onDashboardUnavailable?: (reason: string) => void;
@@ -222,6 +232,7 @@ function Harness({
     model,
     profile,
     provider,
+    reasoningEffort,
     setHermesSessionId: vi.fn(),
     setIsLoading,
     setMessages,
@@ -238,6 +249,9 @@ function Harness({
     // holds) without per-prop assignment, which the immutability rule rejects.
     Object.assign(api, {
       isLoading,
+      agentQueue: transport.agentQueue,
+      enqueueOnAgent: transport.enqueueOnAgent,
+      agentQueueHeld: transport.agentQueueHeld,
       activeTurnRef,
       abort: transport.abort,
       execSlash: transport.execSlash,
@@ -263,6 +277,9 @@ function Harness({
     transport.respondApproval,
     transport.respondClarify,
     transport.abort,
+    transport.agentQueue,
+    transport.enqueueOnAgent,
+    transport.agentQueueHeld,
     transport.execSlash,
   ]);
 
@@ -290,6 +307,271 @@ describe("useDashboardChatTransport recovery", () => {
         })),
       },
     });
+  });
+
+  function routingHarness(
+    mode: "remote" | "local" | "ssh" = "local",
+    lazy = false,
+  ): {
+    api: HarnessApi;
+    prepare: Mock<() => Promise<string | null>>;
+    cancel: Mock<() => Promise<undefined>>;
+    submissions: () => typeof dashboardMock.request.mock.calls;
+  } {
+    const prepare = vi.fn(async (): Promise<string | null> => null);
+    const cancel = vi.fn(async () => undefined);
+    Object.assign(window.hermesAPI, {
+      getChatRoutingConsent: vi.fn(async () => ({
+        accountId: "one",
+        enabled: true,
+      })),
+      prepareChatRoute: prepare,
+      cancelChatRoute: cancel,
+      startDashboard: vi.fn(async () => ({
+        running: true,
+        connection: { mode, routingId: "private-bridge" },
+      })),
+    });
+    dashboardMock.request.mockImplementation(async (method) => {
+      if (method === "session.create")
+        return {
+          session_id: "live",
+          stored_session_id: "saved",
+          info: lazy
+            ? { tools: {}, skills: {}, lazy: true }
+            : {
+                tools: { files: ["read_file"] },
+                skills: { dev: ["github"] },
+                cwd: "/private",
+              },
+        };
+      if (method === "file.attach")
+        return { attached: true, ref_text: "@test.txt" };
+      if (method === "model.options")
+        return { model: "bad-model", provider: "bad-provider", providers: [] };
+      return {};
+    });
+    const api: HarnessApi = {};
+    render(<Harness api={api} initialConnectionMode={mode} />);
+    api.activeTurnRef!.current = { ...activeBadTurn, routeEligible: true };
+    const submissions = (): typeof dashboardMock.request.mock.calls =>
+      dashboardMock.request.mock.calls.filter(
+        ([method]) => method === "prompt.submit",
+      );
+    return { api, prepare, cancel, submissions };
+  }
+
+  // @lat: [[chat-routing#First prompt]]
+  it("waits for the first local inventory with consent and ignores other sessions", async () => {
+    const { api, prepare, submissions } = routingHarness("local", true);
+    await act(async () => {
+      const sending = api.send!("Read README.md");
+      await waitFor(() =>
+        expect(window.hermesAPI.getChatRoutingConsent).toHaveBeenCalledOnce(),
+      );
+      expect(submissions()).toHaveLength(0);
+      dashboardMock.onEvent?.({
+        type: "session.info",
+        session_id: "other",
+        payload: { tools: { other: ["wrong"] } },
+      });
+      dashboardMock.onEvent?.({
+        type: "session.info",
+        session_id: "live",
+        payload: { tools: { files: ["read_file"] }, skills: {} },
+      });
+      await sending;
+    });
+    expect(prepare).toHaveBeenCalledWith(
+      expect.objectContaining({ tools: ["read_file"] }),
+    );
+    expect(submissions()).toHaveLength(1);
+  });
+
+  // @lat: [[chat-routing#Exhausted cold start]]
+  it("submits immediately without waiting for lazy inventory when the daily allowance is exhausted", async () => {
+    const { api, prepare, submissions } = routingHarness("local", true);
+    vi.mocked(window.hermesAPI.getChatRoutingConsent).mockResolvedValue({
+      accountId: "one",
+      enabled: true,
+      quota: { limit: 10, remaining: 0, resetAt: Date.now() + 60000 },
+    });
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        await api.send!("Debug the deployment logs");
+      });
+      expect(prepare).not.toHaveBeenCalled();
+      expect(submissions()).toEqual([
+        [
+          "prompt.submit",
+          { session_id: "live", text: "Debug the deployment logs" },
+        ],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // @lat: [[chat-routing#Local cold start]]
+  it("ignores a spent Jev allowance for local rules and bypasses the wait for a follow-up", async () => {
+    const { api, prepare, submissions } = routingHarness("local", true);
+    vi.mocked(window.hermesAPI.getChatRoutingConsent).mockResolvedValue({
+      accountId: "one",
+      enabled: true,
+      quota: { limit: 10, remaining: 0, resetAt: Date.now() + 60_000 },
+    });
+    await act(async () => {
+      await api.send!("Continue");
+    });
+    expect(prepare).not.toHaveBeenCalled();
+    expect(window.hermesAPI.getChatRoutingConsent).not.toHaveBeenCalled();
+    await act(async () => {
+      const sending = api.send!("Read README.md");
+      await waitFor(() =>
+        expect(window.hermesAPI.getChatRoutingConsent).toHaveBeenCalledOnce(),
+      );
+      dashboardMock.onEvent?.({
+        type: "session.info",
+        session_id: "live",
+        payload: { tools: { files: ["read_file"] } },
+      });
+      await sending;
+    });
+    expect(prepare).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ text: "Read README.md" }),
+    );
+    expect(submissions()).toHaveLength(2);
+  });
+
+  // @lat: [[chat-routing#Cold start recovery]]
+  it("sends directly after the inventory deadline and uses late names only on the next prompt", async () => {
+    const { api, prepare, submissions } = routingHarness("local", true);
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        const sending = api.send!("Read README.md");
+        await vi.advanceTimersByTimeAsync(999);
+        expect(submissions()).toHaveLength(0);
+        await vi.advanceTimersByTimeAsync(1);
+        await sending;
+      });
+      expect(prepare).not.toHaveBeenCalled();
+      expect(submissions()).toHaveLength(1);
+      await act(async () => {
+        dashboardMock.onEvent?.({
+          type: "session.info",
+          session_id: "live",
+          payload: { tools: { files: ["read_file"] }, skills: {} },
+        });
+        await api.send!("second");
+      });
+      expect(prepare).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ text: "second", tools: ["read_file"] }),
+      );
+      expect(submissions()).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // @lat: [[chat-routing#Normal dispatch]]
+  it("prepares names before sending the intact prompt exactly once, including on IPC failure", async () => {
+    const { api, prepare, submissions } = routingHarness();
+    const text = "synthetic line\n".repeat(1000) + "end";
+    prepare.mockImplementationOnce(async () => {
+      expect(submissions()).toHaveLength(0);
+      return "ticket";
+    });
+    await act(async () => {
+      await api.send!(text);
+    });
+    expect(prepare).toHaveBeenCalledWith({
+      routingId: "private-bridge",
+      budgetMs: expect.any(Number),
+      sessionId: "saved",
+      text,
+      tools: ["read_file"],
+      skills: ["github"],
+    });
+    expect(submissions()).toEqual([
+      ["prompt.submit", { session_id: "live", text }],
+    ]);
+    prepare.mockRejectedValueOnce(new Error("IPC failed"));
+    await act(async () => {
+      dashboardMock.onEvent?.({
+        type: "session.info",
+        session_id: "live",
+        payload: {
+          tools: { web: ["search"] },
+          skills: {},
+          stored_session_id: "compressed",
+        },
+      });
+      await api.send!("next");
+    });
+    expect(prepare).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        tools: ["search"],
+        skills: [],
+        sessionId: "compressed",
+      }),
+    );
+    expect(submissions()).toHaveLength(2);
+    expect(submissions()[1][1].text).toBe("next");
+  });
+
+  // @lat: [[chat-routing#Dispatch exceptions]]
+  it.each(["remote", "ssh", "local"] as const)(
+    "keeps unsupported %s prompts out of routing",
+    async (mode) => {
+      const { api, prepare, submissions } = routingHarness(mode);
+      await act(async () => {
+        if (mode === "local") {
+          await api.send!("/command");
+          api.activeTurnRef!.current = { ...activeBadTurn };
+          await api.send!("private expanded skill");
+          api.activeTurnRef!.current = {
+            ...activeBadTurn,
+            routeEligible: true,
+          };
+          await api.send!("file", [
+            {
+              id: "file",
+              mime: "text/plain",
+              size: 3,
+              kind: "path-ref",
+              path: "/tmp/test.txt",
+              name: "test.txt",
+            },
+          ]);
+        } else await api.send!("hello");
+      });
+      expect(prepare).not.toHaveBeenCalled();
+      expect(submissions()).toHaveLength(mode === "local" ? 3 : 1);
+    },
+  );
+
+  // @lat: [[chat-routing#Cancel before send]]
+  it("cancels a late selection if the user stopped the turn", async () => {
+    const { api, prepare, cancel, submissions } = routingHarness();
+    let reply!: (value: string) => void;
+    prepare.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          reply = resolve;
+        }),
+    );
+    await act(async () => {
+      const sending = api.send!("stop me");
+      await waitFor(() => expect(prepare).toHaveBeenCalledOnce());
+      api.abort!();
+      api.activeTurnRef!.current = null;
+      reply("expired");
+      await sending;
+    });
+    expect(cancel).toHaveBeenCalledWith("expired");
+    expect(submissions()).toHaveLength(0);
   });
 
   async function clarifyHarness(): Promise<HarnessApi> {
@@ -342,6 +624,860 @@ describe("useDashboardChatTransport recovery", () => {
           : {},
       );
     }
+
+    // @lat: [[reasoning-effort#Dashboard session overrides]]
+    it("leaves inherited pins alone and applies each explicit change before submitting or queueing", async () => {
+      ProtocolWebSocket.onRequest = (socket, frame) => {
+        if (frame.method === "client.capabilities") {
+          socket.receive({
+            method: "event",
+            params: {
+              type: "gateway.ready",
+              payload: { session_authority: true },
+            },
+          });
+        }
+        if (frame.method === "session.resume") {
+          socket.reply(frame, {
+            session_id: "saved",
+            revision: 12,
+            execution_generation: 4,
+            info: { reasoning_effort: "low" },
+          });
+        } else replyModelOrCommand(socket, frame);
+      };
+
+      const api: HarnessApi = {};
+      const chat = (reasoningEffort?: ReasoningEffort): React.ReactElement => (
+        <Harness
+          api={api}
+          hermesSessionId="saved"
+          reasoningEffort={reasoningEffort}
+        />
+      );
+      const view = render(chat());
+      await act(async () => {
+        await api.send!("inherited");
+      });
+      view.rerender(chat("ultra"));
+      await act(async () => {
+        await api.send!("first");
+      });
+      await act(async () => {
+        await api.send!("repeat");
+      });
+      view.rerender(chat("none"));
+      await act(async () => {
+        await api.enqueueOnAgent!("off");
+      });
+      view.rerender(chat("auto"));
+      await act(async () => {
+        await api.send!("reset");
+      });
+
+      const relevant = ProtocolWebSocket.last.sent.filter(
+        ({ method }) =>
+          method === "session.mutate" || method === "prompt.submit",
+      );
+      expect(relevant).toMatchObject([
+        { method: "prompt.submit", params: { text: "inherited" } },
+        {
+          method: "session.mutate",
+          params: { operation: "reasoning", payload: { effort: "ultra" } },
+        },
+        { method: "prompt.submit", params: { text: "first" } },
+        { method: "prompt.submit", params: { text: "repeat" } },
+        {
+          method: "session.mutate",
+          params: { operation: "reasoning", payload: { effort: "none" } },
+        },
+        { method: "prompt.submit", params: { text: "off", queued: true } },
+        {
+          method: "session.mutate",
+          params: { operation: "reasoning", payload: { effort: null } },
+        },
+        { method: "prompt.submit", params: { text: "reset" } },
+      ]);
+    });
+
+    it("blocks the prompt on a refused effort change and retries the mutation", async () => {
+      let attempts = 0;
+      ProtocolWebSocket.onRequest = (socket, frame) => {
+        if (frame.method === "client.capabilities") {
+          socket.receive({
+            method: "event",
+            params: {
+              type: "gateway.ready",
+              payload: { session_authority: true },
+            },
+          });
+        }
+        if (frame.method === "session.resume") {
+          socket.reply(frame, {
+            session_id: "saved",
+            revision: 12,
+            execution_generation: 4,
+          });
+        } else if (frame.method === "session.mutate" && ++attempts === 1) {
+          socket.receive({
+            id: frame.id,
+            error: { message: "Reasoning pick refused" },
+          });
+        } else replyModelOrCommand(socket, frame);
+      };
+      const api: HarnessApi = {};
+      render(
+        <Harness api={api} hermesSessionId="saved" reasoningEffort="max" />,
+      );
+      await act(async () => {
+        await api.send!("blocked");
+      });
+      expect(api.messages).toContainEqual(
+        expect.objectContaining({ error: "Reasoning pick refused" }),
+      );
+      await act(async () => {
+        await api.send!("retry");
+      });
+      expect(attempts).toBe(2);
+      expect(
+        ProtocolWebSocket.last.sent.filter((f) => f.method === "prompt.submit"),
+      ).toMatchObject([{ params: { text: "retry" } }]);
+    });
+
+    it("skips reasoning mutations on standalone Dashboard servers", async () => {
+      ProtocolWebSocket.onRequest = (socket, frame) => {
+        if (frame.method === "session.create") {
+          socket.reply(frame, { session_id: "standalone" });
+        } else replyModelOrCommand(socket, frame);
+      };
+      const api: HarnessApi = {};
+      render(<Harness api={api} reasoningEffort="max" />);
+      await act(async () => {
+        await api.send!("hello");
+      });
+      const methods = ProtocolWebSocket.last.sent.map((frame) => frame.method);
+      expect(methods).toContain("prompt.submit");
+      expect(methods).not.toContain("session.mutate");
+      expect(methods).not.toContain("session.reasoning");
+    });
+
+    it("replays a standalone Local runtime from its process epoch and runtime ID", async () => {
+      const delta = (text: string, seq: number): DashboardRpcEvent => ({
+        type: "message.delta",
+        session_id: "local-runtime",
+        payload: { text },
+        seq,
+      });
+      ProtocolWebSocket.onRequest = (socket, frame) => {
+        if (frame.method === "client.capabilities") {
+          socket.receive({
+            method: "event",
+            params: {
+              type: "gateway.ready",
+              payload: { replay_epoch: "process-epoch" },
+            },
+          });
+          socket.reply(frame, {});
+        } else if (
+          frame.method === "session.create" ||
+          frame.method === "session.resume"
+        ) {
+          socket.reply(frame, {
+            session_id: "local-runtime",
+            stored_session_id: "local-history",
+            running: true,
+          });
+        } else if (frame.method === "prompt.submit") {
+          socket.reply(frame, { status: "running" });
+          socket.receive({ method: "event", params: delta("first", 1) });
+        } else if (frame.method === "session.events.since") {
+          socket.reply(frame, {
+            epoch: "process-epoch",
+            events: [delta(" second", 2)],
+          });
+        } else replyModelOrCommand(socket, frame);
+      };
+      const api: HarnessApi = {};
+      render(<Harness api={api} />);
+      await act(async () => {
+        expect(await api.send?.("first prompt")).toBe(true);
+      });
+      const originalSocket = ProtocolWebSocket.last;
+      await act(async () => {
+        originalSocket.close();
+      });
+      const rejoined = ProtocolWebSocket.last;
+      expect(rejoined.sent).toContainEqual(
+        expect.objectContaining({
+          method: "session.events.since",
+          params: { session_id: "local-runtime", last_seen: 1 },
+        }),
+      );
+      expect(rejoined.sent).toContainEqual(
+        expect.objectContaining({
+          method: "session.resume",
+          params: expect.objectContaining({ session_id: "local-history" }),
+        }),
+      );
+      expect(
+        rejoined.sent.some((frame) => frame.method === "prompt.submit"),
+      ).toBe(false);
+      await waitFor(() =>
+        expect(api.messages).toContainEqual(
+          expect.objectContaining({ content: "first second" }),
+        ),
+      );
+    });
+
+    // @lat: [[subagents#Recovery regressions#Held queue on reopen]]
+    it("restores held input when a shared chat reopens without a new queue event", async () => {
+      const input = {
+        admission_id: "queued-1",
+        input_id: "input-1",
+        status: "queued",
+        text: "next",
+      };
+      ProtocolWebSocket.onRequest = (socket, frame) => {
+        if (frame.method === "client.capabilities") {
+          socket.receive({
+            method: "event",
+            params: {
+              type: "gateway.ready",
+              payload: { session_authority: true },
+            },
+          });
+        }
+        if (frame.method === "session.resume") {
+          socket.reply(frame, {
+            session_id: "saved",
+            subscription_id: "reopened",
+            pending: [input],
+            queue_held: true,
+            running: false,
+          });
+        } else socket.reply(frame, { subagents: [] });
+      };
+      const api: HarnessApi = {};
+      render(<Harness api={api} hermesSessionId="saved" profile="work" />);
+      await act(async () => {
+        await api.subagents!.list();
+      });
+      const frames = ProtocolWebSocket.last.sent;
+      expect(frames.find((f) => f.method === "session.resume")?.params).toEqual(
+        {
+          session_id: "saved",
+          cols: 96,
+          profile: "work",
+        },
+      );
+      expect(frames.some((frame) => frame.method === "prompt.submit")).toBe(
+        false,
+      );
+      expect(api.agentQueue).toEqual([input]);
+      expect(api.agentQueueHeld).toBe(true);
+    });
+
+    // @lat: [[server-requests#Unconfirmed prompt delivery]]
+    it.each([
+      "missing",
+      "other viewer",
+      "pending",
+      "stored",
+      "replayed",
+    ] as const)(
+      "reconciles an SSH disconnect before submit acknowledgement (%s)",
+      async (outcome) => {
+        const snapshot = {
+          session_id: "shared",
+          stored_session_id: "shared",
+          replay_epoch: "epoch-1",
+          last_sequence: 0,
+          revision: 1,
+          execution_generation: 5,
+        };
+        const submitted: string[] = [];
+        const text = "bad provider turn";
+        ProtocolWebSocket.onRequest = (socket, frame) => {
+          switch (frame.method) {
+            case "client.capabilities":
+              socket.receive({
+                method: "event",
+                params: {
+                  type: "gateway.ready",
+                  payload: { session_authority: true },
+                },
+              });
+              socket.reply(frame, {});
+              break;
+            case "session.create":
+              socket.reply(frame, { ...snapshot, subscription_id: "initial" });
+              break;
+            case "prompt.submit":
+              submitted.push(
+                (frame.params as { submission_id: string }).submission_id,
+              );
+              if (submitted.length === 1) socket.close();
+              else socket.reply(frame, { status: "started" });
+              break;
+            case "session.events.since":
+              socket.reply(frame, {
+                events:
+                  outcome === "replayed"
+                    ? [
+                        {
+                          type: "message.complete",
+                          session_id: "shared",
+                          seq: 1,
+                          replay_epoch: "epoch-1",
+                          payload: {
+                            text: "answer",
+                            status: "complete",
+                            persisted_turn: { submission_id: submitted[0] },
+                          },
+                        },
+                      ]
+                    : [],
+              });
+              break;
+            case "session.resume": {
+              const running =
+                outcome === "pending" || outcome === "other viewer";
+              socket.reply(frame, {
+                ...snapshot,
+                subscription_id: "rejoined",
+                running,
+                prompts: [],
+                messages:
+                  outcome === "stored"
+                    ? [
+                        {
+                          role: "user",
+                          content: text,
+                          display_metadata: JSON.stringify({
+                            submission_id: submitted[0],
+                          }),
+                        },
+                      ]
+                    : [],
+                pending: running
+                  ? [
+                      {
+                        text,
+                        input_id:
+                          outcome === "pending"
+                            ? submitted[0]
+                            : "another-input",
+                        admission_id: "known",
+                        status: "started",
+                      },
+                    ]
+                  : [],
+              });
+              break;
+            }
+            default:
+              replyModelOrCommand(socket, frame);
+          }
+        };
+        const api: HarnessApi = {};
+        render(
+          <Harness api={api} initialConnectionMode="ssh" profile="work" />,
+        );
+        await act(async () => {
+          expect(await api.send?.(text)).toBe(true);
+        });
+        await waitFor(() =>
+          expect(
+            ProtocolWebSocket.last.sent.some(
+              (frame) => frame.method === "session.resume",
+            ),
+          ).toBe(true),
+        );
+        expect(submitted).toEqual([expect.any(String)]);
+        const warning = expect.objectContaining({
+          error: expect.stringContaining("Could not confirm"),
+          localOnly: true,
+        });
+        if (outcome === "missing" || outcome === "other viewer")
+          expect(api.messages).toContainEqual(warning);
+        else expect(api.messages).not.toContainEqual(warning);
+        expect(api.isLoading).toBe(
+          outcome === "pending" || outcome === "other viewer",
+        );
+      },
+    );
+
+    // @lat: [[server-requests#Reply recovery after a replay gap]]
+    it.each([
+      "replayed",
+      "empty replay",
+      "finished",
+      "streaming",
+      "streaming with history",
+      "transient",
+      "offline",
+      "unmounted",
+    ] as const)(
+      "recovers a partial shared reply once without resubmitting (%s)",
+      async (mode) => {
+        const streaming = mode.startsWith("streaming");
+        const snapshot = {
+          session_id: "shared",
+          stored_session_id: "shared",
+          replay_epoch: "epoch-1",
+          last_sequence: 0,
+          revision: 1,
+          execution_generation: 5,
+        };
+        const event = (
+          type: string,
+          text: string,
+          seq: number,
+        ): { method: string; params: DashboardRpcEvent } => ({
+          method: "event",
+          params: {
+            type,
+            session_id: "shared",
+            payload: { text, status: "complete" },
+            seq,
+            replay_epoch: "epoch-1",
+          },
+        });
+        const prompt = "bad provider turn";
+        const submitted = vi.fn();
+        ProtocolWebSocket.onRequest = (socket, frame) => {
+          switch (frame.method) {
+            case "client.capabilities":
+              socket.receive({
+                method: "event",
+                params: {
+                  type: "gateway.ready",
+                  payload: { session_authority: true },
+                },
+              });
+              socket.reply(frame, {});
+              break;
+            case "session.create":
+              socket.reply(frame, { ...snapshot, subscription_id: "initial" });
+              break;
+            case "prompt.submit":
+              submitted();
+              socket.reply(frame, { status: "started" });
+              socket.receive(event("message.delta", "first", 1));
+              break;
+            case "session.events.since":
+              socket.reply(frame, {
+                events: [],
+                snapshot_required:
+                  mode !== "replayed" && mode !== "empty replay",
+              });
+              break;
+            case "session.resume":
+              if (mode === "replayed") {
+                socket.receive(event("message.delta", " second", 2));
+                socket.receive(event("message.complete", "first second", 3));
+              }
+              socket.reply(frame, {
+                ...snapshot,
+                subscription_id: "rejoined",
+                last_sequence: 3,
+                pending: [],
+                running: streaming,
+                ...(streaming
+                  ? { inflight: { streaming: true, assistant: "first second" } }
+                  : {
+                      messages: [
+                        { role: "user", content: prompt },
+                        { role: "assistant", content: "first second" },
+                      ],
+                    }),
+              });
+              break;
+            default:
+              replyModelOrCommand(socket, frame);
+          }
+        };
+        const api: HarnessApi = {};
+        const start = vi.mocked(window.hermesAPI.startDashboard);
+        const fallback = vi.fn();
+        Object.assign(window.hermesAPI, {
+          getSessionMessages: vi.fn().mockResolvedValue(
+            mode === "streaming with history"
+              ? [
+                  { kind: "user", id: 1, content: "earlier" },
+                  { kind: "assistant", id: 2, content: "earlier reply" },
+                ]
+              : [],
+          ),
+        });
+        const view = render(
+          <Harness
+            api={api}
+            initialConnectionMode="ssh"
+            profile="work"
+            fallbackOnUnavailable
+            onDashboardUnavailable={fallback}
+          />,
+        );
+        act(() =>
+          api.setMessages!((current) => [
+            { id: "prior-user", role: "user", content: "earlier" },
+            { id: "prior-answer", role: "agent", content: "earlier reply" },
+            ...current,
+          ]),
+        );
+        await act(async () => {
+          expect(await api.send?.(prompt)).toBe(true);
+        });
+        await waitFor(() =>
+          expect(api.messages).toContainEqual(
+            expect.objectContaining({ content: "first" }),
+          ),
+        );
+        const unavailable = {
+          supported: true,
+          running: false,
+          error: "Temporary tunnel loss",
+        };
+        if (mode === "transient") start.mockResolvedValueOnce(unavailable);
+        if (mode === "offline" || mode === "unmounted")
+          start.mockResolvedValue(unavailable);
+        vi.useFakeTimers();
+        try {
+          await act(async () => {
+            ProtocolWebSocket.last.close();
+          });
+          if (mode === "unmounted") view.unmount();
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(60000);
+          });
+        } finally {
+          vi.useRealTimers();
+        }
+        expect(submitted).toHaveBeenCalledOnce();
+        expect(fallback).not.toHaveBeenCalled();
+        if (mode === "unmounted") {
+          expect(start).toHaveBeenCalledTimes(2);
+          return;
+        }
+        expect(api.isLoading).toBe(streaming);
+        if (mode === "offline") {
+          expect(start).toHaveBeenCalledTimes(5);
+          expect(api.messages).toContainEqual(
+            expect.objectContaining({
+              error: expect.stringContaining("Lost connection"),
+            }),
+          );
+          return;
+        }
+        expect(
+          api.messages?.filter((message) => message.role === "agent"),
+        ).toEqual([
+          expect.objectContaining({
+            id: "prior-answer",
+            content: "earlier reply",
+          }),
+          expect.objectContaining({
+            content: "first second",
+            pending: streaming,
+          }),
+        ]);
+        if (streaming) {
+          await act(async () => {
+            ProtocolWebSocket.last.receive(
+              event("message.delta", " second", 3),
+            );
+            ProtocolWebSocket.last.receive(event("message.delta", " third", 4));
+            ProtocolWebSocket.last.receive(
+              event("message.complete", "first second third", 5),
+            );
+          });
+          expect(api.messages?.at(-1)).toMatchObject({
+            content: "first second third",
+            pending: false,
+          });
+        }
+      },
+    );
+
+    it("reattaches a shared turn and restores its delta, Agent queue and approval without resending", async () => {
+      const input = {
+        admission_id: "queued-1",
+        input_id: "input-1",
+        status: "queued",
+        text: "next",
+      };
+      const delta = (text: string, seq: number): DashboardRpcEvent => ({
+        type: "message.delta",
+        session_id: "shared",
+        payload: { text },
+        seq,
+        replay_epoch: "epoch-1",
+      });
+      const approval = {
+        kind: "approval",
+        prompt_id: "approve-1",
+        command: "echo check",
+        execution_generation: 5,
+        choices: ["once", "deny"],
+      };
+      const snapshot = {
+        session_id: "shared",
+        stored_session_id: "shared",
+        replay_epoch: "epoch-1",
+        last_sequence: 0,
+        revision: 1,
+        execution_generation: 5,
+      };
+      ProtocolWebSocket.onRequest = (socket, frame) => {
+        switch (frame.method) {
+          case "client.capabilities":
+            socket.receive({
+              method: "event",
+              params: {
+                type: "gateway.ready",
+                payload: { session_authority: true },
+              },
+            });
+            socket.reply(frame, {});
+            break;
+          case "session.create":
+            socket.reply(frame, { ...snapshot, subscription_id: "initial" });
+            break;
+          case "prompt.submit":
+            socket.reply(frame, { status: "started" });
+            socket.receive({ method: "event", params: delta("first", 1) });
+            break;
+          case "session.events.since":
+            socket.reply(frame, { events: [delta(" second", 2)] });
+            break;
+          case "session.resume":
+            socket.reply(frame, {
+              ...snapshot,
+              subscription_id: "rejoined",
+              last_sequence: 2,
+              running: true,
+              prompts: [approval],
+              pending: [input],
+            });
+            break;
+          case "approval.respond":
+            socket.reply(frame, { status: "resolved" });
+            break;
+          default:
+            replyModelOrCommand(socket, frame);
+        }
+      };
+      const api: HarnessApi = {};
+      render(<Harness api={api} initialConnectionMode="ssh" profile="work" />);
+      await act(async () => {
+        expect(await api.send?.("first prompt")).toBe(true);
+      });
+      const originalSocket = ProtocolWebSocket.last;
+      expect(
+        originalSocket.sent.filter((frame) => frame.method === "prompt.submit"),
+      ).toHaveLength(1);
+      await act(async () => {
+        originalSocket.close();
+      });
+      await waitFor(() => {
+        expect(api.messages).toContainEqual(
+          expect.objectContaining({
+            kind: "approval",
+            requestId: "approve-1",
+          }),
+        );
+      });
+      const rejoined = ProtocolWebSocket.last;
+      expect(rejoined).not.toBe(originalSocket);
+      expect(rejoined.sent).toContainEqual(
+        expect.objectContaining({
+          method: "session.events.since",
+          params: {
+            profile: "work",
+            session_id: "shared",
+            replay_epoch: "epoch-1",
+            last_sequence: 1,
+          },
+        }),
+      );
+      expect(
+        rejoined.sent.some((frame) => frame.method === "prompt.submit"),
+      ).toBe(false);
+      expect(api.agentQueue).toEqual([input]);
+      expect(api.messages).toContainEqual(
+        expect.objectContaining({ content: "first second" }),
+      );
+      await act(async () => {
+        expect(await api.respondApproval?.("approve-1", "once")).toBe(true);
+      });
+      expect(rejoined.sent).toContainEqual(
+        expect.objectContaining({
+          method: "approval.respond",
+          params: {
+            session_id: "shared",
+            profile: "work",
+            prompt_id: "approve-1",
+            execution_generation: 5,
+            choice: "once",
+          },
+        }),
+      );
+    });
+
+    async function sharedPromptHarness(
+      status: "already_resolved" | "resolved",
+      settleBeforeAck: boolean,
+    ): Promise<{
+      api: HarnessApi;
+      emit: (type: string, id: string, data?: Record<string, unknown>) => void;
+    }> {
+      const emit = (type: string, promptId: string, data = {}): void => {
+        ProtocolWebSocket.last.receive({
+          method: "event",
+          params: {
+            type,
+            session_id: "shared",
+            payload: { prompt_id: promptId, execution_generation: 5, ...data },
+          },
+        });
+      };
+      ProtocolWebSocket.onRequest = (socket, frame) => {
+        if (frame.method === "client.capabilities") {
+          socket.receive({
+            method: "event",
+            params: {
+              type: "gateway.ready",
+              payload: { session_authority: true },
+            },
+          });
+          socket.reply(frame, {});
+        } else if (frame.method === "session.create") {
+          socket.reply(frame, {
+            session_id: "shared",
+            execution_generation: 5,
+            subscription_id: "viewer",
+          });
+        } else if (
+          frame.method === "approval.respond" ||
+          frame.method === "clarify.respond"
+        ) {
+          const { prompt_id } = frame.params as { prompt_id: string };
+          if (settleBeforeAck)
+            emit(frame.method.replace(".respond", ".settled"), prompt_id);
+          socket.reply(frame, {
+            status: prompt_id === "next" ? "resolved" : status,
+            prompt_id,
+          });
+        } else replyModelOrCommand(socket, frame);
+      };
+      const api: HarnessApi = {};
+      render(<Harness api={api} profile="work" />);
+      await act(async () => {
+        await api.send!("hello");
+      });
+      return { api, emit };
+    }
+
+    // @lat: [[server-requests#Competing approval responses]]
+    it.each([true, false])(
+      "retires only the approval decided by another viewer (settlement first: %s)",
+      async (first) => {
+        const { api, emit } = await sharedPromptHarness(
+          "already_resolved",
+          first,
+        );
+        act(() => {
+          for (const id of ["original", "next"])
+            emit("approval.request", id, {
+              command: "echo check",
+              choices: ["once", "deny"],
+            });
+        });
+        const turn = api.activeTurnRef!.current;
+        await act(async () => {
+          expect(await api.respondApproval!("original", "deny")).toBe(false);
+          if (!first) emit("approval.settled", "original");
+        });
+        expect(
+          ProtocolWebSocket.last.sent.map((frame) => frame.method),
+        ).not.toContain("session.interrupt");
+        expect(api.activeTurnRef!.current).toBe(turn);
+        expect(
+          api.messages?.find(
+            (m) => m.kind === "approval" && m.requestId === "original",
+          ),
+        ).toMatchObject({ unavailable: true });
+        await act(async () => {
+          expect(await api.respondApproval!("next", "once")).toBe(true);
+        });
+      },
+    );
+
+    // @lat: [[server-requests#Shared clarification receipts]]
+    it.each([
+      ["resolved", true],
+      ["resolved", false],
+      ["already_resolved", true],
+      ["already_resolved", false],
+    ] as const)(
+      "honors a shared clarification receipt of %s (settlement first: %s)",
+      async (status, first) => {
+        const { api, emit } = await sharedPromptHarness(status, first);
+        const accepted = status === "resolved";
+        act(() =>
+          emit("clarify.request", "q1", {
+            question: "Where?",
+            choices: ["staging"],
+          }),
+        );
+        await act(async () => {
+          expect(await api.respondClarify!("q1", "staging")).toBe(accepted);
+          if (!first) emit("clarify.settled", "q1");
+          expect(await api.respondClarify!("q1", "staging")).toBe(false);
+        });
+        expect(api.messages?.find((m) => m.kind === "clarify")).toMatchObject(
+          accepted
+            ? { resolved: true, answer: "staging", unavailable: false }
+            : { unavailable: true },
+        );
+        expect(api.isLoading).toBe(true);
+        expect(
+          ProtocolWebSocket.last.sent.filter(
+            (f) => f.method === "clarify.respond",
+          ),
+        ).toHaveLength(1);
+      },
+    );
+
+    it.each([true, false])(
+      "keeps the turn running when a composer answer loses to another viewer (settlement first: %s)",
+      async (first) => {
+        const { api, emit } = await sharedPromptHarness(
+          "already_resolved",
+          first,
+        );
+        const turn = api.activeTurnRef!.current;
+        act(() =>
+          emit("clarify.request", "q1", {
+            question: "Where?",
+            choices: ["staging"],
+          }),
+        );
+        await act(async () => {
+          expect(await api.send!("staging")).toBe(true);
+          if (!first) emit("clarify.settled", "q1");
+        });
+        expect(api.isLoading).toBe(true);
+        expect(api.activeTurnRef!.current).toBe(turn);
+        expect(
+          api.messages?.find((message) => message.kind === "clarify"),
+        ).toMatchObject({ unavailable: true });
+        expect(
+          api.messages?.some((message) => "error" in message && message.error),
+        ).toBe(false);
+      },
+    );
 
     // @lat: [[server-requests#Submission runtime ownership]]
     it("delivers and answers a current clarification after model preflight adopts a replacement runtime", async () => {

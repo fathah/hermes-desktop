@@ -20,6 +20,12 @@ The context gauge resolves its window size as: connection-owned config override 
 
 For local connections, [[src/main/model-discovery.ts#getModelContextWindow]] consults [[src/main/config.ts#getModelContextLengthOverride]]. For SSH and Remote connections, the IPC route reads the active model config from that connection and [[src/main/model-context.ts#resolveActiveModelContextWindow]] applies its override only when the requested model still matches, so a delayed response cannot leak the previous model's context window. Missing or invalid overrides fall through to the existing `/models` lookup and finally the renderer heuristic. DeepSeek V4 identifiers have a 1M static fallback; older DeepSeek aliases retain their 128K fallback.
 
+## Context popover
+
+Hovering or keyboard-focusing the context ring shows remaining capacity, a usage bar and the used and total token counts. The ring and bar use the same rounded percentage, clamped between 0 and 100.
+
+[[src/renderer/src/screens/Chat/ContextGauge.tsx#ContextGauge]] switches from blue to violet at 80% of the window using the unrounded ratio, matching the [[model-context#Status bar session usage|status bar]] warning threshold. The ring's accessible label includes both percentages and links to the tooltip for details. Estimated counts carry a `~` and a transcript note. Cache hit rate and read and write counts appear when reported.
+
 ## Dashboard default profile isolation
 
 An explicit `default` query reads both the root model library and root config, even when the Dashboard process runs from a named profile. Omitted or `current` queries retain that process's profile.

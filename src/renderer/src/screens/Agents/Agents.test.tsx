@@ -316,8 +316,20 @@ it("catches rejected creation and selection while keeping the current create dra
   expect(await screen.findByText("select refused")).toBeTruthy();
 });
 // @lat: [[remote-profiles#Tests#Local cloud sync remains available]]
-it("retains one automatic Local sync with captured authority", async () => {
+it("retains one automatic Local sync and keeps its result on the Sync button", async () => {
   const { api } = scopedApi("local");
+  const lastResult = {
+    status: "ok",
+    outcomes: [
+      { profile: "work", action: "skipped", warnings: ["Different account"] },
+    ],
+  };
+  api.getAgentSyncStatus.mockResolvedValue({
+    signedIn: true,
+    running: false,
+    lastResult,
+  });
+  api.syncAgents.mockResolvedValue(lastResult);
   render(
     <Agents
       activeProfile="default"
@@ -329,7 +341,12 @@ it("retains one automatic Local sync with captured authority", async () => {
   expect(api.syncAgents).toHaveBeenCalledWith(
     expect.objectContaining({ mode: "local" }),
   );
-  expect(await screen.findByText("agents.sync")).toBeTruthy();
+  const sync = await screen.findByRole("button", { name: "agents.sync" });
+  expect(sync).toHaveAttribute(
+    "title",
+    "agents.syncUpToDate\nwork: Different account",
+  );
+  expect(screen.queryByText("agents.syncUpToDate")).toBeNull();
 });
 // @lat: [[remote-profiles#Tests#Gateway polls stop at target changes]]
 it("does not apply or reschedule an admitted old SSH readiness poll after target change", async () => {

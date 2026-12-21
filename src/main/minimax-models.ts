@@ -1,7 +1,11 @@
 import type { RegistryModel } from "../shared/registry";
 
 // @lat: [[provider-setup#Provider setup#MiniMax text model choices]]
-export const MINIMAX_TEXT_MODELS = ["MiniMax-M3.1-Flash", "MiniMax-M3"];
+export const MINIMAX_TEXT_MODELS = [
+  "MiniMax-M3.1-Flash",
+  "MiniMax-M4",
+  "MiniMax-M3",
+];
 
 // Hermes Agent's OAuth catalog explicitly supports M3. Do not infer OAuth
 // entitlement (including the China region) from the public API model list.

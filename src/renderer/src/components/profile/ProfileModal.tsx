@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Brain,
   Database,
+  Globe,
   Plug,
   Pencil,
   Puzzle,
@@ -24,6 +25,7 @@ import type { MemoryData } from "../../screens/Memory/types";
 import { AppModal, AppModalTitle } from "../modal/AppModal";
 import ProfileWalletPane from "./ProfileWalletPane";
 import ProfileSyncPane from "./ProfileSyncPane";
+import ProfileWorldPane from "./ProfileWorldPane";
 import { OrbLoader } from "../OrbLoader";
 import { useProfileEditorTarget } from "../../hooks/useProfileEditorTarget";
 import {
@@ -83,6 +85,7 @@ const PROFILE_SECTIONS: ReadonlyArray<{
   { id: "agentMemory", labelKey: "agents.sectionAgentMemory", Icon: Database },
   { id: "wallet", labelKey: "agents.sectionWallet", Icon: Wallet },
   { id: "sync", labelKey: "agents.sectionSync", Icon: Refresh },
+  { id: "world", labelKey: "agents.sectionWorld", Icon: Globe },
   { id: "advanced", labelKey: "agents.sectionAdvanced", Icon: Settings },
 ];
 
@@ -468,12 +471,16 @@ function ProfileModalEditor({
       ]
     : [];
   const agentName = profile?.name || id;
+  const worldAvailable =
+    target.mode === "local" &&
+    (import.meta.env.DEV || import.meta.env.VITE_WORLD_PREVIEW === "true");
   const visibleSection =
     target.mode === "remote" &&
     section !== "persona" &&
     section !== "agentMemory"
       ? "persona"
-      : target.mode === "ssh" && section === "sync"
+      : (target.mode === "ssh" && section === "sync") ||
+          (section === "world" && !worldAvailable)
         ? "profile"
         : section;
 
@@ -510,6 +517,7 @@ function ProfileModalEditor({
             {PROFILE_SECTIONS.filter(
               (s) =>
                 (target.mode !== "ssh" || s.id !== "sync") &&
+                (s.id !== "world" || worldAvailable) &&
                 (target.mode !== "remote" ||
                   s.id === "persona" ||
                   s.id === "agentMemory"),
@@ -721,6 +729,18 @@ function ProfileModalEditor({
 
             {visibleSection === "sync" && (
               <ProfileSyncPane profile={profile.id} />
+            )}
+
+            {visibleSection === "world" && (
+              <ProfileWorldPane
+                target={target}
+                onManageAccount={() => {
+                  onClose();
+                  window.dispatchEvent(
+                    new CustomEvent("navigation:goto", { detail: "providers" }),
+                  );
+                }}
+              />
             )}
 
             {visibleSection === "advanced" && (

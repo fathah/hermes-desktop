@@ -16,13 +16,17 @@ export function useI18n(): {
 } {
   const value = useContext(I18nContext);
   const { t } = useTranslation();
+  const translate = useCallback(
+    (key: string, options: Record<string, unknown> = {}) => t(key, options),
+    [t],
+  );
 
   // Components are also exercised outside <I18nProvider> (unit tests, isolated
   // previews). Fall back to the shared i18n instance instead of throwing.
   return {
     locale: value?.locale ?? getLocale(),
     setLocale: value?.setLocale ?? setSharedLocale,
-    t: value ? t : sharedT,
+    t: value ? translate : sharedT,
   };
 }
 

@@ -1,4 +1,5 @@
 import { type BrowserWindow, Menu } from "electron";
+import { t } from "../../shared/i18n";
 import { localizeDefinition } from "../../shared/i18n/definitions";
 
 export function showChatContextMenu(
@@ -18,6 +19,10 @@ export function showChatContextMenu(
   } else {
     template.push(
       { role: "copy", enabled: editFlags.canCopy },
+      {
+        label: t("chat.copyMessage"),
+        click: () => mainWindow?.webContents.send("context-menu-copy-message"),
+      },
       { type: "separator" },
       {
         label: localizeDefinition("Select All"),

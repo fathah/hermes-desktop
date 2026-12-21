@@ -6,6 +6,10 @@ export default {
     sectionHint:
       "Inicia sesión con una suscripción del proveedor en lugar de una API key. La autorización se realiza en tu navegador.",
     signIn: "Iniciar sesión",
+    signedIn: "Sesión iniciada",
+    reconnect: "Volver a conectar",
+    statusUnavailable: "No se pudo comprobar el estado de la sesión.",
+    sshHint: "Inicia sesión en estos planes en el servidor SSH.",
     runningHint: "Sigue los pasos de abajo para completar el inicio de sesión.",
     successHint:
       "Sesión iniciada correctamente. Ya puedes seleccionar este proveedor.",

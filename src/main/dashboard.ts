@@ -1,4 +1,5 @@
 import { stopDashboardProcess } from "./dashboard-process-stop";
+import { createRoutingBridge } from "./chat-routing";
 import { spawn, type ChildProcess } from "child_process";
 import { randomBytes } from "crypto";
 import { closeSync, existsSync, mkdirSync, openSync } from "fs";
@@ -32,8 +33,13 @@ import {
   remoteOAuthSessionState,
   requestRemoteOAuthJson,
 } from "./remote-oauth";
-import { ensureSshTunnel, getSshTunnelUrl } from "./ssh-tunnel";
+import {
+  ensureSshTunnel,
+  getSshTunnelGeneration,
+  getSshTunnelUrl,
+} from "./ssh-tunnel";
 import { sshEnsureDashboard } from "./ssh-remote";
+import { providerTargetRevision } from "./provider-request-target";
 import {
   getActiveProfileNameSync,
   normalizeProfileName,
@@ -41,6 +47,7 @@ import {
 } from "./utils";
 
 export interface DashboardConnection {
+  routingId?: string;
   baseUrl: string;
   wsUrl: string;
   token: string;
@@ -79,6 +86,13 @@ const starting = new Map<
   }
 >();
 let shutdownStarted = false;
+let readySshDashboard:
+  | {
+      tunnelGeneration: number;
+      revision: string;
+      connection: DashboardConnection;
+    }
+  | undefined;
 
 /** App quit closes launch admission permanently for this process. */
 export function beginDashboardShutdown(): void {
@@ -140,10 +154,15 @@ function inactiveSshDashboardStatus(
   };
 }
 
-function dashboardWsUrl(baseUrl: string, token: string): string {
+function dashboardWsUrl(
+  baseUrl: string,
+  token: string,
+  profile?: string,
+): string {
   const url = new URL("/api/ws", baseUrl);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   url.searchParams.set("token", token);
+  if (profile) url.searchParams.set("profile", profile);
   return url.toString();
 }
 
@@ -171,15 +190,23 @@ export function remoteDashboardConnectionFromConfig(
   if (config.mode !== "remote") return null;
   const baseUrl = normalizeRemoteDashboardBaseUrl(config.remoteUrl);
   const token = config.apiKey.trim();
+  const selectedProfile = resolveProfile(profile);
   const authMode = config.remoteAuthMode === "oauth" ? "oauth" : "token";
   if (!baseUrl || (authMode === "token" && !token)) return null;
   return {
     baseUrl,
-    wsUrl: authMode === "oauth" ? "" : dashboardWsUrl(baseUrl, token),
+    wsUrl:
+      authMode === "oauth"
+        ? ""
+        : dashboardWsUrl(
+            baseUrl,
+            token,
+            profile === "default" ? profile : selectedProfile,
+          ),
     token: authMode === "oauth" ? "" : token,
     authMode,
     mode: "remote",
-    profile: resolveProfile(profile),
+    profile: selectedProfile,
   };
 }
 
@@ -192,14 +219,19 @@ export function sshDashboardConnectionFromTunnel(
   if (config.mode !== "ssh") return null;
   const normalizedBaseUrl = normalizeRemoteDashboardBaseUrl(baseUrl || "");
   const cleanToken = token.trim();
+  const selectedProfile = resolveProfile(profile);
   if (!normalizedBaseUrl || !cleanToken) return null;
   return {
     baseUrl: normalizedBaseUrl,
-    wsUrl: dashboardWsUrl(normalizedBaseUrl, cleanToken),
+    wsUrl: dashboardWsUrl(
+      normalizedBaseUrl,
+      cleanToken,
+      profile === "default" ? profile : selectedProfile,
+    ),
     token: cleanToken,
     authMode: "token",
     mode: "ssh",
-    profile: resolveProfile(profile),
+    profile: selectedProfile,
   };
 }
 
@@ -551,7 +583,7 @@ export async function getRemoteDashboardStatusForConfig(
       const ticket = await mintRemoteOAuthWsTicket(baseUrl);
       await probeDashboardWebSocket({
         ...connection,
-        wsUrl: buildRemoteOAuthWsUrl(baseUrl, ticket),
+        wsUrl: buildRemoteOAuthWsUrl(baseUrl, ticket, profile),
       });
       return { supported: true, running: true, connection };
     }
@@ -623,6 +655,7 @@ async function getSshDashboardStatusForConfig(
     };
   }
 
+  const generation = getSshTunnelGeneration();
   try {
     const status = await requestJson(
       `${connection.baseUrl}/api/status`,
@@ -643,6 +676,13 @@ async function getSshDashboardStatusForConfig(
     );
     await probeDashboardWebSocket(connection);
 
+    if (generation === getSshTunnelGeneration()) {
+      readySshDashboard = {
+        tunnelGeneration: generation,
+        revision: providerTargetRevision(config),
+        connection,
+      };
+    }
     return { supported: true, running: true, connection };
   } catch (err) {
     return {
@@ -692,11 +732,93 @@ export async function getDashboardStatus(
   };
 }
 
+function existingSshDashboard(
+  config: ConnectionConfig,
+  connectionId: unknown,
+): DashboardConnection | undefined {
+  const cached = readySshDashboard;
+  if (
+    config.sshChatTransport === "legacy" ||
+    inactiveSshDashboardStatus(config, connectionId) ||
+    !cached ||
+    cached.tunnelGeneration !== getSshTunnelGeneration() ||
+    cached.connection.baseUrl !== getSshTunnelUrl() ||
+    cached.revision !== providerTargetRevision(config)
+  )
+    return;
+  return cached.connection;
+}
+
+/** Capture one already-connected dashboard for related main-process reads.
+ * Never start a process, discover a new port or move an SSH tunnel. */
+export function existingDashboardReader(
+  config: ConnectionConfig,
+  profile: string,
+  connectionId: string,
+): ((path: string) => Promise<unknown>) | undefined {
+  const current = (): DashboardConnection | undefined => {
+    if (shutdownStarted) return;
+    if (config.mode === "ssh")
+      return existingSshDashboard(config, connectionId);
+    if (config.mode === "local")
+      return getManagedDashboard(profile)?.connection;
+    return;
+  };
+  const connection = current();
+  if (!connection) return;
+  // An SSH status probe rebuilds the WebSocket connection even when the
+  // authenticated HTTP endpoint serving this profile-scoped read is unchanged.
+  const ssh = config.mode === "ssh" ? readySshDashboard : undefined;
+  const check = (): void => {
+    const active = current();
+    if (active === connection) return;
+    if (
+      ssh &&
+      active &&
+      readySshDashboard?.tunnelGeneration === ssh.tunnelGeneration &&
+      readySshDashboard.revision === ssh.revision &&
+      active.baseUrl === connection.baseUrl &&
+      active.token === connection.token
+    )
+      return;
+    throw new Error("Agent dashboard changed. Reload history.");
+  };
+  return async (path) => {
+    check();
+    const data = await requestJson(
+      connection.baseUrl + path,
+      connection.token,
+      10000,
+    );
+    check();
+    return data;
+  };
+}
+
 export async function freshDashboardWebSocketUrl(
   profile?: string,
   connectionId?: unknown,
+  existingOnly = false,
 ): Promise<string> {
+  if (shutdownStarted) throw new Error("Hermes Desktop is shutting down.");
   const config = getConnectionConfig(connectionId);
+  if (
+    existingOnly &&
+    ((config.mode === "remote" && config.remoteChatTransport === "legacy") ||
+      (config.mode === "ssh" && config.sshChatTransport === "legacy"))
+  ) {
+    throw new Error("Dashboard transport is disabled.");
+  }
+  if (existingOnly && config.mode === "ssh") {
+    const connection = existingSshDashboard(config, connectionId);
+    if (!connection) throw new Error("No active SSH dashboard.");
+    const url = dashboardWsUrl(
+      connection.baseUrl,
+      connection.token,
+      profile ?? connection.profile,
+    );
+    return dashboardWebSocketUrlForRenderer(url);
+  }
   if (config.mode === "remote") {
     const baseUrl = normalizeRemoteDashboardBaseUrl(config.remoteUrl);
     if (!baseUrl) throw new Error("Remote dashboard URL is invalid.");
@@ -704,7 +826,7 @@ export async function freshDashboardWebSocketUrl(
     if (detected.authMode === "oauth") {
       const ticket = await mintRemoteOAuthWsTicket(baseUrl);
       return dashboardWebSocketUrlForRenderer(
-        buildRemoteOAuthWsUrl(baseUrl, ticket),
+        buildRemoteOAuthWsUrl(baseUrl, ticket, profile),
       );
     }
     const connection = remoteDashboardConnectionFromConfig(
@@ -807,8 +929,9 @@ async function startLocalDashboard(
   });
 
   let proc: ChildProcess;
+  const bridge = createRoutingBridge(cliArgs);
   try {
-    proc = spawn(HERMES_PYTHON, hermesCliArgs(cliArgs), {
+    proc = spawn(HERMES_PYTHON, bridge?.args ?? hermesCliArgs(cliArgs), {
       cwd: HERMES_REPO,
       env: {
         ...process.env,
@@ -817,6 +940,7 @@ async function startLocalDashboard(
         HERMES_HOME,
         HERMES_DASHBOARD_SESSION_TOKEN: token,
         HERMES_DESKTOP: "1",
+        ...(bridge && { HERMES_ONE_ROUTE_DIR: bridge.directory }),
         ...(hasPrebuiltWebDist
           ? { HERMES_WEB_DIST: join(HERMES_REPO, "hermes_cli", "web_dist") }
           : {}),
@@ -826,6 +950,7 @@ async function startLocalDashboard(
       ...HIDDEN_SUBPROCESS_OPTIONS,
     });
   } catch (err) {
+    bridge?.dispose();
     closeSync(stderrFd);
     return {
       supported: true,
@@ -835,6 +960,10 @@ async function startLocalDashboard(
     };
   }
   closeSync(stderrFd);
+  if (bridge) {
+    proc.once("error", bridge.dispose);
+    proc.once("exit", bridge.dispose);
+  }
 
   const connection: DashboardConnection = {
     baseUrl,
@@ -864,6 +993,11 @@ async function startLocalDashboard(
     );
     if (shutdownStarted) throw new Error("Hermes Desktop is shutting down.");
     await probeDashboardWebSocket(connection, 5_000, controller.signal);
+    // Registration runs before serve starts. Older or isolated Agents leave
+    // the marker absent and should never wait for a routing catalog.
+    if (bridge && existsSync(join(bridge.directory, "ready"))) {
+      connection.routingId = bridge.id;
+    }
   } catch (err) {
     if (dashboards.get(key)?.proc === proc) dashboards.delete(key);
     await stopManagedProcess(proc);

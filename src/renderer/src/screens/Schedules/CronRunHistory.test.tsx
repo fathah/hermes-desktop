@@ -4,14 +4,18 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../components/useI18n", () => ({
-  useI18n: () => ({ t: (key: string): string => key }),
-}));
+vi.mock("../../components/useI18n", () => {
+  const t = (key: string): string => key;
+  return { useI18n: () => ({ t }) };
+});
+vi.mock("../../components/OrbLoader", () => ({ OrbLoader: () => null }));
 
 import { CronRunHistory, formatRunTime } from "./CronRunHistory";
+import Schedules from "./Schedules";
 
 const run = {
   id: "cron_job1_20260101_100000",
@@ -50,6 +54,163 @@ function mockApi(overrides: Record<string, unknown> = {}): void {
 
 describe("CronRunHistory", () => {
   beforeEach(() => mockApi());
+
+  // @lat: [[scheduled-jobs#Test specifications#Delivery labels]]
+  it("distinguishes delivery failure, run failure and a pending delivery on different attempts", async () => {
+    const rows = [
+      [
+        "delivered",
+        { status: "completed", delivery_outcome: "delivered" },
+        "deliveryConfirmed",
+      ],
+      [
+        "pending",
+        { status: "completed", delivery_outcome: "queued" },
+        "deliveryQueued",
+      ],
+      [
+        "undelivered",
+        { status: "completed", delivery_outcome: "failed" },
+        "deliveryFailed",
+      ],
+      ["failed", { status: "failed", delivery_outcome: "failed" }, "runFailed"],
+      ["done", { status: "completed" }, "runCompleted"],
+      [
+        "quiet",
+        { status: "completed", delivery_outcome: "suppressed" },
+        "deliverySuppressed",
+      ],
+      ["missed", { status: "missed" }, "runMissed"],
+      ["cancelled", { status: "cancelled" }, "runCancelled"],
+      ["legacy", undefined, null],
+    ] as const;
+    mockApi({
+      listCronRuns: vi.fn().mockResolvedValue({
+        success: true,
+        runs: rows.map(([id, execution_outcome]) => ({
+          ...run,
+          id,
+          preview: id,
+          execution_outcome,
+          scheduler_owned: false,
+          is_active: true,
+        })),
+      }),
+    });
+    render(<CronRunHistory jobId="job1" />);
+    await screen.findByText("undelivered");
+    for (const [id, , label] of rows) {
+      const row = screen.getByText(id).closest("button")!;
+      expect(within(row).queryByText(/^schedules\./)?.textContent ?? null).toBe(
+        label ? `schedules.${label}` : null,
+      );
+    }
+    fireEvent.click(screen.getByText("undelivered"));
+    expect(await screen.findByText(/all good/)).toBeTruthy();
+  });
+
+  // @lat: [[scheduled-jobs#Test specifications#Matching delivery updates]]
+  it("settles only the exact queued execution and keeps saved files independent", async () => {
+    const pending = {
+      ...run,
+      cron_execution_id: "e1",
+      execution_outcome: { status: "completed", delivery_outcome: "queued" },
+    };
+    mockApi({
+      listCronRuns: vi.fn().mockResolvedValue({
+        success: true,
+        runs: [
+          pending,
+          {
+            ...pending,
+            id: "e2",
+            cron_execution_id: "e2",
+            preview: "another",
+          },
+          { ...run, id: "active", scheduler_owned: true, preview: "working" },
+        ],
+        outputFiles: [
+          {
+            ...run,
+            id: "file:output.md",
+            source: "cron_output",
+            preview: "saved file",
+          },
+        ],
+      }),
+    });
+    const { rerender } = render(<CronRunHistory jobId="job1" />);
+    expect(await screen.findAllByText("schedules.deliveryQueued")).toHaveLength(
+      2,
+    );
+    rerender(
+      <CronRunHistory
+        jobId="job1"
+        latestExecution={{
+          id: "e1",
+          status: "completed",
+          delivery_outcome: "failed",
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("schedules.deliveryFailed").closest("button")
+        ?.textContent,
+    ).toContain(run.preview);
+    expect(
+      screen.getByText("schedules.deliveryQueued").closest("button")
+        ?.textContent,
+    ).toContain("another");
+    expect(screen.getByText("schedules.runRunning")).toBeTruthy();
+    fireEvent.click(screen.getByText("schedules.historyOutputFiles"));
+    fireEvent.click(screen.getByText("saved file"));
+    expect(await screen.findByText(/all good/)).toBeTruthy();
+    expect(window.hermesAPI.getCronRunOutput).toHaveBeenCalledWith(
+      "job1",
+      "file:output.md",
+      "default",
+      expect.anything(),
+    );
+  });
+
+  // @lat: [[scheduled-jobs#Test specifications#Job delivery warnings]]
+  it("shows the last delivery reason on the job card without labeling an old run or marking queued work as an error", async () => {
+    const job = {
+      id: "j1",
+      name: "Job 1",
+      state: "active",
+      last_run_at: "2026-12-10T08:20:00Z",
+      deliver: ["email"],
+      skills: [],
+    };
+    mockApi({
+      listCronJobs: vi.fn().mockResolvedValue([
+        {
+          ...job,
+          last_status: "delivery_failed",
+          last_delivery_error: "Mailbox unavailable",
+        },
+        {
+          ...job,
+          id: "j2",
+          name: "Job 2",
+          last_status: "delivery_queued",
+          last_delivery_error: "Outdated error",
+        },
+      ]),
+    });
+    const { container } = render(<Schedules />);
+    expect(await screen.findByText("Mailbox unavailable")).toBeTruthy();
+    expect(screen.queryByText("Outdated error")).toBeNull();
+    expect(screen.getByText("schedules.deliveryQueued")).toBeTruthy();
+    expect(container.querySelector(".schedules-card-error-icon")).toBeNull();
+    fireEvent.click(screen.getAllByLabelText("schedules.history")[0]);
+    await screen.findByText(run.preview);
+    expect(screen.getAllByText("schedules.deliveryFailed")).toHaveLength(1);
+    expect(
+      screen.getByText(run.preview).closest("button")?.textContent,
+    ).not.toContain("deliveryFailed");
+  });
 
   it("lists runs for the job and profile, with preview and tokens", async () => {
     render(<CronRunHistory jobId="job1" profile="work" />);

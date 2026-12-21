@@ -110,6 +110,8 @@ export type ChatMessage =
   | ApprovalMessage;
 
 export interface ActiveTurn {
+  /** Only a plain, foreground composer submission may be sampled for routing. */
+  routeEligible?: boolean;
   turnId: string;
   userId: string;
   startIndex: number;

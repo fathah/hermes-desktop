@@ -16,30 +16,50 @@ import { sshRunCron } from "./ssh-remote";
 import { remoteDashboardRequestJson } from "./remote-api";
 import { RemoteOAuthError, probeRemoteAuthMode } from "./remote-oauth";
 import { dashboardApiUrl } from "./dashboard-api-url";
+import { existingDashboardReader } from "./dashboard";
 import { providerTargetRevision } from "./provider-request-target";
 import { resolveProfileEditorTarget } from "./profile-editor-target";
 import type { ProfileEditorTarget } from "../shared/profile-editor-target";
 import type { SshConfig } from "./ssh-tunnel";
-
-export interface CronJob {
-  id: string;
-  name: string;
-  schedule: string;
-  prompt: string;
-  state: "active" | "paused" | "completed";
-  enabled: boolean;
-  next_run_at: string | null;
-  last_run_at: string | null;
-  last_status: string | null;
-  last_error: string | null;
-  repeat: { times: number | null; completed: number } | null;
-  deliver: string[];
-  skills: string[];
-  script: string | null;
-}
+import type {
+  CronJob,
+  CronRun,
+  CronRunOutputResult,
+  CronRunsResult,
+  CronExecutionOutcome,
+} from "../shared/cronjobs";
+export type {
+  CronJob,
+  CronRun,
+  CronRunOutputResult,
+  CronRunsResult,
+} from "../shared/cronjobs";
 
 function jobsFilePath(profile?: string): string {
   return join(profileHome(profile), "cron", "jobs.json");
+}
+
+function executionOutcome(value: unknown): CronExecutionOutcome | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return;
+  const { status, delivery_outcome } = value as Record<string, unknown>;
+  if (
+    status !== "completed" &&
+    status !== "failed" &&
+    status !== "cancelled" &&
+    status !== "missed"
+  )
+    return;
+  switch (delivery_outcome) {
+    case "queued":
+    case "delivered":
+    case "failed":
+    case "not_configured":
+    case "suppressed":
+    case "suppressed_acked":
+      return { status, delivery_outcome };
+    default:
+      return { status };
+  }
 }
 
 function normalizeJob(job: Record<string, unknown>): CronJob | null {
@@ -49,6 +69,10 @@ function normalizeJob(job: Record<string, unknown>): CronJob | null {
   if (job.state === "completed") state = "completed";
   else if (job.state === "paused" || !enabled) state = "paused";
   const schedule = job.schedule as { value?: string } | string | undefined;
+  const latest = job.latest_execution;
+  const outcome = executionOutcome(latest);
+  const id =
+    latest && typeof latest === "object" && "id" in latest ? latest.id : null;
   return {
     id: String(job.id),
     name: (job.name as string) || "(unnamed)",
@@ -63,6 +87,13 @@ function normalizeJob(job: Record<string, unknown>): CronJob | null {
     last_run_at: (job.last_run_at as string) || null,
     last_status: (job.last_status as string) || null,
     last_error: (job.last_error as string) || null,
+    ...(typeof job.last_delivery_error === "string" &&
+    job.last_delivery_error.trim()
+      ? { last_delivery_error: job.last_delivery_error.trim() }
+      : {}),
+    ...(outcome && typeof id === "string" && id.trim()
+      ? { latest_execution: { id, ...outcome } }
+      : {}),
     repeat: (job.repeat as CronJob["repeat"]) || null,
     deliver: Array.isArray(job.deliver)
       ? (job.deliver as string[])
@@ -115,9 +146,15 @@ function parseLastRun(value: string | undefined): {
   const raw = (value || "").trim();
   if (!raw) return { last_run_at: null, last_status: null };
   const match = raw.match(/^(.+?)(?:\s{2,}(\S.*))?$/);
+  // Named SSH profiles use the human-readable output from hermes cron list.
+  let status = match?.[2]?.trim() || null;
+  if (status === "finished; delivery is still in progress")
+    status = "delivery_queued";
+  else if (status?.startsWith("ran, but the result was not delivered ("))
+    status = "delivery_failed";
   return {
     last_run_at: match?.[1]?.trim() || raw,
-    last_status: match?.[2]?.trim() || null,
+    last_status: status,
   };
 }
 
@@ -687,45 +724,23 @@ export async function triggerCronJob(
 
 // ── Run history / output ────────────────────────────────────────────────────
 
-export interface CronRun {
-  /** Opaque run id: a `cron_<job>_<ts>` session id, `cron_output:<job>:<stem>`, or `file:<name>` locally. */
-  id: string;
-  source: string;
-  started_at: number | string | null;
-  ended_at: number | string | null;
-  title: string;
-  preview: string;
-  message_count: number;
-  input_tokens: number | null;
-  output_tokens: number | null;
-  is_active: boolean;
-}
-
-export interface CronRunsResult {
-  success: boolean;
-  runs: CronRun[];
-  error?: string;
-  /** The connection mode or server does not expose run history. */
-  unsupported?: boolean;
-}
-
-export interface CronRunOutputResult {
-  success: boolean;
-  output: string;
-  /** True when the text is only a preview of the real output. */
-  partial?: boolean;
-  /** True when the output was cut to fit MAX_RUN_OUTPUT_CHARS. */
-  truncated?: boolean;
-  error?: string;
-  unsupported?: boolean;
-}
-
 const MAX_RUN_OUTPUT_CHARS = 200_000;
 const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 
+/** Keep bounded text valid when a UTF-16 limit falls inside a surrogate pair. */
+function runTextPrefix(text: string, limit: number): string {
+  const end =
+    text.length > limit &&
+    /[\uD800-\uDBFF]/.test(text[limit - 1]) &&
+    /[\uDC00-\uDFFF]/.test(text[limit])
+      ? limit - 1
+      : limit;
+  return text.slice(0, end);
+}
+
 function clampRunOutput(text: string): { output: string; truncated: boolean } {
   return text.length > MAX_RUN_OUTPUT_CHARS
-    ? { output: text.slice(0, MAX_RUN_OUTPUT_CHARS), truncated: true }
+    ? { output: runTextPrefix(text, MAX_RUN_OUTPUT_CHARS), truncated: true }
     : { output: text, truncated: false };
 }
 
@@ -736,6 +751,7 @@ function asRunNumber(value: unknown): number | null {
 function normalizeRun(raw: Record<string, unknown>): CronRun {
   const time = (v: unknown): number | string | null =>
     typeof v === "string" ? v : asRunNumber(v);
+  const outcome = executionOutcome(raw.execution_outcome);
   return {
     id: String(raw.id ?? ""),
     source: String(raw.source ?? ""),
@@ -747,6 +763,14 @@ function normalizeRun(raw: Record<string, unknown>): CronRun {
     input_tokens: asRunNumber(raw.input_tokens),
     output_tokens: asRunNumber(raw.output_tokens),
     is_active: raw.is_active === true,
+    ...(typeof raw.scheduler_owned === "boolean" && {
+      scheduler_owned: raw.scheduler_owned,
+    }),
+    ...(typeof raw.cron_execution_id === "string" &&
+    raw.cron_execution_id.trim()
+      ? { cron_execution_id: raw.cron_execution_id }
+      : {}),
+    ...(outcome && { execution_outcome: outcome }),
   };
 }
 
@@ -767,7 +791,7 @@ async function readFilePreview(path: string, chars: number): Promise<string> {
       throw new Error("Run output is not a file.");
     const buf = Buffer.alloc(chars * 4);
     const { bytesRead } = await handle.read(buf, 0, buf.length, 0);
-    return buf.toString("utf-8", 0, bytesRead).slice(0, chars);
+    return runTextPrefix(buf.toString("utf-8", 0, bytesRead), chars);
   } finally {
     await handle.close();
   }
@@ -783,13 +807,45 @@ function runLimit(limit: number): number {
     : 20;
 }
 
+type HistoryRead = (path: string) => Promise<unknown>;
+
+// @lat: [[scheduled-jobs#Run history#Connected dashboards]]
+function historyReader(
+  conn: ConnectionConfig,
+  profile: string | undefined,
+  target?: ProfileEditorTarget,
+): HistoryRead | undefined {
+  const check = (): void => {
+    if (target) resolveProfileEditorTarget(profile, target);
+  };
+  if (conn.mode === "remote")
+    return (path) => historyJson(conn, path, profile, check);
+  if (!target) return;
+  const read = existingDashboardReader(
+    conn,
+    target.profile,
+    target.connectionId,
+  );
+  if (!read) return;
+  return async (path) => {
+    check();
+    const data = await read(scopedHistoryPath(path, target.profile));
+    check();
+    return data;
+  };
+}
+
+function scopedHistoryPath(path: string, profile?: string): string {
+  return `${path}${path.includes("?") ? "&" : "?"}profile=${encodeURIComponent(profile || "default")}`;
+}
+
 /** Only the selected dashboard may supply history; no legacy gateway fallback. */
-async function historyJson<T>(
+async function historyJson(
   conn: ConnectionConfig,
   path: string,
   profile: string | undefined,
   assertCurrent: () => void,
-): Promise<T> {
+): Promise<unknown> {
   const revision = providerTargetRevision(conn);
   const check = (): void => {
     assertCurrent();
@@ -801,8 +857,8 @@ async function historyJson<T>(
       ? (await probeRemoteAuthMode(conn.remoteUrl)).authMode
       : conn.remoteAuthMode;
   check();
-  const scopedPath = `${path}${path.includes("?") ? "&" : "?"}profile=${encodeURIComponent(profile || "default")}`;
-  let result: T;
+  const scopedPath = scopedHistoryPath(path, profile);
+  let result: unknown;
   if (mode === "token" && !conn.apiKey.trim()) {
     const url = new URL(
       dashboardApiUrl({ remoteUrl: conn.remoteUrl, apiKey: "" }, scopedPath),
@@ -821,9 +877,9 @@ async function historyJson<T>(
       throw Object.assign(new Error(`Run history HTTP ${response.status}`), {
         statusCode: response.status,
       });
-    result = (await response.json()) as T;
+    result = await response.json();
   } else {
-    result = await remoteDashboardRequestJson<T>(
+    result = await remoteDashboardRequestJson(
       { ...conn, remoteAuthMode: mode },
       scopedPath,
     );
@@ -832,19 +888,14 @@ async function historyJson<T>(
   return result;
 }
 
-async function remoteRunList(
+async function dashboardRunList(
   jobId: string,
   limit: number,
-  conn: ConnectionConfig,
-  profile: string | undefined,
-  assertCurrent: () => void,
+  read: HistoryRead,
 ): Promise<CronRun[]> {
-  const data = await historyJson<{ runs: unknown }>(
-    conn,
+  const data = (await read(
     `${DASHBOARD_CRON_BASE}/${encodeURIComponent(jobId)}/runs?limit=${runLimit(limit)}`,
-    profile,
-    assertCurrent,
-  );
+  )) as { runs?: unknown };
   if (
     !Array.isArray(data?.runs) ||
     data.runs.some(
@@ -856,7 +907,7 @@ async function remoteRunList(
     )
   )
     throw new Error("Run history response was invalid.");
-  return data.runs.map(normalizeRun);
+  return data.runs.slice(0, runLimit(limit)).map(normalizeRun);
 }
 
 /** Newest runs, bound to the captured connection and profile. */
@@ -873,26 +924,37 @@ export async function listCronRuns(
     const assertCurrent = (): void => {
       if (target) resolveProfileEditorTarget(profile, target);
     };
-    if (conn.mode === "ssh")
+    const read = historyReader(conn, resolved.profile, target);
+    if (conn.mode !== "local") {
+      if (read)
+        return {
+          success: true,
+          runs: await dashboardRunList(jobId, limit, read),
+        };
       return {
         success: false,
         runs: [],
         unsupported: true,
-        error: "Run history is not available over SSH yet.",
+        error: "Connect to the SSH dashboard to view run history.",
       };
-    if (conn.mode === "remote")
-      return {
-        success: true,
-        runs: await remoteRunList(
-          jobId,
-          limit,
-          conn,
-          resolved.profile,
-          assertCurrent,
-        ),
-      };
+    }
+    // A local file may be the output of a session, but it has no execution
+    // identity. Keep the existing bounded file view independently accessible.
+    let sessions: CronRun[] = [];
+    if (read) {
+      try {
+        const rows = await dashboardRunList(jobId, limit, read);
+        sessions = rows.filter(
+          (row) => row.source === "cron" && !row.id.startsWith("file:"),
+        );
+      } catch {
+        // A missing or unavailable local dashboard must not hide saved files.
+        assertCurrent();
+      }
+    }
+    assertCurrent();
     const dir = localRunDir(jobId, resolved.profile);
-    if (!existsSync(dir)) return { success: true, runs: [] };
+    if (!existsSync(dir)) return { success: true, runs: sessions };
     const { readdir, lstat } = await import("fs/promises");
     const names = (await readdir(dir)).filter(
       (name) => name.endsWith(".md") && SAFE_SEGMENT.test(name),
@@ -930,7 +992,9 @@ export async function listCronRuns(
       ),
     );
     assertCurrent();
-    return { success: true, runs };
+    return sessions.length
+      ? { success: true, runs: sessions, outputFiles: runs }
+      : { success: true, runs };
   } catch (err) {
     return {
       success: false,
@@ -959,31 +1023,24 @@ export async function getCronRunOutput(
     const assertCurrent = (): void => {
       if (target) resolveProfileEditorTarget(profile, target);
     };
-    if (conn.mode === "ssh")
-      return {
-        success: false,
-        output: "",
-        unsupported: true,
-        error: "Run output is not available over SSH yet.",
-      };
-    if (conn.mode === "remote") {
-      const runs = await remoteRunList(
-        jobId,
-        100,
-        conn,
-        resolved.profile,
-        assertCurrent,
-      );
+    if (conn.mode !== "local" || !runId.startsWith("file:")) {
+      const read = historyReader(conn, resolved.profile, target);
+      if (!read)
+        return {
+          success: false,
+          output: "",
+          unsupported: true,
+          error: "Connect to the Agent dashboard to view run output.",
+        };
+      const runs = await dashboardRunList(jobId, 100, read);
       const run = runs.find((item) => item.id === runId);
-      if (!run) throw new Error("Run not found in this job's history.");
+      if (!run || (conn.mode === "local" && run.source !== "cron"))
+        throw new Error("Run not found in this job's history.");
       if (run.source === "cron_output")
         return { success: true, output: run.preview, partial: true };
-      const data = await historyJson<{ messages: unknown }>(
-        conn,
+      const data = (await read(
         `/api/sessions/${encodeURIComponent(runId)}/messages?order=oldest&limit=500`,
-        resolved.profile,
-        assertCurrent,
-      );
+      )) as { messages?: unknown };
       if (
         !Array.isArray(data?.messages) ||
         data.messages.some((message) => !message || typeof message !== "object")
@@ -1010,7 +1067,8 @@ export async function getCronRunOutput(
     if (!name.endsWith(".md")) throw new Error("Invalid run ID");
     const text = await readFilePreview(
       join(localRunDir(jobId, resolved.profile), name),
-      MAX_RUN_OUTPUT_CHARS + 1,
+      // Two extra UTF-16 units preserve overflow after trimming a split pair.
+      MAX_RUN_OUTPUT_CHARS + 2,
     );
     assertCurrent();
     return { success: true, ...clampRunOutput(text) };

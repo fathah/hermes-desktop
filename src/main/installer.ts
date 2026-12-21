@@ -1021,7 +1021,7 @@ export async function runInstall(
 
       const installCmd = [
         shellProfile ? `source "${shellProfile}" 2>/dev/null;` : "",
-        verifiedInstallerCommand(),
+        verifiedInstallerCommand(HERMES_HOME),
       ].join("\n");
 
       const basePath = getEnhancedPath();

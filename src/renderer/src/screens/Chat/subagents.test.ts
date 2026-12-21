@@ -721,3 +721,43 @@ it.each([false, true])(
     expect(getSubagents(SESSION)).toEqual([]);
   },
 );
+
+// @lat: [[subagents#Recovery regressions#Continued attempts]]
+it("restores a continued child from a later Agent roster and discards frames from its previous attempt", () => {
+  const stopped = {
+    subagent_id: "same-child",
+    delegation_id: "before-restart",
+    started_at: 100,
+    status: "interrupted",
+  };
+  reconcileSubagentSnapshot(SESSION, [stopped]);
+  pruneFinishedSubagents(SESSION);
+  reconcileSubagentSnapshot(SESSION, [{ ...stopped, status: "running" }]);
+  expect(getSubagents(SESSION)).toEqual([]);
+
+  reconcileSubagentSnapshot(SESSION, [
+    {
+      ...stopped,
+      delegation_id: "after-restart",
+      child_session_id: "durable-child",
+      started_at: 200,
+      status: "running",
+    },
+  ]);
+  applySubagentEvent(
+    SESSION,
+    event("subagent.complete", {
+      ...stopped,
+      summary: "Delayed completion of the old attempt",
+    }),
+  );
+  expect(getSubagents(SESSION)).toMatchObject([
+    {
+      id: "same-child",
+      delegationId: "after-restart",
+      sessionId: "durable-child",
+      status: "running",
+      stream: [],
+    },
+  ]);
+});

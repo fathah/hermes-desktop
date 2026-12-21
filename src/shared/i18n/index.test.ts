@@ -35,6 +35,11 @@ describe("shared i18n", () => {
     expect(t("welcome.title")).toBe("Welcome to Hermes One");
   });
 
+  // @lat: [[localization#Empty translation values]]
+  it("preserves an intentionally blank provider badge in renderer translations", () => {
+    expect(sharedI18n.t("constants.openrouterTag", { lng: "en" })).toBe("");
+  });
+
   it("falls back to the key when an English key is missing", () => {
     expect(t("common.missingKey")).toBe("common.missingKey");
   });

@@ -15,7 +15,7 @@ vi.mock("../useI18n", () => ({
   useI18n: () => ({
     locale: "en",
     t: (key: string, values?: Record<string, unknown>) =>
-      sharedI18n.t(key, values),
+      sharedI18n.t(key, values ?? {}),
   }),
 }));
 vi.mock("../../screens/Settings/ConfigHealth", () => ({

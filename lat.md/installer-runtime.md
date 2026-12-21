@@ -28,9 +28,11 @@ Raw Python helpers import Agent's bootstrap before loading Agent modules, so spe
 
 ## Reviewed installation baseline
 
-The desktop verifies the exact POSIX and Windows installer bytes for Agent v0.23.1 before requesting that release's commit as the fresh-install baseline.
+The desktop verifies the exact POSIX and Windows installer bytes for Agent v1.0.2 before requesting that release's commit as the fresh-install baseline.
 
-[[src/main/installer-download.ts#PINNED_INSTALL_COMMIT]] names `3b421578588243f920886e6fe79a6faa87ea026e`. The SHA-256 values come from `scripts/install.sh` and `scripts/install.ps1` at that Git object. Verification precedes execution and temporary installers are always removed. Existing newer installs retain upstream's anti-rollback behavior. The POSIX subprocess explicitly receives the desktop-selected `HERMES_HOME`.
+[[src/main/installer-download.ts#PINNED_INSTALL_COMMIT]] names `750c82d8c6ea29fe0d431cd71d4baef86692eb64`. The SHA-256 values come from the raw published `scripts/install.sh` and `scripts/install.ps1` bytes at that Git object. The Windows checksum uses raw download bytes because a checkout may convert the file to CRLF. Verification precedes execution and temporary installers are always removed.
+
+An explicit commit overrides the Agent's update channel and downgrade checks. Both wrappers omit it when the selected repository has a `.git` entry. On POSIX the wrapper restores the confirmed `HERMES_HOME` and its `hermes-agent` installation directory after sourcing the shell profile, so the check and the installer use the same target.
 
 ## SSH managed launcher discovery
 

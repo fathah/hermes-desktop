@@ -1,12 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import toast from "react-hot-toast";
-import { Zap, Globe } from "lucide-react";
+import { Globe } from "lucide-react";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { ChatEmptyState } from "./ChatEmptyState";
+import { ChatSearchBar } from "./ChatSearchBar";
+import { findChatMatch, highlightChatMatch } from "./chatSearch";
 import { MessageList } from "./MessageList";
 import { ModelPicker } from "./ModelPicker";
 import { ReasoningEffortPicker } from "./ReasoningEffortPicker";
-import { ContextFolderChip } from "./ContextFolderChip";
 import { WorktreePanel } from "./WorktreePanel";
 import { RemoteFolderPicker } from "./RemoteFolderPicker";
 import { WebPreviewPanel } from "./WebPreviewPanel";
@@ -28,8 +36,10 @@ import {
   estimateTranscriptTokens,
 } from "./hooks/useDashboardChatTransport";
 import { useI18n } from "../../components/useI18n";
+import { showDashboardFallback } from "../../components/AppToaster";
 import { useChatPreferences } from "../../components/ChatPreferencesProvider";
 import { buildChatTranscript } from "./transcriptUtils";
+import { isBubbleMessage } from "./chatMessages";
 import { ConfigHealthBanner } from "../../components/ConfigHealthBanner";
 import FollowUsModal from "../../components/FollowUsModal";
 import type { Attachment } from "../../../../shared/attachments";
@@ -305,6 +315,11 @@ function Chat({
     };
   }, []);
   const [queuedMessages, setQueuedMessages] = useState<QueuedMessage[]>([]);
+  // Session search (Ctrl+F / Cmd+F)
+  const searchInput = useRef<HTMLInputElement>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchMatchIndex, setSearchMatchIndex] = useState(0);
   const activeTurnRef = useRef<ActiveTurn | null>(null);
   const dashboardChatEnabled = dashboardChatEnabledForConnection(
     import.meta.env.VITE_HERMES_DESKTOP_DASHBOARD_CHAT,
@@ -463,17 +478,23 @@ function Chat({
     };
   }, [connectionId, setConnectionAuthority]);
 
-  const { containerRef, contentRef, bottomRef, isFollowing, jumpToLatest } =
-    useChatScroll(
-      messages,
-      JSON.stringify([
-        runId,
-        connectionId,
-        profile,
-        hermesSessionId,
-        connectionRevision,
-      ]),
-    );
+  const {
+    containerRef,
+    contentRef,
+    bottomRef,
+    isFollowing,
+    jumpToLatest,
+    pauseFollowing,
+  } = useChatScroll(
+    messages,
+    JSON.stringify([
+      runId,
+      connectionId,
+      profile,
+      hermesSessionId,
+      connectionRevision,
+    ]),
+  );
   const modelConfig = useModelConfig(profile);
   const { reload: reloadModelConfig, selectModel } = modelConfig;
   const chatCurrentModel =
@@ -532,7 +553,8 @@ function Chat({
     toggle: toggleFastMode,
     set: setFastTier,
   } = useFastMode(profile);
-  const { reasoningEffort, setReasoningEffort } = useReasoningEffort(profile);
+  const { reasoningEffort, setReasoningEffort, selectedReasoningEffort } =
+    useReasoningEffort(profile);
 
   // Pre-send readiness — fail-open check that disables Send + shows
   // an inline banner when the desktop can predict that the gateway
@@ -651,6 +673,25 @@ function Chat({
         e.preventDefault();
         onNewChat?.();
       }
+      // Ctrl/Cmd+F — open in-session search
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        e.key?.toLowerCase() === "f" &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.isComposing &&
+        !e.defaultPrevented &&
+        !Array.from(
+          document.querySelectorAll(
+            '.models-modal-overlay, .app-modal-content, [role="dialog"][aria-modal="true"]',
+          ),
+        ).some((dialog) => dialog.getClientRects().length > 0)
+      ) {
+        e.preventDefault();
+        setSearchOpen(true);
+        searchInput.current?.focus();
+        searchInput.current?.select();
+      }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -685,36 +726,63 @@ function Chat({
     });
   }, [active, messagesRef]);
 
-  // "Select All" on a message (issue #298): the native selectAll role would
-  // select the entire window, so scope it to the .chat-bubble under the
-  // cursor — the user can then Copy that message.
+  // Capture the original bubble before Electron opens the native menu. A
+  // streaming transcript can move another row under the pointer in the meantime.
   useEffect(() => {
     if (!active) return;
-    return window.hermesAPI.onContextMenuSelectBubble(({ x, y }) => {
-      const bubble = document.elementFromPoint(x, y)?.closest(".chat-bubble");
-      if (!bubble) return;
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      selection?.selectAllChildren(bubble);
-    });
-  }, [active]);
-
-  // Restrict the native context menu to chat bubbles and editable fields
-  // so it doesn't appear on random UI chrome (sessions list, settings, etc.).
-  useEffect(() => {
-    if (!active) return;
+    let pending: { bubble: HTMLElement; id: string; text: string } | null =
+      null;
     const onContextMenu = (e: MouseEvent): void => {
+      pending = null;
       const target = e.target as Element | null;
-      const inBubble = target?.closest(".chat-bubble") != null;
-      const inEditable =
-        target?.closest("input, textarea, [contenteditable='true']") != null;
-      if (!inBubble && !inEditable) {
+      if (target?.closest("input, textarea, [contenteditable='true']")) return;
+      const bubble = target?.closest<HTMLElement>(".chat-bubble");
+      const id = bubble?.dataset.chatMessageId;
+      if (!bubble || !id || !containerRef.current?.contains(bubble)) {
         e.preventDefault();
+        return;
       }
+      const message = messagesRef.current.find((row) => row.id === id);
+      if (message && isBubbleMessage(message))
+        pending = { bubble, id, text: message.content || message.error || "" };
     };
+    const takeTarget = (): typeof pending => {
+      const current = pending;
+      pending = null;
+      if (
+        !current ||
+        !containerRef.current?.contains(current.bubble) ||
+        current.bubble.dataset.chatMessageId !== current.id
+      )
+        return null;
+      return current;
+    };
+    const stopCopy = window.hermesAPI.onContextMenuCopyMessage(() => {
+      const text = takeTarget()?.text;
+      if (text)
+        void window.hermesAPI
+          .copyToClipboard(text)
+          .catch(() => toast.error(t("common.errorTitle")));
+    });
+    const stopSelect = window.hermesAPI.onContextMenuSelectBubble(() => {
+      const target = takeTarget();
+      if (target) window.getSelection()?.selectAllChildren(target.bubble);
+    });
     document.addEventListener("contextmenu", onContextMenu);
-    return () => document.removeEventListener("contextmenu", onContextMenu);
-  }, [active]);
+    return () => {
+      pending = null;
+      stopCopy();
+      stopSelect();
+      document.removeEventListener("contextmenu", onContextMenu);
+    };
+  }, [
+    active,
+    containerRef,
+    messagesRef,
+    connectionRevision,
+    hermesSessionId,
+    t,
+  ]);
 
   const addAgentMessage = useCallback(
     (content: string) => {
@@ -743,6 +811,9 @@ function Chat({
   );
 
   const handleClear = useCallback(() => {
+    setSearchOpen(false);
+    setSearchQuery("");
+    setSearchMatchIndex(0);
     if (isLoading) {
       window.hermesAPI.abortChat(runId, connectionId);
       setIsLoading(false);
@@ -783,17 +854,6 @@ function Chat({
     addAgentMessage,
   });
 
-  // Fired once per connection when the dashboard WebSocket transport can't
-  // connect (e.g. SSH tunnel → `hermes gateway`, which has no `/api/ws`, issue
-  // #667) and we fall back to legacy chat. A fixed toast id dedupes.
-  const handleDashboardUnavailable = useCallback(() => {
-    toast(t("chat.dashboardUnavailableFallback"), {
-      id: "dashboard-unavailable-fallback",
-      icon: "ℹ️",
-      duration: 8000,
-    });
-  }, [t]);
-
   const handlePetEvent = useCallback(
     (event: DashboardRpcEvent) => {
       window.dispatchEvent(
@@ -826,6 +886,7 @@ function Chat({
     hermesSessionId,
     messagesRef,
     model: chatCurrentModel,
+    reasoningEffort: selectedReasoningEffort,
     modelBaseUrl: chatCurrentBaseUrl,
     profile,
     provider: chatCurrentProvider,
@@ -834,10 +895,17 @@ function Chat({
     setMessages,
     setToolProgress,
     setUsage,
-    onDashboardUnavailable: handleDashboardUnavailable,
+    onDashboardUnavailable: showDashboardFallback,
     onPetEvent: handlePetEvent,
     onPetFailure: notifyPetFailure,
   });
+  const {
+    agentQueue,
+    agentQueueHeld,
+    enqueueOnAgent,
+    cancelAgentInput,
+    resumeAgentQueue,
+  } = dashboardTransport;
 
   const respondDashboardClarify = dashboardTransport.respondClarify;
   const handleClarifyRespond = useCallback(
@@ -1014,7 +1082,7 @@ function Chat({
 
   // Drain queued messages one at a time when the agent finishes.
   useEffect(() => {
-    if (isLoading) return;
+    if (isLoading || agentQueue.length > 0) return;
     const queue = queueRef.current;
     const owner = queueOwnerRef.current;
     const next = queue.shift();
@@ -1035,7 +1103,7 @@ function Chat({
         `error: ${error instanceof Error ? error.message : String(error)}`,
       );
     });
-  }, [isLoading, addAgentMessage]);
+  }, [isLoading, agentQueue.length, addAgentMessage]);
 
   const handleRemoveQueued = useCallback((index: number) => {
     queueRef.current.splice(index, 1);
@@ -1043,14 +1111,22 @@ function Chat({
   }, []);
 
   const handleSubmitOrQueue = useCallback(
-    async (text: string, attachments: Attachment[]): Promise<void> => {
+    async (
+      text: string,
+      attachments: Attachment[],
+      onDisplayed: () => void,
+    ): Promise<void> => {
       // Side questions (`/btw`) run on a concurrent background agent, so they
       // must never queue — fire them immediately even while the main turn is in
       // flight. This is the whole point of "ask without affecting context".
       const bgQuestion = parseBackgroundCommand(text);
       if (bgQuestion !== null) {
         if (bgQuestion)
-          await handleBackgroundRef.current(bgQuestion, attachments);
+          await handleBackgroundRef.current(
+            bgQuestion,
+            attachments,
+            onDisplayed,
+          );
         return;
       }
       // The central slash router owns queueing policy. Dispatch every slash
@@ -1058,21 +1134,93 @@ function Chat({
       // the concurrent worker, and model-bound commands can format once before
       // they are queued.
       if (text.startsWith("/")) {
-        await handleSendRef.current(text, attachments, true);
+        await handleSendRef.current(text, attachments, true, onDisplayed);
         return;
       }
       if (isLoading) {
+        // Local drafts drain after the Agent queue. Keep their follow-ups
+        // behind them even when the follow-up itself has no attachments.
+        if (
+          queueRef.current.length === 0 &&
+          attachments.length === 0 &&
+          (await enqueueOnAgent(text))
+        )
+          return;
         queueRef.current.push({ text, attachments });
         setQueuedMessages([...queueRef.current]);
         return;
       }
-      await handleSendRef.current(text, attachments);
+      await handleSendRef.current(text, attachments, false, onDisplayed);
     },
-    [isLoading],
+    [isLoading, enqueueOnAgent],
   );
 
   const handleSuggestion = useCallback((text: string) => {
     chatInputRef.current?.setText(text);
+  }, []);
+
+  const { count: totalMatches, match } = useMemo(
+    () =>
+      findChatMatch(
+        messages,
+        active && searchOpen ? searchQuery : "",
+        searchMatchIndex,
+      ),
+    [messages, active, searchOpen, searchQuery, searchMatchIndex],
+  );
+  const safeMatchIndex = Math.min(
+    searchMatchIndex,
+    Math.max(0, totalMatches - 1),
+  );
+  const matchId = match?.id;
+  const ordinal = match?.ordinal;
+  const matchText = match?.text;
+  const sourceCount = match?.sourceCount;
+  useLayoutEffect(() => {
+    if (
+      matchId === undefined ||
+      ordinal === undefined ||
+      sourceCount === undefined
+    )
+      return;
+    const bubble = Array.from(
+      contentRef.current?.querySelectorAll<HTMLElement>(
+        "[data-chat-message-id]",
+      ) ?? [],
+    ).find((element) => element.dataset.chatMessageId === matchId);
+    if (!bubble) return;
+    pauseFollowing();
+    bubble.scrollIntoView({ block: "center", behavior: "instant" });
+    return highlightChatMatch(bubble, searchQuery, ordinal, sourceCount);
+  }, [
+    contentRef,
+    matchId,
+    ordinal,
+    matchText,
+    sourceCount,
+    searchQuery,
+    pauseFollowing,
+  ]);
+
+  const handleSearchClose = useCallback(() => {
+    setSearchOpen(false);
+    setSearchQuery("");
+    setSearchMatchIndex(0);
+    chatInputRef.current?.focus();
+  }, []);
+
+  const handleSearchPrev = useCallback(() => {
+    if (totalMatches)
+      setSearchMatchIndex((safeMatchIndex + totalMatches - 1) % totalMatches);
+  }, [safeMatchIndex, totalMatches]);
+
+  const handleSearchNext = useCallback(() => {
+    if (totalMatches) setSearchMatchIndex((safeMatchIndex + 1) % totalMatches);
+  }, [safeMatchIndex, totalMatches]);
+
+  const handleSearchQueryChange = useCallback((q: string) => {
+    setSearchQuery(q);
+    setSearchMatchIndex(0);
   }, []);
 
   const handlePickFolder = useCallback(async () => {
@@ -1088,8 +1236,7 @@ function Chat({
     setContextFolder(null);
   }, []);
 
-  // Stable toolbar callbacks so the memoized ModelPicker / ContextFolderChip
-  // don't re-render on every streaming chunk (each chunk re-renders <Chat>).
+  // Keep the memoized ModelPicker stable across streaming chunks.
   const handleSelectModel = useCallback(
     (provider: string, model: string, baseUrl: string) => {
       void selectModel(provider, model, baseUrl, {
@@ -1110,10 +1257,6 @@ function Chat({
     },
     [selectModel],
   );
-
-  const handleSelectRecentFolder = useCallback((path: string) => {
-    setContextFolder(path);
-  }, []);
 
   const handleToggleWorktree = useCallback(() => {
     setWorktreeVisible((v) => !v);
@@ -1340,6 +1483,19 @@ function Chat({
     >
       <ConfigHealthBanner profile={profile} onOpenDiagnose={onOpenDiagnose} />
 
+      {active && searchOpen && (
+        <ChatSearchBar
+          inputRef={searchInput}
+          query={searchQuery}
+          onQueryChange={handleSearchQueryChange}
+          onClose={handleSearchClose}
+          match={match}
+          matchIndex={safeMatchIndex}
+          totalMatches={totalMatches}
+          onPrev={handleSearchPrev}
+          onNext={handleSearchNext}
+        />
+      )}
       <div className="chat-body">
         <div className="chat-transcript-pane">
           <div className="chat-messages" ref={containerRef}>
@@ -1351,6 +1507,7 @@ function Chat({
                 />
               ) : (
                 <MessageList
+                  searchMatchId={matchId}
                   messages={messages}
                   isLoading={isLoading}
                   toolProgress={toolProgress}
@@ -1398,6 +1555,35 @@ function Chat({
           messages={queuedMessages}
           onRemove={handleRemoveQueued}
         />
+        <QueuedMessages
+          messages={agentQueue.map((input) => ({
+            id: input.admission_id,
+            text: input.text ?? "",
+            attachments: [],
+          }))}
+          onRemove={(index) => {
+            const id = agentQueue[index]?.admission_id;
+            if (id)
+              void cancelAgentInput(id).catch((error: Error) =>
+                addAgentMessage(error.message),
+              );
+          }}
+        />
+        {agentQueueHeld && agentQueue.length > 0 && (
+          <div className="chat-queue-indicator">
+            <button
+              type="button"
+              className="chat-queue-toggle"
+              onClick={() =>
+                void resumeAgentQueue().catch((error: Error) =>
+                  addAgentMessage(error.message),
+                )
+              }
+            >
+              {t("chat.queuedResume")}
+            </button>
+          </div>
+        )}
         <ChatInput
           ref={chatInputRef}
           isLoading={isLoading}
@@ -1412,6 +1598,14 @@ function Chat({
           onSubmit={handleSubmitOrQueue}
           onQuickAsk={actions.handleQuickAsk}
           onAbort={actions.handleAbort}
+          folder={{
+            contextFolder,
+            worktreeVisible,
+            onPickFolder: handlePickFolder,
+            onClearFolder: handleClearFolder,
+            onToggleWorktree: handleToggleWorktree,
+            onSelectRecentFolder: setContextFolder,
+          }}
           toolbarExtras={
             <>
               <ModelPicker
@@ -1425,43 +1619,11 @@ function Chat({
                 onSelectModel={handleSelectModel}
               />
               <ReasoningEffortPicker
+                key={queueOwner}
                 value={reasoningEffort}
                 onChange={setReasoningEffort}
-              />
-              <div className="chat-fast-wrapper">
-                <button
-                  type="button"
-                  className={`btn-ghost chat-fast-btn ${fastMode ? "chat-fast-active" : ""}`}
-                  onClick={toggleFastMode}
-                >
-                  <Zap size={14} />
-                </button>
-                <div
-                  className={`chat-fast-popover ${fastMode ? "chat-fast-active-popover" : ""}`}
-                >
-                  <div className="chat-fast-popover-head">
-                    <span className="chat-fast-popover-icon" aria-hidden="true">
-                      <Zap size={13} />
-                    </span>
-                    <strong>
-                      {fastMode ? t("chat.fastModeOn") : t("chat.fastMode")}
-                    </strong>
-                  </div>
-                  <span>
-                    {fastMode
-                      ? t("chat.fastModeActive")
-                      : t("chat.fastModeInactive")}
-                  </span>
-                </div>
-              </div>
-              <ContextFolderChip
-                contextFolder={contextFolder}
-                show
-                worktreeVisible={worktreeVisible}
-                onPickFolder={handlePickFolder}
-                onClearFolder={handleClearFolder}
-                onToggleWorktree={handleToggleWorktree}
-                onSelectRecentFolder={handleSelectRecentFolder}
+                fastMode={fastMode}
+                onToggleFastMode={toggleFastMode}
               />
               <button
                 type="button"

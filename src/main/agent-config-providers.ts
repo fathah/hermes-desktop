@@ -324,7 +324,7 @@ export function removeAgentUserProvider(
 // Hermes One's inference endpoint. Mirrored as a first-party user provider so
 // the agent can route it by slug; must match `OPENAI_COMPATIBLE_BASE_URLS`
 // (renderer constants) and the `URL_KEY_MAP` host pattern.
-const HERMESONE_BASE_URL = "https://inference.hermesone.org/v1";
+export const HERMESONE_BASE_URL = "https://inference.hermesone.org/v1";
 
 /**
  * Mirror first-party keyed brands into config.yaml `providers:` so the agent

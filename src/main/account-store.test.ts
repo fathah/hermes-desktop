@@ -28,12 +28,14 @@ vi.mock("electron", () => ({
 
 describe("account store", () => {
   beforeEach(() => {
+    vi.stubEnv("DEV", false);
     mockState.hermesHome = mkdtempSync(join(tmpdir(), "hermes-account-"));
     mockState.encryptionAvailable = true;
     vi.resetModules();
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     rmSync(mockState.hermesHome, { recursive: true, force: true });
   });
 
@@ -76,6 +78,39 @@ describe("account store", () => {
       user,
     });
     expect(s.getAccessToken("default")).toBe("secret-token");
+  });
+
+  // @lat: [[hermes-account-login#Tests#Separates debug and release sessions]]
+  it("keeps separate debug sessions scoped to the configured backend", async () => {
+    const release = await store();
+    release.saveAccount("default", {
+      apiUrl: "https://api.hermesone.org",
+      accessToken: "release-token",
+      user,
+    });
+
+    vi.stubEnv("DEV", true);
+    vi.stubEnv("HERMES_API_URL", undefined);
+    vi.resetModules();
+    const debug = await store();
+    expect(debug.findAccountProfile()).toBeNull();
+    expect(debug.getAccessToken("default")).toBeNull();
+    debug.saveAccount("default", {
+      apiUrl: "http://localhost:3010",
+      accessToken: "debug-token",
+      user,
+    });
+    expect(debug.getAccessToken("default")).toBe("debug-token");
+
+    vi.stubEnv("HERMES_API_URL", "http://localhost:9999");
+    expect(debug.findAccountProfile()).toBeNull();
+    expect(debug.getAccessToken("default")).toBeNull();
+    vi.stubEnv("HERMES_API_URL", undefined);
+    debug.clearAllAccounts();
+
+    vi.stubEnv("DEV", false);
+    vi.resetModules();
+    expect((await store()).getAccessToken("default")).toBe("release-token");
   });
 
   it("normalizes a stored remote http:// apiUrl to https on read", async () => {

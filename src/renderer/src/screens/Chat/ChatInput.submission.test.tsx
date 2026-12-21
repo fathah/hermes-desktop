@@ -128,10 +128,14 @@ it("moves the dragged attachment by ID after another chip leaves the list", asyn
   await act(async () => {
     fireEvent.click(screen.getByTitle("chat.send"));
   });
-  expect(submit).toHaveBeenCalledExactlyOnceWith("", [
-    expect.objectContaining({ name: "last.txt" }),
-    expect.objectContaining({ name: "first.txt" }),
-  ]);
+  expect(submit).toHaveBeenCalledExactlyOnceWith(
+    "",
+    [
+      expect.objectContaining({ name: "last.txt" }),
+      expect.objectContaining({ name: "first.txt" }),
+    ],
+    expect.any(Function),
+  );
 });
 
 // @lat: [[chat-input#Attachment order#Keyboard reordering preserves accepted snapshots]]
@@ -239,6 +243,48 @@ it("preserves a retyped identical draft after a delayed acknowledgement", async 
   await act(async () => pending.resolve());
   expect(input).toHaveValue("same text");
 });
+
+// @lat: [[chat-input#Submission acknowledgement#Visible prompts release the composer]]
+it.each(["accepted", "refused", "edited before refusal", "new file only"])(
+  "clears a displayed suggestion before the gateway resolves (%s)",
+  async (outcome) => {
+    const pending = deferred();
+    const submit = vi.fn<React.ComponentProps<typeof ChatInput>["onSubmit"]>(
+      (_text, _files, onDisplayed) => {
+        onDisplayed();
+        return pending.promise;
+      },
+    );
+    const { input, ref } = fixture(submit);
+    const draft = "  Search the web for today’s top tech news  ";
+    act(() => ref.current!.setText(draft));
+    await attach(ref, "sent.txt");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input).toHaveValue("");
+    expect(screen.queryByLabelText("Remove sent.txt")).toBeNull();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(submit).toHaveBeenCalledTimes(1);
+    if (outcome !== "refused") {
+      if (outcome !== "new file only")
+        fireEvent.change(input, { target: { value: "next draft" } });
+      await attach(ref, "next.txt");
+    }
+    await act(async () => {
+      if (outcome === "accepted") pending.resolve();
+      else pending.reject(new Error("dispatch refused"));
+    });
+    if (outcome === "refused") {
+      expect(input).toHaveValue(draft);
+      expect(stagedOrder()).toEqual(["Remove sent.txt"]);
+      expect(screen.getByRole("alert")).toHaveTextContent("dispatch refused");
+    } else {
+      expect(input).toHaveValue(
+        outcome === "new file only" ? "" : "next draft",
+      );
+      expect(stagedOrder()).toEqual(["Remove next.txt"]);
+    }
+  },
+);
 
 it("keeps a rejected slash palette draft instead of treating the command as accepted", async () => {
   const pending = deferred();

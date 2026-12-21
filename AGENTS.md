@@ -8,8 +8,17 @@
 After EVERY task, before responding to the user:
 
 - [ ] Update `lat.md/` if you added or changed any functionality, architecture, tests, or behavior
+- [ ] Check [storyline.md](storyline.md) against all changes made or integrated, including merged PRs. Update release test coverage as described below.
 - [ ] Run `lat check` — all wiki links and code refs must pass
-- [ ] Do not skip these steps. Do not consider your task done until both are complete.
+
+Do not consider the task done until all applicable steps are complete.
+
+## Keep storyline.md current
+
+- Whenever you add, change or remove a feature, screen, modal, action, shortcut or other testable behavior, update the affected steps in `storyline.md` in the same change. For bug fixes, include a regression check that reproduces the original problem and verifies the fix.
+- After merging a PR, pulling, rebasing or cherry-picking, review the incoming diff for missing or outdated checks, regardless of who authored it. Before each release, compare all changes since the previous release with the checklist and fill any gaps before testing.
+- Give each new case a unique ID using the existing checklist format. Include prerequisites, the exact UI path, actions and expected results. Cover relevant failure, cancellation and recovery paths. Preserve existing IDs, remove obsolete steps and update the route index when navigation changes.
+- If coverage is already accurate, leave the checklist unchanged. Keep run results in a separate report.
 
 ---
 

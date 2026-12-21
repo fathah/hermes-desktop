@@ -1,7 +1,6 @@
 export default {
   title: "Perfis",
-  subtitle:
-    "Cada perfil é um espaço de trabalho isolado do Hermes com sua própria configuração, memória e habilidades",
+  subtitle: "Cada agente tem seu próprio espaço de trabalho.",
   newAgent: "Novo Agente",
   namePlaceholder: "Nome do agente (ex: coder)",
   createTitle: "Novo perfil",

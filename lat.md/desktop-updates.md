@@ -164,6 +164,8 @@ The CI workflow installs the locked dependency tree, runs `npm run audit:prod`, 
 
 The v0.7.8 candidate keeps the existing Electron major, raises its security floor to 44.9.1, and scopes an exact `undici` 7.30.2 override to the unchanged `@electron/get` 5.1.0 downloader. [Package metadata](../package.json) and the [lockfile](../package-lock.json) keep this limited patch reproducible; unrelated dependencies and the independent Agent update channel are unchanged.
 
+The dependency lockfile uses a patched `cross-spawn` from the existing 7.x range and i18next 27 with its compatible React binding. The `ethers` override shares the app's patched 8.x `ws` dependency until ethers updates its own pin.
+
 #### Transient audit outages
 
 The production audit retries temporary npm registry and network failures without weakening vulnerability enforcement.

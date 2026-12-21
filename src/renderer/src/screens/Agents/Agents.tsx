@@ -206,6 +206,16 @@ function AgentsScreen({
     return t("agents.syncSummary", counts);
   }
 
+  const lastSync = syncStatus?.lastResult;
+  const syncDetails = lastSync
+    ? [
+        syncSummary(lastSync),
+        ...lastSync.outcomes.flatMap((outcome) =>
+          outcome.warnings.map((warning) => `${outcome.profile}: ${warning}`),
+        ),
+      ].join("\n")
+    : undefined;
+
   function openCreate(): void {
     if (!live()) return;
     createGeneration.current += 1;
@@ -314,25 +324,11 @@ function AgentsScreen({
             </span>
           )}
           {local && syncStatus?.signedIn && (
-            <span
-              className="agents-sync-hint"
-              title={
-                syncStatus.lastResult?.outcomes
-                  .flatMap((o) => o.warnings.map((w) => `${o.profile}: ${w}`))
-                  .join("\n") ||
-                (syncStatus.accountLabel ?? "")
-              }
-            >
-              {syncStatus.lastResult
-                ? syncSummary(syncStatus.lastResult)
-                : (syncStatus.accountLabel ?? "")}
-            </span>
-          )}
-          {local && syncStatus?.signedIn && (
             <button
               className="btn btn-secondary btn-sm"
               onClick={() => void runSync()}
               disabled={syncing}
+              title={syncDetails}
             >
               {syncing ? t("agents.syncing") : t("agents.sync")}
             </button>

@@ -48,9 +48,28 @@ export default {
     turkish: "Türkçe",
     hint: "Arayüz dilini seçin",
   },
+  chatRouting: {
+    providerUnavailable:
+      "Bulut seçimi kullanılamıyor. Sohbet normal şekilde sürer.",
+    restart: "Bu ayarı yüklemek için Hermes One’ı kapatıp yeniden açın.",
+    allowance:
+      "Bulut istekleri · {{limit}} haktan {{remaining}} kaldı · Yenilenme {{time}}",
+    exhausted: "Günlük sınıra ulaşıldı. Sohbet normal şekilde sürer.",
+    zeroLimit: "Bulut seçimi kapalı. Sohbet normal şekilde sürer.",
+    unavailable: "Günlük kota bilgisi alınamadı.",
+    label: "Hermes One Decision Model",
+    hint: "Araçları ve becerileri cihazda seçer. Buluta en fazla 512 karakter gönderebilir.",
+    detailsLabel: "Buluta ne gönderilir?",
+    details:
+      "Bazı yerel sohbetlerde Hermes One bir bulut sağlayıcısına en fazla 10 araç ve beceri adıyla mesajdan bir örnek gönderir. Uzun mesajların yalnızca ilk ve son 256 karakteri paylaşılır. Günlük kota tüm cihazlarda ortaktır. İstek zaman aşımına uğrasa bile Hermes Agent mesajın tamamını alır.",
+    signedOut:
+      "Bu özelliği kullanmak için {{providers}} bölümünden Hermes One hesabınızda oturum açın.",
+    readFailed: "Paylaşım tercihiniz yüklenemedi.",
+    saveFailed: "Paylaşım tercihiniz kaydedilemedi. Tekrar deneyin.",
+  },
   analytics: {
     label: "Anonim kullanım istatistikleri gönder",
-    hint: "Hermes One'ı iyileştirmeye yardımcı olmak için anonim, toplulaştırılmış kullanım verilerini projenin analiz hizmetine gönderir. İstediğiniz zaman kapatabilirsiniz.",
+    hint: "Sohbetleri ve dosyaları paylaşmadan Hermes One’ı geliştirmeye yardımcı olur.",
     disclosure: {
       uuid: "Yalnızca bu cihazda saklanan rastgele bir kurulum tanımlayıcısı (ad, e-posta veya hesap bilgisi yok).",
       platform: "İşletim sisteminiz, Electron sürümü ve Node.js sürümü.",

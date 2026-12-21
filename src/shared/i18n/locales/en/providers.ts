@@ -56,6 +56,10 @@ export default {
     sectionHint:
       "Sign in with a provider subscription instead of an API key. Authorization happens in your browser.",
     signIn: "Sign in",
+    signedIn: "Signed in",
+    reconnect: "Reconnect",
+    statusUnavailable: "Couldn’t check sign-in status.",
+    sshHint: "Sign in to these plans on the SSH host.",
     runningHint: "Follow the steps below to finish signing in.",
     successHint: "Signed in successfully. You can now select this provider.",
     failed: "Sign-in failed.",

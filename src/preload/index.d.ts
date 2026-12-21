@@ -1,4 +1,9 @@
 import type {
+  ChatRoutingConsent,
+  ChatRoutingQuota,
+  ChatRouteInput,
+} from "../shared/chat-routing";
+import type {
   DownloadProgress,
   InstallProgress,
 } from "../shared/update-progress";
@@ -8,6 +13,11 @@ import type {
   SpeechConfigSetting,
   SynthesizedSpeech,
 } from "../shared/minimax-speech";
+import type {
+  CronJob,
+  CronRunOutputResult,
+  CronRunsResult,
+} from "../shared/cronjobs";
 import type { ProfileEditorTarget } from "../shared/profile-editor-target";
 import type { ProviderRequestTarget } from "../shared/provider-target";
 import type { AppLocale } from "../shared/i18n/types";
@@ -18,7 +28,10 @@ import type {
   RemoteGatewayActionResult,
   RemoteGatewayCommandStatus,
 } from "../shared/gateway";
-import type { SessionModelOverride } from "../shared/model-override";
+import type {
+  ChatModelView,
+  SessionModelOverride,
+} from "../shared/model-override";
 import type { DesktopSessionContinuationItem } from "../shared/session-continuation";
 import type { DesktopSessionLocalError } from "../shared/session-continuation";
 import type {
@@ -39,6 +52,24 @@ import type {
   HermesOneCreditsResult,
 } from "../shared/account";
 import type { AgentSyncResult, AgentSyncStatus } from "../shared/agent-sync";
+import type {
+  WorldAccess,
+  WorldConnectionAction,
+  WorldConnectionResult,
+  WorldConnectionsPage,
+  WorldConnectionsQuery,
+  WorldCoordinates,
+  WorldDensityCell,
+  WorldDensityQuery,
+  WorldOwnAgent,
+  WorldPetId,
+  WorldPetLibraryPage,
+  WorldPetLibraryQuery,
+  WorldPin,
+  WorldProfileSettings,
+  WorldSettingsUpdate,
+  WorldViewport,
+} from "../shared/world";
 import type { ConnectionStatusSnapshot } from "../shared/connection-status";
 import type {
   RegistryKind,
@@ -147,6 +178,7 @@ interface GatewayStartResult {
 }
 
 interface DashboardConnection {
+  routingId?: string;
   baseUrl: string;
   wsUrl: string;
   token: string;
@@ -274,6 +306,31 @@ interface KanbanCreateTaskInput {
 }
 
 interface HermesAPI {
+  worldAccess: () => Promise<WorldAccess>;
+  onWorldSessionRequired: (callback: () => void) => () => void;
+  worldProfileSettings: (
+    target: ProfileEditorTarget,
+    update?: WorldSettingsUpdate,
+  ) => Promise<WorldProfileSettings>;
+  worldOwnAgents: () => Promise<WorldOwnAgent[]>;
+  worldPetLibrary: (
+    query: WorldPetLibraryQuery,
+  ) => Promise<WorldPetLibraryPage>;
+  worldSetPet: (agentId: string, petId: WorldPetId) => Promise<void>;
+  worldPins: (viewport: WorldViewport) => Promise<WorldPin[]>;
+  worldDensity: (query: WorldDensityQuery) => Promise<WorldDensityCell[]>;
+  worldConnections: (
+    query: WorldConnectionsQuery,
+  ) => Promise<WorldConnectionsPage>;
+  updateWorldConnection: (
+    agentId: string,
+    peerId: string,
+    action: WorldConnectionAction,
+  ) => Promise<WorldConnectionResult>;
+  worldShare: (
+    agentId: string,
+    location: WorldCoordinates | null,
+  ) => Promise<void>;
   botGroups: BotGroupAPI;
   // Installation
   checkInstall: () => Promise<InstallStatus>;
@@ -336,6 +393,14 @@ interface HermesAPI {
   cancelAccountLogin: () => Promise<boolean>;
   onAccountLoginCode: (callback: (info: DeviceCodeInfo) => void) => () => void;
   onAccountLoginProgress: (callback: (chunk: string) => void) => () => void;
+  getChatRoutingConsent: () => Promise<ChatRoutingConsent | null>;
+  getChatRoutingQuota: (accountId: string) => Promise<ChatRoutingQuota | null>;
+  setChatRoutingConsent: (
+    enabled: boolean,
+    accountId: string,
+  ) => Promise<boolean>;
+  prepareChatRoute: (input: ChatRouteInput) => Promise<string | null>;
+  cancelChatRoute: (ticket: string) => Promise<void>;
   getAccount: (profile?: string) => Promise<HermesAccount | null>;
   accountLogout: (profile?: string) => Promise<{ success: boolean }>;
   ensureHermesOneKey: (profile?: string) => Promise<EnsureHermesOneKeyResult>;
@@ -539,6 +604,7 @@ interface HermesAPI {
   onContextMenuCopyChat: (
     callback: (format: "text" | "markdown") => void,
   ) => () => void;
+  onContextMenuCopyMessage: (callback: () => void) => () => void;
   onContextMenuSelectBubble: (
     callback: (point: { x: number; y: number }) => void,
   ) => () => void;
@@ -663,12 +729,17 @@ interface HermesAPI {
   freshDashboardWsUrl: (
     profile?: string,
     connectionId?: string,
+    existingOnly?: boolean,
   ) => Promise<string>;
   startDashboard: (
     profile?: string,
     connectionId?: string,
   ) => Promise<DashboardStatus>;
   stopDashboard: (profile?: string) => Promise<boolean>;
+  delegationAutoResume: (
+    target: ProfileEditorTarget,
+    enabled?: boolean,
+  ) => Promise<boolean>;
 
   // Platform toggles
   getPlatformEnabled: (profile?: string) => Promise<Record<string, boolean>>;
@@ -1049,7 +1120,7 @@ interface HermesAPI {
   invalidateSecretsCache: () => Promise<void>;
 
   // Models
-  listModels: () => Promise<
+  listModels: (options?: ChatModelView) => Promise<
     Array<{
       id: string;
       name: string;
@@ -1189,24 +1260,7 @@ interface HermesAPI {
   listCronJobs: (
     includeDisabled?: boolean,
     profile?: string,
-  ) => Promise<
-    Array<{
-      id: string;
-      name: string;
-      schedule: string;
-      prompt: string;
-      state: "active" | "paused" | "completed";
-      enabled: boolean;
-      next_run_at: string | null;
-      last_run_at: string | null;
-      last_status: string | null;
-      last_error: string | null;
-      repeat: { times: number | null; completed: number } | null;
-      deliver: string[];
-      skills: string[];
-      script: string | null;
-    }>
-  >;
+  ) => Promise<CronJob[]>;
   createCronJob: (
     schedule: string,
     prompt?: string,
@@ -1231,36 +1285,13 @@ interface HermesAPI {
     limit?: number,
     profile?: string,
     target?: ProfileEditorTarget,
-  ) => Promise<{
-    success: boolean;
-    runs: Array<{
-      id: string;
-      source: string;
-      started_at: number | string | null;
-      ended_at: number | string | null;
-      title: string;
-      preview: string;
-      message_count: number;
-      input_tokens: number | null;
-      output_tokens: number | null;
-      is_active: boolean;
-    }>;
-    error?: string;
-    unsupported?: boolean;
-  }>;
+  ) => Promise<CronRunsResult>;
   getCronRunOutput: (
     jobId: string,
     runId: string,
     profile?: string,
     target?: ProfileEditorTarget,
-  ) => Promise<{
-    success: boolean;
-    output: string;
-    partial?: boolean;
-    truncated?: boolean;
-    error?: string;
-    unsupported?: boolean;
-  }>;
+  ) => Promise<CronRunOutputResult>;
   triggerCronJob: (
     jobId: string,
     profile?: string,
@@ -1424,6 +1455,7 @@ interface HermesAPI {
       env: Record<string, string>;
       auth?: string;
       tools?: unknown;
+      plugin?: string;
     }>
   >;
   addMcpServer: (

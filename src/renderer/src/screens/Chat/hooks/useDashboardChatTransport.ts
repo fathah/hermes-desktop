@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LOCAL_PRESETS } from "../../../constants";
 import {
   isBubbleMessage,
@@ -7,11 +7,23 @@ import {
 } from "../chatMessages";
 import {
   applyDashboardStreamEvent,
+  mergeStreamedWithFinal,
   dashboardApprovalRequestId,
   type DashboardStreamEvent,
 } from "../dashboardEventAdapter";
-import { DashboardGatewayClient } from "../dashboardGatewayClient";
+import {
+  DashboardGatewayClient,
+  normalizeDashboardNotification,
+  type DashboardPendingInput,
+  type DashboardRpcEvent,
+  type DashboardSessionSnapshot,
+} from "../dashboardGatewayClient";
 import { executeSlash, type SlashExecOutcome } from "../slashExec";
+import {
+  dbItemsToChatMessages,
+  reconcileAfterDbRefresh,
+  type DbHistoryItem,
+} from "../sessionHistory";
 import {
   applySubagentEvent,
   subagentScopeKey,
@@ -23,6 +35,8 @@ import {
 } from "../subagents";
 import type { AgentCommandsCatalogResponse } from "../slash/types";
 import type { ActiveTurn, Attachment, ChatMessage, UsageState } from "../types";
+import type { ReasoningEffort } from "../../../../../shared/reasoning-effort";
+import { DashboardRouting } from "../dashboardRouting";
 import type { DesktopSessionContinuationItem } from "../../../../../shared/session-continuation";
 import {
   gatewayApprovalRequestId,
@@ -30,12 +44,9 @@ import {
   type ApprovalChoice,
 } from "../../../../../shared/chat-approval";
 
-interface SessionResponse {
-  info?: unknown;
-  messages?: unknown[];
+interface SessionResponse extends DashboardSessionSnapshot {
   message_count?: number;
   resumed?: string;
-  session_id: string;
   stored_session_id?: string | null;
 }
 
@@ -53,6 +64,12 @@ interface ModelOptionProvider {
   models?: string[];
   name?: string;
   slug: string;
+}
+
+interface ModelSelectionResponse {
+  status?: string;
+  confirm?: string;
+  confirm_message?: string;
 }
 
 interface SlashExecResponse {
@@ -74,6 +91,8 @@ interface FileAttachResponse {
 }
 
 interface DashboardPromptClient {
+  readonly usesSessionAuthority?: boolean;
+  readonly replayEpoch?: string | null;
   activateServerRequests?(sessionId: string): void;
   request<T = unknown>(
     method: string,
@@ -86,6 +105,7 @@ interface EnsureDashboardRuntimeSessionParams {
   contextFolder?: string | null;
   excludeSeedUserId?: string | null;
   forceCreate?: boolean;
+  resumeOnly?: boolean;
   messages: ReadonlyArray<ChatMessage>;
   profile?: string;
   storedSessionId?: string | null;
@@ -96,6 +116,7 @@ interface EnsureDashboardRuntimeSessionResult {
   info?: unknown;
   runtimeSessionId: string;
   storedSessionId: string;
+  snapshot?: DashboardSessionSnapshot;
 }
 
 interface UseDashboardChatTransportArgs {
@@ -117,6 +138,8 @@ interface UseDashboardChatTransportArgs {
   modelBaseUrl?: string;
   profile?: string;
   provider?: string;
+  /** Only a user choice in this conversation may replace a resumed session's pin. */
+  reasoningEffort?: ReasoningEffort;
   setHermesSessionId: (id: string) => void;
   setIsLoading: (loading: boolean) => void;
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
@@ -134,6 +157,11 @@ interface UseDashboardChatTransportArgs {
 interface UseDashboardChatTransportResult {
   abort: () => void;
   enabled: boolean;
+  agentQueue: DashboardPendingInput[];
+  agentQueueHeld: boolean;
+  enqueueOnAgent: (text: string) => Promise<boolean>;
+  cancelAgentInput: (admissionId: string) => Promise<void>;
+  resumeAgentQueue: () => Promise<void>;
   respondClarify: (requestId: string, answer: string) => Promise<boolean>;
   respondApproval: (
     requestId: string,
@@ -174,6 +202,7 @@ interface PendingDashboardApproval {
   requestId: string;
   responding: boolean;
   completed?: boolean;
+  settled?: boolean;
   sessionId: string;
 }
 
@@ -250,10 +279,14 @@ export async function submitDashboardPromptWithRecovery(
     params.profile && params.profile !== "default"
       ? { profile: params.profile }
       : {};
+  const submission = client.usesSessionAuthority
+    ? { submission_id: crypto.randomUUID() }
+    : {};
   try {
     await client.request("prompt.submit", {
       session_id: params.sessionId,
       text: params.text,
+      ...submission,
       ...profileParam,
     });
     return params.sessionId;
@@ -279,6 +312,7 @@ export async function submitDashboardPromptWithRecovery(
     await client.request("prompt.submit", {
       session_id: recoveredSessionId,
       text: params.text,
+      ...submission,
       ...profileParam,
     });
     return recoveredSessionId;
@@ -289,7 +323,10 @@ export async function ensureDashboardRuntimeSession(
   params: EnsureDashboardRuntimeSessionParams,
 ): Promise<EnsureDashboardRuntimeSessionResult> {
   const cols = 96;
-  const stored = params.forceCreate ? null : params.storedSessionId || null;
+  const stored =
+    params.forceCreate && !params.client.usesSessionAuthority
+      ? null
+      : params.storedSessionId || null;
 
   if (stored) {
     try {
@@ -309,14 +346,22 @@ export async function ensureDashboardRuntimeSession(
         ...(resumed.info !== undefined ? { info: resumed.info } : {}),
         runtimeSessionId: resumed.session_id,
         storedSessionId: resumed.stored_session_id || resumed.resumed || stored,
+        ...(params.client.usesSessionAuthority || params.client.replayEpoch
+          ? { snapshot: resumed }
+          : {}),
       };
     } catch (err) {
-      if (!isDashboardSessionNotFoundError(err)) {
+      if (
+        params.resumeOnly ||
+        !isDashboardSessionNotFoundError(err) ||
+        params.client.usesSessionAuthority
+      ) {
         throw err;
       }
     }
   }
 
+  if (params.resumeOnly) throw new Error("Missing saved session for reconnect");
   const seedMessages = dashboardSeedMessagesFromTranscript(params.messages, {
     excludeUserId: params.excludeSeedUserId ?? null,
   });
@@ -327,6 +372,9 @@ export async function ensureDashboardRuntimeSession(
       ...(seedMessages.length > 0 ? { messages: seedMessages } : {}),
       ...(params.contextFolder ? { cwd: params.contextFolder } : {}),
       ...(params.profile ? { profile: params.profile } : {}),
+      ...(params.client.usesSessionAuthority
+        ? { request_id: crypto.randomUUID() }
+        : {}),
     },
   );
 
@@ -335,6 +383,7 @@ export async function ensureDashboardRuntimeSession(
     ...(created.info !== undefined ? { info: created.info } : {}),
     runtimeSessionId: created.session_id,
     storedSessionId: created.stored_session_id || created.session_id,
+    ...(params.client.usesSessionAuthority ? { snapshot: created } : {}),
   };
 }
 
@@ -664,6 +713,22 @@ function asRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
+// Agent can encode the stored user row's display metadata as either a JSON
+// string or an object. Equal text alone never proves which viewer sent it.
+function storedSubmissionId(value: unknown): unknown {
+  const row = asRecord(value);
+  if (row.role !== "user") return;
+  let metadata = row.display_metadata;
+  if (typeof metadata === "string") {
+    try {
+      metadata = JSON.parse(metadata);
+    } catch {
+      return;
+    }
+  }
+  return asRecord(metadata).submission_id;
+}
+
 function payloadTextLength(
   payload: Record<string, unknown>,
   key: string,
@@ -880,6 +945,83 @@ function userContentById(
   return message && isBubbleMessage(message) ? message.content || "" : "";
 }
 
+// A resume snapshot contains whole messages. Only repair the active reply.
+// A transcript for an earlier turn must never replace the current draft.
+function restoreSnapshotReply(
+  messages: ChatMessage[],
+  turn: ActiveTurn | null,
+  snapshot: DashboardSessionSnapshot,
+  running: boolean,
+): ChatMessage[] {
+  if (!turn) return messages;
+  const userIndex = messages.findLastIndex(
+    (message) => message.role === "user",
+  );
+  const user = messages[userIndex];
+  if (!user || user.id !== turn.userId || !isBubbleMessage(user))
+    return messages;
+
+  let text = snapshot.inflight?.assistant;
+  if (!running) {
+    const rows = snapshot.messages;
+    if (!Array.isArray(rows)) return messages;
+    const prompt = rows.findLastIndex((row) => asRecord(row).role === "user");
+    if (prompt < 0) return messages;
+    const input = asRecord(rows[prompt]).content;
+    if (
+      typeof input !== "string" ||
+      !(
+        input.trim() === user.content.trim() ||
+        (user.attachments?.length &&
+          input.endsWith("\n\n" + user.content.trim()))
+      )
+    )
+      return messages;
+    const reply = rows.slice(prompt + 1).findLast((value) => {
+      const row = asRecord(value);
+      return (
+        row.role === "assistant" &&
+        typeof row.content === "string" &&
+        row.content.trim()
+      );
+    });
+    const content = asRecord(reply).content;
+    if (typeof content !== "string") return messages;
+    text = content;
+  }
+  if (typeof text !== "string" || !text.trim()) return messages;
+  const index = messages.findLastIndex(
+    (m, i) =>
+      i > userIndex &&
+      isBubbleMessage(m) &&
+      m.role === "agent" &&
+      !m.localOnly &&
+      !m.error &&
+      (!m.turnId || m.turnId === turn.turnId),
+  );
+  const current = messages[index];
+  if (current && isBubbleMessage(current)) {
+    // A tool boundary can produce a separate final segment. Preserve earlier
+    // streamed text while replacing any overlapping prefix exactly once.
+    const content = text.startsWith(current.content)
+      ? text
+      : current.content.startsWith(text)
+        ? current.content
+        : mergeStreamedWithFinal(current.content, text);
+    return messages.with(index, { ...current, content, pending: running });
+  }
+  return [
+    ...messages,
+    {
+      id: `recovered-${turn.turnId}`,
+      role: "agent",
+      content: text,
+      turnId: turn.turnId,
+      pending: running,
+    },
+  ];
+}
+
 function previousUserIdBefore(
   messages: ReadonlyArray<ChatMessage>,
   beforeIndex: number,
@@ -1026,6 +1168,7 @@ export function useDashboardChatTransport({
   modelBaseUrl,
   profile,
   provider,
+  reasoningEffort,
   setHermesSessionId,
   setIsLoading,
   setMessages,
@@ -1036,8 +1179,84 @@ export function useDashboardChatTransport({
   onPetFailure,
 }: UseDashboardChatTransportArgs): UseDashboardChatTransportResult {
   const clientRef = useRef<DashboardGatewayClient | null>(null);
+  const routingRef = useRef<DashboardRouting | null>(null);
   const connectingRef = useRef<Promise<DashboardGatewayClient> | null>(null);
   const clientGenerationRef = useRef(0);
+  const recoveryRef = useRef<symbol | null>(null);
+  const eventTailRef = useRef<Promise<void> | null>(null);
+  const reconnectRef = useRef<(runtimeId: string) => void>(() => undefined);
+  const replayCursorRef = useRef<{ epoch: string; sequence: number } | null>(
+    null,
+  );
+  const unconfirmedSubmissionRef = useRef<{
+    client: DashboardGatewayClient;
+    id?: string;
+    turnId?: string;
+  } | null>(null);
+  const finishUnconfirmedSubmission = (): void => {
+    const attempt = unconfirmedSubmissionRef.current;
+    if (!attempt || attempt.client.connected) return;
+    unconfirmedSubmissionRef.current = null;
+    // A disconnect can lose either the request or its acknowledgement. Don't
+    // mutate another viewer's reply or resubmit an uncertain prompt.
+    setMessages((rows) => [
+      ...rows,
+      {
+        id: `unconfirmed-${attempt.id ?? crypto.randomUUID()}`,
+        role: "agent",
+        content: "",
+        error:
+          "Could not confirm that Hermes received your message. Check the conversation before sending it again.",
+        localOnly: true,
+        turnId: attempt.turnId,
+      },
+    ]);
+  };
+  const [agentQueue, setAgentQueue] = useState<DashboardPendingInput[]>([]);
+  const [agentQueueHeld, setAgentQueueHeld] = useState(false);
+  const applyAgentQueue = useCallback(
+    (snapshot: DashboardSessionSnapshot): void => {
+      const id = unconfirmedSubmissionRef.current?.id;
+      if (
+        id &&
+        ((Array.isArray(snapshot.pending) &&
+          snapshot.pending.some((item) => item.input_id === id)) ||
+          (Array.isArray(snapshot.messages) &&
+            snapshot.messages.some((row) => storedSubmissionId(row) === id)))
+      )
+        unconfirmedSubmissionRef.current = null;
+      if (!Array.isArray(snapshot.pending)) return;
+      setAgentQueue(
+        snapshot.pending.filter(
+          (item) => item.status === "queued" && item.display_kind !== "hidden",
+        ),
+      );
+      setAgentQueueHeld(snapshot.queue_held === true);
+      if (!snapshot.running || activeTurnRef.current) return;
+      const input = snapshot.pending.find(
+        (item) =>
+          item.status === "started" &&
+          item.display_kind !== "hidden" &&
+          typeof item.input_id === "string" &&
+          typeof item.text === "string",
+      );
+      if (!input?.input_id || !input.text) return;
+      const userId = `gateway-input-${input.input_id}`;
+      setMessages((current) =>
+        current.some((message) => message.id === userId)
+          ? current
+          : [...current, { id: userId, role: "user", content: input.text! }],
+      );
+      activeTurnRef.current = {
+        turnId: userId,
+        userId,
+        startIndex: messagesRef.current.length,
+        status: "running",
+      };
+      setIsLoading(true);
+    },
+    [activeTurnRef, messagesRef, setIsLoading, setMessages],
+  );
   const submissionGenerationRef = useRef(0);
   const retireSupersededSubmissionRef = useRef<(() => true) | null>(null);
   // Sticky "dashboard transport can't connect on this remote/SSH connection"
@@ -1058,12 +1277,17 @@ export function useDashboardChatTransport({
   } | null>(null);
   const reasoningSegmentClosedRef = useRef(false);
   const appliedModelRef = useRef<string | null>(null);
+  const appliedReasoningRef = useRef<{
+    sessionId: string;
+    effort: ReasoningEffort;
+  } | null>(null);
   const recreateRuntimeSessionRef = useRef(false);
   const lastRuntimeSessionWasCreatedRef = useRef(false);
   const pendingClarifyRef = useRef<{
     requestId: string;
     sessionId: string | null;
     responding: boolean;
+    settled?: boolean;
     activeTurn: ActiveTurn | null;
   } | null>(null);
   const pendingApprovalsRef = useRef<PendingDashboardApproval[]>([]);
@@ -1206,7 +1430,20 @@ export function useDashboardChatTransport({
 
   useEffect(() => {
     if (hermesSessionId === storedSessionIdRef.current) return;
+    const client = clientRef.current;
+    const previousRuntime = runtimeSessionIdRef.current;
+    if (client?.usesSessionAuthority && previousRuntime) {
+      void client
+        .request("session.close", { session_id: previousRuntime })
+        .catch(() => undefined);
+    }
     conversationGenerationRef.current += 1;
+    appliedReasoningRef.current = null;
+    recoveryRef.current = null;
+    replayCursorRef.current = null;
+    unconfirmedSubmissionRef.current = null;
+    setAgentQueue([]);
+    setAgentQueueHeld(false);
     subagentResumeRef.current = null;
     expirePendingApprovalsRef.current();
     storedSessionIdRef.current = hermesSessionId;
@@ -1225,6 +1462,12 @@ export function useDashboardChatTransport({
 
   useEffect(() => {
     clientGenerationRef.current += 1;
+    appliedReasoningRef.current = null;
+    recoveryRef.current = null;
+    replayCursorRef.current = null;
+    unconfirmedSubmissionRef.current = null;
+    setAgentQueue([]);
+    setAgentQueueHeld(false);
     retireSupersededSubmissionRef.current?.();
     retireSupersededSubmissionRef.current = null;
     cumulativeUsageRef.current.clear();
@@ -1259,8 +1502,27 @@ export function useDashboardChatTransport({
     [connectionId, profile, connectionRevision, hermesSessionId],
   );
 
+  const retireApproval = useCallback(
+    (requestId: string): void => {
+      pendingApprovalsRef.current = pendingApprovalsRef.current.filter(
+        (pending) => pending.requestId !== requestId,
+      );
+      setMessages((current) =>
+        current.map((message) =>
+          message.kind === "approval" &&
+          message.responsePath === "dashboard" &&
+          message.requestId === requestId &&
+          !message.resolved
+            ? { ...message, unavailable: true }
+            : message,
+        ),
+      );
+    },
+    [setMessages],
+  );
+
   const handleGatewayEvent = useCallback(
-    (event: DashboardStreamEvent): void => {
+    (event: DashboardRpcEvent): void => {
       const runtimeSessionId = runtimeSessionIdRef.current;
       if (
         event.session_id &&
@@ -1269,6 +1531,33 @@ export function useDashboardChatTransport({
       ) {
         logDashboardEvent(event, "dropped", runtimeSessionId);
         return;
+      }
+      const epoch = event.replay_epoch ?? clientRef.current?.replayEpoch;
+      if (event.session_id && epoch && typeof event.seq === "number") {
+        const previous = replayCursorRef.current;
+        if (previous?.epoch === epoch && previous.sequence >= event.seq) return;
+        replayCursorRef.current = {
+          epoch,
+          sequence: event.seq,
+        };
+      }
+      if (
+        event.type === "session.info" &&
+        event.payload &&
+        typeof event.payload === "object"
+      ) {
+        const snapshot = event.payload as DashboardSessionSnapshot;
+        applyAgentQueue(snapshot);
+      }
+      const attempt = unconfirmedSubmissionRef.current;
+      if (
+        attempt &&
+        event.type === "message.complete" &&
+        (!attempt.id ||
+          asRecord(asRecord(event.payload).persisted_turn).submission_id ===
+            attempt.id)
+      ) {
+        unconfirmedSubmissionRef.current = null;
       }
       logDashboardEvent(event, "accepted", runtimeSessionId);
       if (
@@ -1307,6 +1596,8 @@ export function useDashboardChatTransport({
       }
 
       if (event.type === "session.info") {
+        if (event.session_id)
+          routingRef.current?.update(event.session_id, event.payload);
         const recordRuntimeInfo = window.hermesAPI.recordAgentRuntimeInfo;
         if (typeof recordRuntimeInfo === "function") {
           void recordRuntimeInfo(event.payload, profile, connectionId).catch(
@@ -1344,19 +1635,14 @@ export function useDashboardChatTransport({
       if (event.type === "approval.expire") {
         const requestId = gatewayApprovalRequestId(event.payload);
         if (!requestId) return;
-        pendingApprovalsRef.current = pendingApprovalsRef.current.filter(
-          (pending) => pending.requestId !== requestId,
+        const pending = pendingApprovalsRef.current.find(
+          (entry) => entry.requestId === requestId,
         );
-        setMessages((current) =>
-          current.map((message) =>
-            message.kind === "approval" &&
-            message.responsePath === "dashboard" &&
-            message.requestId === requestId &&
-            !message.resolved
-              ? { ...message, unavailable: true }
-              : message,
-          ),
-        );
+        if (pending?.responding) {
+          pending.settled = true;
+          return;
+        }
+        retireApproval(requestId);
         return;
       }
       const approvalRequestId =
@@ -1419,7 +1705,9 @@ export function useDashboardChatTransport({
         {
           activeTurn: activeTurnRef.current,
           approvalRequestId,
-          renderAssistantDeltas: connectionMode === "local",
+          renderAssistantDeltas:
+            connectionMode === "local" ||
+            clientRef.current?.usesSessionAuthority === true,
         },
       );
       reasoningSegmentClosedRef.current = next.reasoningSegmentClosed;
@@ -1537,13 +1825,19 @@ export function useDashboardChatTransport({
       if (event.type === "clarify.expire" || event.type === "clarify.request") {
         const payload =
           event.payload && typeof event.payload === "object"
-            ? (event.payload as { request_id?: unknown })
+            ? (event.payload as { request_id?: unknown; settled?: boolean })
             : {};
         const requestId =
           typeof payload.request_id === "string" ? payload.request_id : "";
         const pending = pendingClarifyRef.current;
         if (event.type === "clarify.expire") {
           if (!requestId || pending?.requestId !== requestId) return;
+          // The shared owner broadcasts settlement before acknowledging the
+          // winning response. Only the receipt identifies which viewer won.
+          if (pending.responding && payload.settled) {
+            pending.settled = true;
+            return;
+          }
           expirePendingClarifyRef.current();
           // The Agent's blocking prompt returns on timeout and the original
           // turn resumes. Keep tracking it until message.complete arrives.
@@ -1578,16 +1872,17 @@ export function useDashboardChatTransport({
     },
     [
       activeTurnRef,
+      applyAgentQueue,
       connectionId,
       connectionMode,
       flushDeltasNow,
       messagesRef,
       onPetEvent,
+      retireApproval,
       scheduleDeltaFlush,
       profile,
       subagentSessionKey,
       setIsLoading,
-      setMessages,
       setToolProgress,
       setUsage,
     ],
@@ -1657,6 +1952,7 @@ export function useDashboardChatTransport({
             // No dashboard on this remote (gateway-only install). Latch + notify
             // only in auto mode where we actually fall back to legacy.
             if (
+              !recoveryRef.current &&
               connectionMode !== "local" &&
               fallbackOnUnavailable &&
               !dashboardUnavailableRef.current
@@ -1673,6 +1969,8 @@ export function useDashboardChatTransport({
           let clientClosed = false;
           let eventTail = Promise.resolve();
           const client: DashboardGatewayClient = new DashboardGatewayClient({
+            profile,
+            waitForGatewayReady: true,
             onEvent: (event) => {
               if (!getConnectionAuthority) {
                 handleGatewayEvent(event);
@@ -1688,15 +1986,23 @@ export function useDashboardChatTransport({
                     handleGatewayEvent(event);
                 })
                 .catch(() => undefined);
+              if (clientRef.current === client)
+                eventTailRef.current = eventTail;
             },
             onClose: () => {
               clientClosed = true;
               if (clientRef.current === client) {
-                expirePendingClarifyRef.current(true);
-                expirePendingApprovalsRef.current(true);
+                const disconnectedRuntime = runtimeSessionIdRef.current;
+                const recover =
+                  disconnectedRuntime &&
+                  (client.usesSessionAuthority || !!client.replayEpoch);
+                expirePendingClarifyRef.current(!recover);
+                expirePendingApprovalsRef.current(!recover);
                 runtimeSessionIdRef.current = null;
                 appliedModelRef.current = null;
                 clientRef.current = null;
+                if (recover && disconnectedRuntime)
+                  reconnectRef.current(disconnectedRuntime);
               }
             },
           });
@@ -1744,6 +2050,7 @@ export function useDashboardChatTransport({
             if (clientGenerationRef.current !== generation) {
               throw new Error("Hermes dashboard connection was superseded");
             }
+            if (recoveryRef.current) break; // Recovery owns the retry budget.
             // Transient connect failure while the dashboard IS up — back off and
             // retry (the tunnel may be re-establishing).
             await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
@@ -1754,6 +2061,11 @@ export function useDashboardChatTransport({
             throw new Error("Hermes dashboard connection was superseded");
           }
           clientRef.current = client;
+          routingRef.current =
+            status.connection.mode === "local" && status.connection.routingId
+              ? new DashboardRouting(status.connection.routingId)
+              : null;
+          eventTailRef.current = eventTail;
           return client;
         }
         // Dashboard was up but the WS wouldn't stay connected. Tag the error so
@@ -1793,6 +2105,8 @@ export function useDashboardChatTransport({
         excludeSeedUserId?: string | null;
         forceCreate?: boolean;
         assertCurrent?: () => void;
+        resumeOnly?: boolean;
+        beforeActivate?: (snapshot: DashboardSessionSnapshot) => void;
       } = {},
     ): Promise<string> => {
       options.assertCurrent?.();
@@ -1808,11 +2122,17 @@ export function useDashboardChatTransport({
           contextFolder,
           excludeSeedUserId,
           forceCreate: options.forceCreate ?? false,
+          resumeOnly: options.resumeOnly,
           messages: messagesRef.current,
           profile,
           storedSessionId: stored,
         });
         options.assertCurrent?.();
+        if (
+          options.resumeOnly &&
+          (response.storedSessionId !== stored || !response.snapshot)
+        )
+          throw new Error("Could not resume the original Hermes session");
         const recordRuntimeInfo = window.hermesAPI.recordAgentRuntimeInfo;
         if (typeof recordRuntimeInfo === "function") {
           void recordRuntimeInfo(response.info, profile, connectionId).catch(
@@ -1828,6 +2148,7 @@ export function useDashboardChatTransport({
         }
 
         targetSessionId = response.runtimeSessionId;
+        routingRef.current?.update(targetSessionId, response.info);
         // A resumed live runtime may already have counters. Its response is
         // captured before this prompt; do not count those historical tokens again.
         if (cumulativeUsagePayload(response.info))
@@ -1843,6 +2164,21 @@ export function useDashboardChatTransport({
         }
         const storedId = response.storedSessionId;
         storedSessionIdRef.current = storedId;
+        const snapshot = response.snapshot;
+        if (snapshot) {
+          options.beforeActivate?.(snapshot);
+          const cursor = replayCursorRef.current;
+          if (
+            !cursor &&
+            snapshot.replay_epoch &&
+            typeof snapshot.last_sequence === "number"
+          )
+            replayCursorRef.current = {
+              epoch: snapshot.replay_epoch,
+              sequence: snapshot.last_sequence,
+            };
+          applyAgentQueue(snapshot);
+        }
         recreateRuntimeSessionRef.current = false;
         setHermesSessionId(storedId);
       }
@@ -1872,6 +2208,7 @@ export function useDashboardChatTransport({
     },
     [
       activeTurnRef,
+      applyAgentQueue,
       connectionId,
       contextFolder,
       messagesRef,
@@ -1879,6 +2216,180 @@ export function useDashboardChatTransport({
       setHermesSessionId,
     ],
   );
+
+  // @lat: [[server-requests#Gateway reconnect]]
+  reconnectRef.current = (runtimeId): void => {
+    const stored = storedSessionIdRef.current;
+    if (!enabled || !stored) return;
+    const recovery = Symbol();
+    recoveryRef.current = recovery;
+    const generation = clientGenerationRef.current;
+    const conversation = conversationGenerationRef.current;
+    const current = (): boolean =>
+      recoveryRef.current === recovery &&
+      generation === clientGenerationRef.current &&
+      conversation === conversationGenerationRef.current &&
+      stored === storedSessionIdRef.current;
+    const assertCurrent = (): void => {
+      if (!current()) throw new Error("Hermes conversation changed");
+    };
+    setIsLoading(true);
+    const resume = async (): Promise<void> => {
+      const cursor = replayCursorRef.current;
+      const client = await ensureClient();
+      assertCurrent();
+      const replay =
+        cursor &&
+        (client.usesSessionAuthority || cursor.epoch === client.replayEpoch)
+          ? await client.request<{
+              events?: unknown[];
+              snapshot_required?: boolean;
+              truncated?: boolean;
+            }>(
+              "session.events.since",
+              client.usesSessionAuthority
+                ? {
+                    session_id: stored,
+                    replay_epoch: cursor.epoch,
+                    last_sequence: cursor.sequence,
+                  }
+                : {
+                    session_id: runtimeId,
+                    last_seen: cursor.sequence,
+                    ...(profile ? { profile } : {}),
+                  },
+            )
+          : null;
+      assertCurrent();
+      const replayGap =
+        !!cursor && (!replay || replay.snapshot_required || replay.truncated);
+      const rows =
+        replayGap && window.hermesAPI.getSessionMessages
+          ? await window.hermesAPI
+              .getSessionMessages(stored, connectionId, profile)
+              .catch(() => [])
+          : [];
+      assertCurrent();
+      const withHistory = (messages: ChatMessage[]): ChatMessage[] =>
+        rows?.length
+          ? reconcileAfterDbRefresh(
+              messages,
+              dbItemsToChatMessages(rows as DbHistoryItem[]),
+              { activeTurn: activeTurnRef.current },
+            )
+          : messages;
+      let idleSnapshot: DashboardSessionSnapshot | undefined;
+      const turn = activeTurnRef.current;
+      await ensureRuntimeSession(client, {
+        assertCurrent,
+        resumeOnly: true,
+        beforeActivate: (snapshot) => {
+          const pending = snapshot.pending ?? [];
+          const isRunning =
+            !!snapshot.running ||
+            !!snapshot.inflight?.streaming ||
+            pending.some((item) => item.status === "started");
+          if (isRunning && !activeTurnRef.current) {
+            const index = messagesRef.current.findLastIndex(
+              (message) => message.role === "user",
+            );
+            const user = messagesRef.current[index];
+            if (user)
+              activeTurnRef.current = {
+                turnId: `gateway-${snapshot.execution_generation ?? user.id}`,
+                userId: user.id,
+                startIndex: index + 1,
+                status: "running",
+              };
+          }
+          if (replayGap) {
+            replayCursorRef.current = null;
+          } else {
+            for (const value of replay?.events ?? []) {
+              const event = normalizeDashboardNotification(value);
+              if (
+                event?.session_id === snapshot.session_id &&
+                !/^(approval|clarify)\./.test(event.type)
+              )
+                handleGatewayEvent(event);
+            }
+          }
+          if (!isRunning) {
+            idleSnapshot = snapshot;
+            return;
+          }
+          if (replayGap || !cursor) {
+            // History reconciliation clears pending flags. Restore live text last.
+            flushDeltasNow(
+              restoreSnapshotReply(
+                withHistory(messagesRef.current),
+                activeTurnRef.current,
+                snapshot,
+                true,
+              ),
+            );
+          }
+          setIsLoading(true);
+        },
+      });
+      // A shared owner can flush events between events.since and resume. Let
+      // those events (including async authority checks) finish before using
+      // the transcript as a fallback for a missing completion.
+      await eventTailRef.current;
+      assertCurrent();
+      if (idleSnapshot && activeTurnRef.current === turn) {
+        // Complete the streamed prefix before matching it to any saved reply.
+        const messages = withHistory(
+          restoreSnapshotReply(messagesRef.current, turn, idleSnapshot, false),
+        );
+        if (messages !== messagesRef.current) flushDeltasNow(messages);
+        activeTurnRef.current = null;
+        setToolProgress(null);
+        setIsLoading(false);
+      }
+    };
+
+    void (async () => {
+      for (const delay of [0, 500, 1500, 4000]) {
+        if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+        if (!current()) return;
+        try {
+          await resume();
+          if (!current()) return;
+          recoveryRef.current = null;
+          finishUnconfirmedSubmission();
+          return;
+        } catch {
+          if (!current()) return;
+        }
+      }
+      recoveryRef.current = null;
+      if (unconfirmedSubmissionRef.current) {
+        finishUnconfirmedSubmission();
+      } else {
+        const turn = activeTurnRef.current;
+        const error =
+          "Lost connection to Hermes. Reopen this chat to recover the latest messages.";
+        setMessages((messages) =>
+          turn
+            ? markActiveTurnFailed(messages, error, turn)
+            : [
+                ...messages,
+                {
+                  id: crypto.randomUUID(),
+                  role: "agent",
+                  content: "",
+                  error,
+                  localOnly: true,
+                },
+              ],
+        );
+      }
+      activeTurnRef.current = null;
+      setToolProgress(null);
+      setIsLoading(false);
+    })();
+  };
 
   const ensureSelectedModel = useCallback(
     async (
@@ -1888,6 +2399,52 @@ export function useDashboardChatTransport({
     ): Promise<string> => {
       const command = dashboardModelCommand(provider, model);
       if (!command) return sessionId;
+      if (client.usesSessionAuthority && model) {
+        const before = await client.request<ModelOptionsResponse>(
+          "model.options",
+          { session_id: sessionId },
+        );
+        const selectedProvider = resolveDashboardProviderForModel(
+          provider,
+          model,
+          modelBaseUrl,
+          before,
+        );
+        if (!dashboardModelMatches(selectedProvider, model, before)) {
+          await client.request("session.info", { session_id: sessionId });
+          const selectModel = (
+            confirm?: string,
+          ): Promise<ModelSelectionResponse> =>
+            client.request("session.model", {
+              session_id: sessionId,
+              payload: {
+                provider: selectedProvider,
+                model,
+                ...(confirm ? { confirm } : {}),
+              },
+            });
+          const result = await selectModel();
+          assertCurrent?.();
+          if (result?.status === "confirmation_required") {
+            if (
+              !result.confirm ||
+              typeof result.confirm_message !== "string" ||
+              !window.confirm(result.confirm_message)
+            )
+              throw new Error(
+                "The selected model change needs approval before sending.",
+              );
+            assertCurrent?.();
+            const confirmed = await selectModel(result.confirm);
+            if (confirmed?.status === "confirmation_required")
+              throw new Error(
+                "The model approval expired. Choose the model again to retry.",
+              );
+          }
+        }
+        assertCurrent?.();
+        return sessionId;
+      }
       const resetRuntimeSession = async (
         targetSessionId: string,
       ): Promise<string> => {
@@ -2017,6 +2574,80 @@ export function useDashboardChatTransport({
     [ensureRuntimeSession, model, modelBaseUrl, provider],
   );
 
+  const ensureSelectedReasoning = useCallback(
+    async (client: DashboardPromptClient, sessionId: string): Promise<void> => {
+      const applied = appliedReasoningRef.current;
+      if (
+        !client.usesSessionAuthority ||
+        reasoningEffort === undefined ||
+        (applied?.sessionId === sessionId && applied.effort === reasoningEffort)
+      )
+        return;
+
+      // The shared gateway freezes policy when a session is created. Auto
+      // releases a previous session pin back to the current profile default.
+      const owner = clientRef.current;
+      await client.request("session.reasoning", {
+        session_id: sessionId,
+        payload: {
+          effort: reasoningEffort === "auto" ? null : reasoningEffort,
+        },
+      });
+      if (
+        clientRef.current === owner &&
+        runtimeSessionIdRef.current === sessionId
+      )
+        appliedReasoningRef.current = { sessionId, effort: reasoningEffort };
+    },
+    [reasoningEffort],
+  );
+
+  const enqueueOnAgent = useCallback(
+    async (text: string): Promise<boolean> => {
+      const client = clientRef.current;
+      const sessionId = runtimeSessionIdRef.current;
+      if (!client?.connected || !client.usesSessionAuthority || !sessionId)
+        return false;
+      // The gateway defers a pick while a turn is running to the next claim.
+      await ensureSelectedReasoning(client, sessionId);
+      if (
+        client !== clientRef.current ||
+        sessionId !== runtimeSessionIdRef.current
+      )
+        throw new Error(
+          "The Hermes conversation changed before queueing this message.",
+        );
+      await client.request("prompt.submit", {
+        session_id: sessionId,
+        text,
+        submission_id: crypto.randomUUID(),
+        queued: true,
+      });
+      return true;
+    },
+    [ensureSelectedReasoning],
+  );
+  const cancelAgentInput = useCallback(
+    async (admissionId: string): Promise<void> => {
+      const client = clientRef.current;
+      const sessionId = runtimeSessionIdRef.current;
+      if (!client?.connected || !client.usesSessionAuthority || !sessionId)
+        return;
+      await client.request("prompt.cancel", {
+        session_id: sessionId,
+        admission_id: admissionId,
+      });
+    },
+    [],
+  );
+  const resumeAgentQueue = useCallback(async (): Promise<void> => {
+    const client = clientRef.current;
+    const sessionId = runtimeSessionIdRef.current;
+    if (!client?.connected || !client.usesSessionAuthority || !sessionId)
+      return;
+    await client.request("prompt.resume_queue", { session_id: sessionId });
+  }, []);
+
   const syncDashboardAttachments = useCallback(
     async (
       client: DashboardPromptClient,
@@ -2057,8 +2688,11 @@ export function useDashboardChatTransport({
           return false;
         if (result?.status !== "ok") {
           if (pendingClarifyRef.current === pending) {
-            setIsLoading(false);
-            activeTurnRef.current = null;
+            if (result?.status === "already_resolved") pending.settled = true;
+            if (!pending.settled) {
+              setIsLoading(false);
+              activeTurnRef.current = null;
+            }
             expirePendingClarifyRef.current();
           }
           return false;
@@ -2077,8 +2711,11 @@ export function useDashboardChatTransport({
         return true;
       } catch {
         if (pendingClarifyRef.current === pending) {
-          setIsLoading(false);
-          activeTurnRef.current = null;
+          if (pending.settled) expirePendingClarifyRef.current();
+          else {
+            setIsLoading(false);
+            activeTurnRef.current = null;
+          }
         }
         return false;
       } finally {
@@ -2142,10 +2779,13 @@ export function useDashboardChatTransport({
         if (!ownsSubmission())
           throw new Error("Hermes dashboard submission was superseded");
       };
-      const pendingClarifyRequestId = pendingClarifyRef.current?.requestId;
-      if (pendingClarifyRequestId) {
+      const pendingClarify = pendingClarifyRef.current;
+      if (pendingClarify) {
         try {
-          if (!(await respondClarify(pendingClarifyRequestId, text))) {
+          if (
+            !(await respondClarify(pendingClarify.requestId, text)) &&
+            !pendingClarify.settled
+          ) {
             throw new Error(
               "Could not deliver the clarification answer. Retry from the question card.",
             );
@@ -2280,6 +2920,8 @@ export function useDashboardChatTransport({
       // Session/model/attachment helpers may mutate runtime refs after their
       // awaits. Admit each response only while this submission still owns them.
       const submissionClient: DashboardPromptClient = {
+        usesSessionAuthority: client.usesSessionAuthority,
+        replayEpoch: client.replayEpoch,
         // @lat: [[server-requests#Submission runtime ownership]]
         activateServerRequests(sessionId: string): void {
           assertSubmission();
@@ -2290,11 +2932,38 @@ export function useDashboardChatTransport({
           params?: Record<string, unknown>,
         ): Promise<T> {
           assertSubmission();
-          const result = await client.request<T>(method, params);
-          assertSubmission();
-          return result;
+          const attempt =
+            method === "prompt.submit" &&
+            (client.usesSessionAuthority || client.replayEpoch)
+              ? {
+                  client,
+                  id:
+                    typeof params?.submission_id === "string"
+                      ? params.submission_id
+                      : undefined,
+                  turnId: submittedTurn?.turnId,
+                }
+              : null;
+          if (attempt) unconfirmedSubmissionRef.current = attempt;
+          try {
+            const result = await client.request<T>(method, params);
+            if (attempt && unconfirmedSubmissionRef.current === attempt)
+              unconfirmedSubmissionRef.current = null;
+            assertSubmission();
+            return result;
+          } catch (error) {
+            if (
+              attempt &&
+              client.connected &&
+              unconfirmedSubmissionRef.current === attempt
+            )
+              unconfirmedSubmissionRef.current = null;
+            throw error;
+          }
         },
       };
+      let submitAttempted = false;
+      let routingTicket: string | null = null;
       try {
         let continuationItems: DesktopSessionContinuationItem[] = [];
         const forceCreateRuntime = recreateRuntimeSessionRef.current;
@@ -2336,6 +3005,8 @@ export function useDashboardChatTransport({
           assertSubmission,
         );
         assertSubmission();
+        await ensureSelectedReasoning(submissionClient, selectedSessionId);
+        assertSubmission();
         await recordContinuationItems(mergePendingRecoveredContinuation([]));
         const syncedAttachments = await syncDashboardAttachments(
           submissionClient,
@@ -2354,7 +3025,23 @@ export function useDashboardChatTransport({
           dashboardText,
           syncedAttachments.refs,
         );
+        // @lat: [[chat-routing#Prompt admission]]
+        const routing = routingRef.current;
+        const storedId = storedSessionIdRef.current;
+        if (
+          connectionMode === "local" &&
+          routing &&
+          submittedTurn?.routeEligible &&
+          storedId &&
+          !attachments?.length
+        ) {
+          routingTicket = await routing
+            .prepare(selectedSessionId, storedId, submitText, ownsSubmission)
+            .catch(() => null);
+          assertSubmission();
+        }
         const approvalNonceBeforeSubmit = approvalNonceRef.current;
+        submitAttempted = true;
         await submitDashboardPromptWithRecovery(submissionClient, {
           canRecover: () =>
             ownsSubmission() &&
@@ -2366,6 +3053,7 @@ export function useDashboardChatTransport({
           onRecoveredSessionId: (recoveredSessionId, info) => {
             assertSubmission();
             runtimeSessionIdRef.current = recoveredSessionId;
+            routingRef.current?.update(recoveredSessionId, info);
             client?.activateServerRequests?.(recoveredSessionId);
             if (cumulativeUsagePayload(info))
               cumulativeUsageRef.current.set(
@@ -2376,7 +3064,18 @@ export function useDashboardChatTransport({
         });
         return true;
       } catch (err) {
+        if (routingTicket) {
+          void window.hermesAPI
+            .cancelChatRoute(routingTicket)
+            .catch(() => undefined);
+        }
         if (!ownsSubmission()) return retireSupersededSubmission();
+        if (
+          (client.usesSessionAuthority || client.replayEpoch) &&
+          submitAttempted &&
+          !client.connected
+        )
+          return true;
         appliedModelRef.current = null;
         // Busy is an admission refusal, not a failed provider runtime. Keep
         // the resumed conversation so a later retry cannot fork its history.
@@ -2394,6 +3093,7 @@ export function useDashboardChatTransport({
       ensureClient,
       ensureRuntimeSession,
       ensureSelectedModel,
+      ensureSelectedReasoning,
       syncDashboardAttachments,
       messagesRef,
       onPetFailure,
@@ -2424,17 +3124,21 @@ export function useDashboardChatTransport({
       if (!client?.connected) return false;
       pending.responding = true;
       try {
-        const result = await client.request<{ resolved?: unknown }>(
-          "approval.respond",
-          {
-            session_id: pending.sessionId,
-            request_id: pending.gatewayRequestId,
-            choice,
-            all: false,
-          },
-        );
+        const result = await client.request<{
+          resolved?: unknown;
+          status?: string;
+        }>("approval.respond", {
+          session_id: pending.sessionId,
+          request_id: pending.gatewayRequestId,
+          choice,
+          all: false,
+        });
         if (pendingApprovalsRef.current[0] !== pending) return false;
         if (result?.resolved !== 1) {
+          if (pending.settled || result?.status === "already_resolved") {
+            retireApproval(requestId);
+            return false;
+          }
           expirePendingApprovalsRef.current(true);
           void client
             .request("session.interrupt", { session_id: pending.sessionId })
@@ -2455,10 +3159,11 @@ export function useDashboardChatTransport({
         );
         return true;
       } catch {
-        if (pending.completed && pendingApprovalsRef.current[0] === pending) {
-          // A completed turn cannot accept a retry after an unconfirmed reply.
-          expirePendingApprovalsRef.current();
-        }
+        if (
+          (pending.completed || pending.settled) &&
+          pendingApprovalsRef.current[0] === pending
+        )
+          retireApproval(requestId);
         return false;
       } finally {
         if (pendingApprovalsRef.current[0] === pending) {
@@ -2466,7 +3171,7 @@ export function useDashboardChatTransport({
         }
       }
     },
-    [enabled, setMessages],
+    [enabled, retireApproval, setMessages],
   );
 
   const execSlash = useCallback(
@@ -2541,7 +3246,12 @@ export function useDashboardChatTransport({
     const sessionId = runtimeSessionIdRef.current;
     if (!enabled || !client || !sessionId) return;
     void client
-      .request("session.interrupt", { session_id: sessionId })
+      .request(
+        client.usesSessionAuthority ? "session.stop" : "session.interrupt",
+        {
+          session_id: sessionId,
+        },
+      )
       .catch(() => {
         client.close();
       });
@@ -2550,6 +3260,7 @@ export function useDashboardChatTransport({
   useEffect(
     () => () => {
       retireSupersededSubmissionRef.current = null;
+      recoveryRef.current = null;
       clientGenerationRef.current += 1;
       subagentResumeRef.current = null;
       expirePendingClarifyRef.current();
@@ -2582,10 +3293,13 @@ export function useDashboardChatTransport({
             "The conversation changed. Retry on the current chat.",
           );
       };
+      if (recoveryRef.current) throw new Error("The chat is reconnecting.");
       const client = await ensureClient();
       assertCurrent();
       let runtimeSessionId = runtimeSessionIdRef.current;
       if (!runtimeSessionId && storedSessionId) {
+        // A roster poll must not adopt the session before replay has run.
+        if (recoveryRef.current) throw new Error("The chat is reconnecting.");
         let pending = subagentResumeRef.current;
         if (
           !pending ||
@@ -2600,7 +3314,7 @@ export function useDashboardChatTransport({
               {
                 session_id: storedSessionId,
                 cols: 96,
-                lazy: true,
+                ...(client.usesSessionAuthority ? {} : { lazy: true }),
                 ...(profile ? { profile } : {}),
               },
             );
@@ -2618,6 +3332,8 @@ export function useDashboardChatTransport({
                   usageFromPayload(resumed.info) || {},
                 );
               runtimeSessionIdRef.current = resumed.session_id;
+              routingRef.current?.update(resumed.session_id, resumed.info);
+              if (client.usesSessionAuthority) applyAgentQueue(resumed);
             }
             client.activateServerRequests?.(runtimeSessionIdRef.current);
             return runtimeSessionIdRef.current;
@@ -2639,7 +3355,7 @@ export function useDashboardChatTransport({
         ...params,
       });
     },
-    [enabled, ensureClient, profile, subagentSessionKey],
+    [applyAgentQueue, enabled, ensureClient, profile, subagentSessionKey],
   );
 
   const subagents = useMemo<SubagentControls | null>(() => {
@@ -2679,6 +3395,11 @@ export function useDashboardChatTransport({
   return {
     abort,
     enabled,
+    agentQueue,
+    agentQueueHeld,
+    enqueueOnAgent,
+    cancelAgentInput,
+    resumeAgentQueue,
     respondApproval,
     respondClarify,
     sendMessage,

@@ -5,6 +5,12 @@ export default {
   discover: "Агляд",
   agents: "Профілі",
   office: "Офіс",
+  worldMap: {
+    density: "Шчыльнасць агентаў",
+    densityScale: "Сіні колер азначае менш агентаў, чырвоны — больш.",
+    densityEmpty: "У гэтым раёне няма бачных агентаў",
+    pinsUnavailable: "Не ўдалося загрузіць агентаў у гэтай мясцовасці.",
+  },
   models: "Мадэлі",
   providers: "Правайдэры",
   projects: "Праекты",

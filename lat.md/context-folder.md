@@ -18,7 +18,9 @@ In [[src/renderer/src/screens/Chat/Chat.tsx#Chat]] a load effect fetches the fol
 
 The context folder picker displays recently used project folders first, allowing quick selection across sessions without opening the OS folder dialog.
 
-[[src/renderer/src/screens/Chat/ContextFolderChip.tsx#ContextFolderChip]] presents a dropdown menu populated by [[src/main/session-context-folder-store.ts#getRecentSessionContextFolders]] via the `list-recent-session-context-folders` IPC channel, combining distinct database folder bindings with cached session paths.
+Open **+ → Folder** in the [[chat-input#Add menu]] or click the linked folder name. The back arrow returns to the two actions. **Open folder...** starts the local or remote chooser even if there are no recent paths. The linked chip also provides the remove and file explorer controls.
+
+[[src/renderer/src/screens/Chat/AttachmentMenu.tsx#RecentFolders]] loads up to 20 paths from [[src/main/session-context-folder-store.ts#getRecentSessionContextFolders]] via the `list-recent-session-context-folders` IPC channel and marks the current folder.
 
 ## Resizable tree panel
 

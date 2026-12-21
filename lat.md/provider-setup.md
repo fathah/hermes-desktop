@@ -68,6 +68,8 @@ Model discovery results belong to the current provider, endpoint, credential, an
 
 [[src/renderer/src/hooks/useDiscoveredModels.ts#useDiscoveredModels]] invalidates pending responses when disabled or unmounted, so closing the picker cannot repopulate its idle state. It retains the debounce and can fetch again after reopening. [[src/renderer/src/hooks/useDiscoveredModels.test.ts]] verifies request changes, late responses, and restart behavior.
 
+In Local mode, [[src/main/model-discovery.ts#discoverProviderModels|OpenRouter discovery]] queries `https://openrouter.ai/api/v1/models` with the configured key and includes every distinct nonempty model ID, including `:free` variants. The provider card's [[src/renderer/src/components/ProviderKeysSection.tsx#ProviderModelsManager|Add model ID]] also accepts an exact ID typed by the user. In Remote mode, [[src/main/remote-providers.ts#discoverModelsRemote|discovery]] uses the selected Agent's `/api/model/options` catalog for the active profile, so the models offered depend on that Agent.
+
 ### Authenticated OAuth providers are selectable
 
 OAuth plans with usable `auth.json` credentials appear in the active-model picker even though they have no API-key environment variable.
@@ -255,7 +257,7 @@ OAuth catalogue subprocesses use the requested profile home. Their model lists a
 
 New MiniMax text choices prefer Flash on direct APIs, retain runtime-supported OAuth models, and preserve saved selections and media models.
 
-[[src/main/minimax-models.ts]] supplies `MiniMax-M3.1-Flash` first and `MiniMax-M3` second for direct global and China API suggestions. [[src/main/model-discovery.ts#discoverProviderModels]] returns these with `unsupported` status because a curated list does not verify credentials. [[src/main/registry.ts#fetchModelRegistry]] refreshes the same choices after the pinned registry snapshot passes integrity verification. Both models have a 1,000,000-token context window; these catalog values are not per-request generation budgets.
+[[src/main/minimax-models.ts]] supplies `MiniMax-M3.1-Flash` first followed by `MiniMax-M4` and `MiniMax-M3` for direct global and China API suggestions. [[src/main/model-discovery.ts#discoverProviderModels]] returns these with `unsupported` status because a curated list does not verify credentials. [[src/main/registry.ts#fetchModelRegistry]] refreshes the same choices after the pinned registry snapshot passes integrity verification. All three models have a 1,000,000-token context window; these catalog values are not per-request generation budgets.
 
 OAuth remains constrained by Hermes Agent's provider metadata. Its current catalog explicitly lists M3; the fallback therefore offers only `MiniMax-M3`. A successful runtime list containing Flash offers it before M3, without inventing Flash entitlement for global or China OAuth accounts. Known legacy text models and the Flash preview alias are omitted from MiniMax's own choices. Other IDs reported by MiniMax remain available.
 
@@ -606,3 +608,27 @@ WorldRouter CLI fallback forwards the selected profile's resolved key from its v
 The real Setup form saves WorldRouter credentials and the chosen custom model to its selected profile, then real config readers reopen the files without changing another profile.
 
 An isolated fixture selects the preset and enters `claude-sonnet-5-5` and a fake key. Actual config writers persist `custom`, the unchanged model ID, the endpoint and `WORLDROUTER_API_KEY`; fresh readers recover them and reverse branding remains WorldRouter.
+
+## OAuth plan cards
+
+Subscription cards and the default model picker share the same boolean credential status. A confirmed plan shows Signed in with a secondary Reconnect action. Signing in leaves the selected model unchanged.
+
+[[src/renderer/src/components/OAuthLoginModal.tsx#OAuthLoginModal]] requests a fresh status read on successful CLI completion. [[src/renderer/src/screens/Providers/Providers.tsx#ProvidersScreen]] takes the result from the active profile and connection. The indicator reflects stored credentials and does not make a live subscription or billing check.
+
+### Plan refresh and target changes
+
+Reopening Providers or the model picker refreshes the cards. Only the latest response for the current target can update the grid, including after a profile change or a connection edit.
+
+### Plan status recovery
+
+A rejected status read offers Retry. Cancelled or denied login attempts do not mark a subscription signed in or erase a previously confirmed sign-in.
+
+### SSH plan credentials
+
+SSH cards show status from the host. Sign-in instructions point to that host because [[src/main/hermes-auth.ts#runHermesAuthLogin]] starts the CLI on the desktop.
+
+## Configuration write comment boundaries
+
+Replacing a configuration value removes the entire old scalar, including hashes inside plain URL fragments or quoted strings. Only a whitespace-separated comment outside the scalar is preserved.
+
+[[src/main/config.ts#inlineYamlValueLength]] handles escaped double quotes and doubled YAML single quotes for both nested and top-level updates. [[tests/config-value-paths.test.ts]] validates the resulting document with the YAML parser and checks sibling/comment preservation.

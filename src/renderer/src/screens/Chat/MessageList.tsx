@@ -40,6 +40,7 @@ function isToolRow(m: ChatMessage): m is ToolCallMessage | ToolResultMessage {
 }
 
 interface MessageListProps {
+  searchMatchId?: string;
   messages: ChatMessage[];
   isLoading: boolean;
   toolProgress: string | null;
@@ -99,6 +100,7 @@ function isBubble(m: ChatMessage): m is import("./types").ChatBubbleMessage {
 }
 
 export const MessageList = memo(function MessageList({
+  searchMatchId,
   messages,
   isLoading,
   toolProgress,
@@ -274,7 +276,15 @@ export const MessageList = memo(function MessageList({
       (message.kind === "clarify" && !message.resolved),
   );
   if (pendingIndex >= 0) windowStart = Math.min(windowStart, pendingIndex);
-  const hiddenCount = windowStart;
+  // Preview a distant hit above the normal history disclosure. Keep the
+  // live tail, pending cards and reading boundary intact. A search must not
+  // mount thousands of intervening Markdown rows or expand them on scroll.
+  const matchIndex =
+    searchMatchId === undefined
+      ? -1
+      : visibleMessages.findIndex((row) => row.id === searchMatchId);
+  const preview = matchIndex >= 0 && matchIndex < windowStart;
+  const hiddenCount = windowStart - (preview ? 1 : 0);
   const windowedMessages =
     windowStart > 0 ? visibleMessages.slice(windowStart) : visibleMessages;
   renderedCountRef.current = windowedMessages.length;
@@ -287,10 +297,10 @@ export const MessageList = memo(function MessageList({
   const hiddenMessageCount = useMemo(() => {
     let n = 0;
     for (let i = 0; i < windowStart; i++) {
-      if (isBubble(visibleMessages[i])) n++;
+      if (i !== matchIndex && isBubble(visibleMessages[i])) n++;
     }
     return n;
-  }, [visibleMessages, windowStart]);
+  }, [visibleMessages, windowStart, matchIndex]);
 
   // Observe the top marker while rows are hidden (see comment block above).
   // `extraRows` is a dependency on purpose: IntersectionObserver only reports
@@ -302,7 +312,7 @@ export const MessageList = memo(function MessageList({
   const hasEarlier = hiddenCount > 0;
   useEffect(() => {
     const marker = earlierMarkerRef.current;
-    if (!marker || !hasEarlier) return;
+    if (!marker || !hasEarlier || preview) return;
     if (typeof IntersectionObserver === "undefined") return; // jsdom/old engines
     const observer = new IntersectionObserver(
       (entries) => {
@@ -315,7 +325,7 @@ export const MessageList = memo(function MessageList({
     );
     observer.observe(marker);
     return () => observer.disconnect();
-  }, [hasEarlier, extraRows, expandEarlier]);
+  }, [hasEarlier, extraRows, expandEarlier, preview]);
 
   // The row hidden just above the window cut. Avatar grouping consults it so
   // a continuation row at the cut doesn't masquerade as a new turn.
@@ -343,7 +353,52 @@ export const MessageList = memo(function MessageList({
   // Render plan: bubble/reasoning rows pass through one-to-one, but a
   // contiguous run of tool_call/tool_result rows folds into a single
   // ToolActivityGroup (collapsed by default) instead of one bubble per call.
+  function renderBubble(
+    msg: ChatMessage,
+    showAvatar: boolean,
+  ): React.JSX.Element {
+    return (
+      <MessageRow
+        key={msg.id}
+        msg={msg}
+        // Last-bubble marker (approval bar, active avatar) belongs to the
+        // newest visible bubble even when reasoning/tool rows trail it.
+        isLast={msg.id === lastVisibleBubbleId}
+        isLoading={isLoading}
+        onApprove={onApprove}
+        onDeny={onDeny}
+        showAvatar={showAvatar}
+        agent={agentAvatar}
+        profile={profile}
+        connectionId={connectionId}
+        speechEnabled={speechEnabled}
+      />
+    );
+  }
+
+  // Keep the same keyed row when "Show earlier" brings a preview into
+  // the normal window, so highlighted ranges remain attached.
   const rows: React.JSX.Element[] = [];
+  if (preview) rows.push(renderBubble(visibleMessages[matchIndex], true));
+  rows.push(
+    <div
+      key="transcript-earlier"
+      className={hasEarlier ? "chat-transcript-earlier" : undefined}
+      ref={earlierMarkerRef}
+    >
+      {hasEarlier && (
+        <button
+          type="button"
+          className="chat-transcript-earlier-btn"
+          onClick={expandEarlier}
+        >
+          {t("chat.showEarlierMessages", {
+            count: hiddenMessageCount > 0 ? hiddenMessageCount : hiddenCount,
+          })}
+        </button>
+      )}
+    </div>,
+  );
   for (let i = 0; i < windowedMessages.length; i++) {
     const msg = windowedMessages[i];
     // One avatar per turn: show it only on the first row of a contiguous run
@@ -420,45 +475,11 @@ export const MessageList = memo(function MessageList({
       continue;
     }
 
-    const bubble = msg as Extract<ChatMessage, { role: "user" | "agent" }>;
-    rows.push(
-      <MessageRow
-        key={msg.id}
-        msg={bubble}
-        // Last-bubble marker (approval bar, active avatar) belongs to the
-        // newest visible bubble even when reasoning/tool rows trail it.
-        isLast={msg.id === lastVisibleBubbleId}
-        isLoading={isLoading}
-        onApprove={onApprove}
-        onDeny={onDeny}
-        showAvatar={showAvatar}
-        agent={agentAvatar}
-        profile={profile}
-        connectionId={connectionId}
-        speechEnabled={speechEnabled}
-      />,
-    );
+    rows.push(renderBubble(msg, showAvatar));
   }
 
   return (
     <>
-      <div
-        className={hasEarlier ? "chat-transcript-earlier" : undefined}
-        ref={earlierMarkerRef}
-      >
-        {hasEarlier && (
-          <button
-            type="button"
-            className="chat-transcript-earlier-btn"
-            onClick={expandEarlier}
-          >
-            {t("chat.showEarlierMessages", {
-              count: hiddenMessageCount > 0 ? hiddenMessageCount : hiddenCount,
-            })}
-          </button>
-        )}
-      </div>
-
       {rows}
 
       {isLoading && !lastMessageIsAgent && !awaitingApproval && (

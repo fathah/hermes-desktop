@@ -1,7 +1,6 @@
 export default {
   title: "Profil",
-  subtitle:
-    "Setiap profil adalah workspace Hermes terisolasi dengan konfigurasi, memori, dan skill sendiri",
+  subtitle: "Setiap agen memiliki ruang kerjanya sendiri.",
   newAgent: "Agent Baru",
   namePlaceholder: "Nama agent (mis. coder)",
   createTitle: "Profil baru",

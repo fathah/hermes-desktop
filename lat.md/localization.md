@@ -2,6 +2,12 @@
 
 The desktop registers supported interface languages in shared i18n and uses English fallback when a translation is unavailable.
 
+## Empty translation values
+
+The renderer preserves intentionally empty strings, including provider badges that should stay hidden. Missing keys still fall back to English.
+
+The bundled translation resources initialize synchronously so they are available at startup.
+
 ## Korean locale
 
 Korean is selectable as 한국어. Its shared resources cover onboarding, chat, settings and the other current interface namespaces.

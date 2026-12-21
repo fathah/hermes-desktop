@@ -24,6 +24,9 @@ def main():
         parser.error("the disposable home must contain .desktop-compatibility-fixture")
     os.environ["HERMES_HOME"] = str(args.home.resolve())
     os.environ["HERMES_DASHBOARD_SESSION_TOKEN"] = args.token_file.read_text().strip()
+    # Agent 1.0 relays an ordinary dashboard to a separate session owner.
+    # These fixture methods are registered in the dashboard process itself.
+    os.environ["HERMES_DESKTOP"] = "1"
     os.environ["HERMES_SERVE_HEADLESS"] = "1"
     sys.path.insert(0, str(args.agent_repo.resolve()))
 

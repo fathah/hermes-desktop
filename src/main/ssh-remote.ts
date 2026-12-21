@@ -2855,6 +2855,11 @@ export async function sshEnsureDashboardDist(
 // connect storm into one probe regardless.
 const DASHBOARD_UNAVAILABLE_TTL_MS = 60_000;
 const dashboardUnavailableUntil = new Map<string, number>();
+const DASHBOARD_RETRY_WINDOW_MS = 60_000;
+const pendingDashboardPorts = new Map<
+  string,
+  { preferredPort: number; port: number; expiresAt: number }
+>();
 const dashboardEnsurePromises = new Map<
   string,
   Promise<SshDashboardTarget | null>
@@ -2872,6 +2877,7 @@ function dashboardCacheKey(config: SshConfig, _profile?: string): string {
 // so a freshly (re)configured remote is probed immediately, not after the TTL.
 export function resetSshDashboardAvailability(): void {
   dashboardUnavailableUntil.clear();
+  pendingDashboardPorts.clear();
 }
 
 // Ensure the remote has a running dashboard for SSH transport. Starts the
@@ -2894,6 +2900,7 @@ export async function sshEnsureDashboard(
     const target = await ensureDashboardInner(config, profile);
     if (target) {
       dashboardUnavailableUntil.delete(cacheKey);
+      pendingDashboardPorts.delete(cacheKey);
       return target;
     }
     // Only latch the negative cache for the PERMANENT case (no buildable web
@@ -2934,31 +2941,47 @@ async function ensureDashboardInner(
     await sshStartGateway(config);
   }
   const token = await sshEnsureDashboardToken(config);
-  let port = await sshResolveDashboardPort(config);
-  if (await sshDashboardRunning(config, port)) {
-    if (await sshDashboardAuthenticated(config, port, token)) {
-      return { port, token };
+  const preferredPort = await sshResolveDashboardPort(config);
+  const occupied = await sshDashboardRunning(config, preferredPort);
+  if (
+    occupied &&
+    (await sshDashboardAuthenticated(config, preferredPort, token))
+  ) {
+    return { port: preferredPort, token };
+  }
+
+  // A replacement may still own the host after a transient probe failure.
+  // Retry it before starting another dashboard, without changing the saved port.
+  const cacheKey = dashboardCacheKey(config);
+  const pending = pendingDashboardPorts.get(cacheKey);
+  let port: number;
+  if (
+    pending?.preferredPort === preferredPort &&
+    pending.expiresAt > Date.now() &&
+    (await sshDashboardRunning(config, pending.port))
+  ) {
+    port = pending.port;
+  } else {
+    pendingDashboardPorts.delete(cacheKey);
+    if (!(await sshEnsureDashboardDist(config))) return null;
+    // Leave a stale dashboard or unrelated HTTP service on the preferred port alone.
+    port = occupied ? await sshAllocateDashboardPort(config) : preferredPort;
+    await sshStartDashboard(config, undefined, port, token);
+    if (port !== preferredPort) {
+      pendingDashboardPorts.set(cacheKey, {
+        preferredPort,
+        port,
+        expiresAt: Date.now() + DASHBOARD_RETRY_WINDOW_MS,
+      });
     }
-    // The preferred/persisted port belongs to a stale dashboard with another
-    // token (or a different HTTP service). Do not kill an externally managed
-    // process. Move this desktop-managed dashboard to a free remote port and
-    // persist it so every later IPC call and app restart reuses the same target.
-    port = await sshAllocateDashboardPort(config);
+    if (!(await sshWaitDashboardReady(config, port))) return null;
+  }
+
+  if (!(await sshDashboardAuthenticated(config, port, token))) return null;
+  if (port !== preferredPort) {
     await sshPersistDashboardPort(config, undefined, port);
   }
-  // Build the web dist if it isn't there yet (first connect to a fresh install
-  // that ran the installer but never built the dashboard UI). Without a dist,
-  // `dashboard --skip-build` can't serve, so treat an unbuildable remote as
-  // dashboard-unavailable → legacy fallback.
-  if (!(await sshEnsureDashboardDist(config))) return null;
-  await sshStartDashboard(config, undefined, port, token);
-  if (
-    (await sshWaitDashboardReady(config, port)) &&
-    (await sshDashboardAuthenticated(config, port, token))
-  ) {
-    return { port, token };
-  }
-  return null;
+  return { port, token };
 }
 
 // ── Versions ──────────────────────────────────────────────────────────────────

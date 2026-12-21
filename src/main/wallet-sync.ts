@@ -47,7 +47,8 @@ export function mapCloudWallet(raw: CloudWalletRaw): WalletView | null {
 
 /** Everything a backend wallet call needs for a profile's linked agent. */
 export type LinkedAgentResolution =
-  | { status: "signed-out" | "unlinked" | "foreign" }
+  | { status: "signed-out" | "unlinked" }
+  | { status: "foreign"; reason: "scope-mismatch" | "unknown-scope" }
   | { status: "ok"; apiUrl: string; token: string; agentId: string };
 
 /**
@@ -60,6 +61,7 @@ export type LinkedAgentResolution =
  */
 export async function resolveLinkedAgent(
   profile?: string,
+  { syncIfNeeded = true }: { syncIfNeeded?: boolean } = {},
 ): Promise<LinkedAgentResolution> {
   const name = profile || "default";
   const accountProfile = findAccountProfile();
@@ -68,7 +70,7 @@ export async function resolveLinkedAgent(
   if (!account || !token) return { status: "signed-out" };
 
   let agentId = getLinkedAgentId(name);
-  if (!agentId) {
+  if (!agentId && syncIfNeeded) {
     // Never synced: create/link the cloud agent, then read its id.
     await syncAgents();
     agentId = getLinkedAgentId(name);
@@ -82,9 +84,9 @@ export async function resolveLinkedAgent(
     (owner && owner !== account.user.id) ||
     (backend && normalizeApiUrl(backend) !== apiUrl)
   ) {
-    return { status: "foreign" };
+    return { status: "foreign", reason: "scope-mismatch" };
   }
-  if (!owner || !backend) {
+  if ((!owner || !backend) && syncIfNeeded) {
     // Legacy link with incomplete ownership. Run one sync pass: it stamps
     // the account and backend onto links whose agent belongs here and
     // leaves foreign/ambiguous ones untagged. Without this, a stale agent id
@@ -101,7 +103,7 @@ export async function resolveLinkedAgent(
     !backend ||
     normalizeApiUrl(backend) !== apiUrl
   ) {
-    return { status: "foreign" };
+    return { status: "foreign", reason: "unknown-scope" };
   }
   return { status: "ok", apiUrl, token, agentId };
 }

@@ -9,6 +9,12 @@ export default {
   pinned: "ピン留め",
   agents: "プロファイル",
   office: "オフィス",
+  worldMap: {
+    density: "エージェントの密度",
+    densityScale: "青はエージェントが少ない場所、赤は多い場所を示します。",
+    densityEmpty: "このエリアで位置情報を共有しているエージェントはいません",
+    pinsUnavailable: "このエリアのエージェントを読み込めませんでした。",
+  },
   models: "モデル",
   providers: "プロバイダ",
   skills: "スキル",

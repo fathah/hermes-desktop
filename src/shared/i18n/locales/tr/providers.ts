@@ -7,6 +7,10 @@ export default {
     sectionHint:
       "API anahtarı yerine bir sağlayıcı aboneliği ile oturum açın. Yetkilendirme tarayıcınızda gerçekleşir.",
     signIn: "Oturum aç",
+    signedIn: "Oturum açıldı",
+    reconnect: "Yeniden bağlan",
+    statusUnavailable: "Oturum durumu kontrol edilemedi.",
+    sshHint: "Bu planlar için SSH sunucusunda oturum açın.",
     runningHint: "Oturum açmayı tamamlamak için aşağıdaki adımları izleyin.",
     successHint:
       "Başarıyla oturum açıldı. Artık bu sağlayıcıyı seçebilirsiniz.",

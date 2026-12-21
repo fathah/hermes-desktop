@@ -4,7 +4,7 @@ import {
 } from "./installer-download";
 
 export const PINNED_WINDOWS_INSTALL_SHA256 =
-  "44bb5b021498c0bba95f77ac30b6c4676f3ffb7aa92ea48c731cd0940e941cdc";
+  "22b86db2382109b13bfd2de63e5c7c36c8e87a94dde6444f623ebd6570556ecc";
 function psQuote(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
 }
@@ -28,7 +28,12 @@ export function verifiedWindowsInstallerScript(
     "  if ($text.Length -gt 0 -and $text[0] -eq [char]0xFEFF) { $text = $text.Substring(1) }",
     "  [System.IO.File]::WriteAllText($installer, $text, (New-Object System.Text.UTF8Encoding $true))",
     "  $exit = 1",
-    `  & $installer -SkipSetup -NonInteractive -HermesHome $hermesHome -InstallDir $installDir -Commit '${PINNED_INSTALL_COMMIT}'`,
+    // Only fresh installs take a pin. Preserve the Agent's channel on repair.
+    "  $pin = @{}",
+    "  if (-not (Test-Path -LiteralPath (Join-Path $installDir '.git'))) {",
+    `    $pin.Commit = '${PINNED_INSTALL_COMMIT}'`,
+    "  }",
+    "  & $installer -SkipSetup -NonInteractive -HermesHome $hermesHome -InstallDir $installDir @pin",
     "  $exit = $LASTEXITCODE",
     "} catch {",
     "  [Console]::Error.WriteLine($_.Exception.Message)",

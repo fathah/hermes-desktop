@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import {
   DEFAULT_DARK_THEME,
   DEFAULT_LIGHT_THEME,
+  type ThemeAppearance,
   THEMES,
   THEME_STORAGE_KEY as STORAGE_KEY,
 } from "../constants";
@@ -121,4 +122,8 @@ export function ThemeProvider({
 
 export function useTheme(): ThemeContextValue {
   return useContext(ThemeContext);
+}
+
+export function useThemeAppearance(): ThemeAppearance {
+  return THEME_APPEARANCE.get(useTheme().resolved) ?? "dark";
 }

@@ -1,12 +1,9 @@
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 
-// Vite inlines MAIN_VITE_* into `import.meta.env` at BUILD time, so a dev edit
-// to `.env` doesn't take effect until the main bundle is rebuilt. That makes
-// the Hermes One API endpoint feel like it ignores the file (see
-// getApiUrl/getApiKey in hermes-account.ts). Loading the project `.env` into
-// process.env at startup lets those runtime reads reflect the file after a
-// plain app relaunch — handy for pointing dev at a real backend.
+// Vite inlines build variables into import.meta.env. Loading the project .env
+// into process.env lets an explicit Hermes One backend override and other
+// runtime settings take effect on relaunch.
 
 /**
  * Parse the project-root `.env` (dev only) and copy its keys into process.env
