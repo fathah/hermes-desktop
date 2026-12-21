@@ -427,3 +427,34 @@ it("lists every agent at a clicked pin even when rendered features have no id", 
   });
   pinLayer.dispose();
 });
+
+// @lat: [[world-preview#Verification#Removed pins close the marker bubble]]
+it("closes the selected agent bubble when a refresh removes its pin", async () => {
+  const { map, events } = createPinMap({ zoom: 10, west: 179.45 });
+  const selected: WorldPin = {
+    id: "visible",
+    name: "Atlas",
+    longitude: 179.5,
+    latitude: 0,
+  };
+  const load = vi.fn().mockResolvedValueOnce([selected]).mockResolvedValue([]);
+  const select = vi.fn();
+  const layer = attachWorldPins(map, {
+    load,
+    loadDensity: vi.fn(),
+    select,
+  });
+  events.get("load")?.();
+  await vi.runAllTimersAsync();
+  events.get("click")?.({ point: [10, 10] });
+  expect(select).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      agents: [expect.objectContaining({ id: "visible" })],
+    }),
+  );
+
+  layer.refresh();
+  await vi.runAllTimersAsync();
+  expect(select).toHaveBeenLastCalledWith(null);
+  layer.dispose();
+});
