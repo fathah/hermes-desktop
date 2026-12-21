@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "child_process";
 import { homedir } from "os";
+import { StringDecoder } from "string_decoder";
 import {
   HERMES_PYTHON,
   HERMES_REPO,
@@ -140,8 +141,13 @@ export function runHermesAuthLogin(
       resolve(result);
     };
 
-    proc.stdout?.on("data", (data: Buffer) => emit(stripAnsi(data.toString())));
-    proc.stderr?.on("data", (data: Buffer) => emit(stripAnsi(data.toString())));
+    const stdout = new StringDecoder("utf8");
+    const stderr = new StringDecoder("utf8");
+    function emitText(text: string): void {
+      if (text) emit(stripAnsi(text));
+    }
+    proc.stdout?.on("data", (data: Buffer) => emitText(stdout.write(data)));
+    proc.stderr?.on("data", (data: Buffer) => emitText(stderr.write(data)));
 
     proc.on("error", (err) => {
       finish({
@@ -151,6 +157,8 @@ export function runHermesAuthLogin(
     });
 
     proc.on("close", (code, signal) => {
+      emitText(stdout.end());
+      emitText(stderr.end());
       if (code === 0) {
         finish({ success: true });
       } else if (signal) {
