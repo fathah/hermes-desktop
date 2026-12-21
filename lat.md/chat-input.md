@@ -48,6 +48,10 @@ A rejected file followed by a valid file can still fill the final available atta
 
 [[src/renderer/src/screens/Chat/attachmentUtils.test.ts]] covers an oversized text file followed by a valid text file when one slot remains.
 
+### Parallel imports share capacity
+
+The composer checks remaining capacity again when an asynchronous batch finishes. Simultaneous paste and drop operations cannot append more than the per-message limit, and overflow reports the usual capacity error.
+
 ## Attachment order
 
 Composer attachments can change order by dragging a grip to another chip or pressing an arrow key while a grip has focus.

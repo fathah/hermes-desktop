@@ -312,3 +312,30 @@ it("does not clear a fresh composer after an imperative reset during pending acc
   await act(async () => pending.resolve());
   expect(input).toHaveValue("same text");
 });
+
+// @lat: [[chat-input#Attachment capacity#Parallel imports share capacity]]
+it("keeps parallel file reads within the per-message attachment limit", async () => {
+  const { ref } = fixture(vi.fn());
+  function files(prefix: string): File[] {
+    return Array.from(
+      { length: 6 },
+      (_, index) =>
+        new File(["file payload"], `${prefix}-${index}.txt`, {
+          type: "text/plain",
+        }),
+    );
+  }
+
+  let errors: Array<{ code: string }> = [];
+  await act(async () => {
+    const results = await Promise.all([
+      ref.current!.addFiles(files("first")),
+      ref.current!.addFiles(files("second")),
+    ]);
+    errors = results.flat();
+  });
+
+  expect(stagedOrder()).toHaveLength(10);
+  expect(errors.map(({ code }) => code)).toEqual(["too-many", "too-many"]);
+  expect(screen.getByText("chat.attachTooMany")).toBeInTheDocument();
+});
