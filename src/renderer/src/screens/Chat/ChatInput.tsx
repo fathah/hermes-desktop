@@ -40,7 +40,10 @@ import {
 import { AttachmentChip } from "../../components/AttachmentChip";
 import { AttachmentMenu, type FolderControls } from "./AttachmentMenu";
 import { ContextGauge, type ContextUsage } from "./ContextGauge";
-import type { Attachment } from "../../../../shared/attachments";
+import {
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  type Attachment,
+} from "../../../../shared/attachments";
 
 const THEME_APPEARANCE = new Map(
   THEMES.map((theme) => [theme.id, theme.appearance]),
@@ -144,7 +147,19 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     const [slashMenuOpen, setSlashMenuOpen] = useState(false);
     const [slashFilter, setSlashFilter] = useState("");
     const [slashSelectedIndex, setSlashSelectedIndex] = useState(0);
-    const [attachments, setAttachments] = useState<Attachment[]>([]);
+    const [attachments, setAttachmentState] = useState<Attachment[]>([]);
+    const attachmentsRef = useRef(attachments);
+    const setAttachments = useCallback(
+      (update: React.SetStateAction<Attachment[]>): void => {
+        const next =
+          typeof update === "function"
+            ? update(attachmentsRef.current)
+            : update;
+        attachmentsRef.current = next;
+        setAttachmentState(next);
+      },
+      [],
+    );
     const addedFilesRevisionRef = useRef(0);
     const [attachmentError, setAttachmentError] = useState<string | null>(null);
     const [attachmentDrag, setAttachmentDrag] = useState<AttachmentDrag | null>(
@@ -272,15 +287,24 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       async (files: File[] | FileList): Promise<AttachmentError[]> => {
         const { attachments: added, errors } = await processFiles(
           files,
-          attachments.length,
+          attachmentsRef.current.length,
           {
             sessionId: sessionId || undefined,
             remoteMode: !!remoteMode,
           },
         );
-        if (added.length > 0) {
+        const current = attachmentsRef.current;
+        const remaining = Math.max(
+          0,
+          MAX_ATTACHMENTS_PER_MESSAGE - current.length,
+        );
+        const accepted = added.slice(0, remaining);
+        for (const attachment of added.slice(remaining)) {
+          errors.push({ code: "too-many", filename: attachment.name });
+        }
+        if (accepted.length > 0) {
           addedFilesRevisionRef.current += 1;
-          setAttachments((prev) => [...prev, ...added]);
+          setAttachments([...current, ...accepted]);
         }
         if (errors.length > 0) {
           setAttachmentError(formatError(errors[0]));
@@ -289,7 +313,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
         }
         return errors;
       },
-      [attachments.length, formatError, sessionId, remoteMode],
+      [formatError, sessionId, remoteMode, setAttachments],
     );
 
     useImperativeHandle(
@@ -333,7 +357,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
           return ingestFiles(files);
         },
       }),
-      [ingestFiles, setInput],
+      [ingestFiles, setAttachments, setInput],
     );
 
     // Don't interrupt a keyboard interaction when a streaming response ends.
