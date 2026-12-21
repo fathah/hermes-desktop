@@ -48,6 +48,10 @@ A rejected file followed by a valid file can still fill the final available atta
 
 [[src/renderer/src/screens/Chat/attachmentUtils.test.ts]] covers an oversized text file followed by a valid text file when one slot remains.
 
+### Pending imports belong to the original draft
+
+A file read that finishes after the draft was cleared or the composer changed scope is discarded. New file imports still work in the active draft.
+
 ## Attachment order
 
 Composer attachments can change order by dragging a grip to another chip or pressing an arrow key while a grip has focus.

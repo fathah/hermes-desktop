@@ -312,3 +312,19 @@ it("does not clear a fresh composer after an imperative reset during pending acc
   await act(async () => pending.resolve());
   expect(input).toHaveValue("same text");
 });
+
+// @lat: [[chat-input#Attachment capacity#Pending imports belong to the original draft]]
+it("does not attach a delayed clipboard file to a cleared composer", async () => {
+  const { ref } = fixture(vi.fn());
+  await act(async () => {
+    const importing = ref.current!.addFiles([
+      new File(["old payload"], "old.txt", { type: "text/plain" }),
+    ]);
+    ref.current!.clear();
+    await importing;
+  });
+  expect(screen.queryByRole("button", { name: "Remove old.txt" })).toBeNull();
+
+  await attach(ref, "new.txt");
+  expect(stagedOrder()).toEqual(["Remove new.txt"]);
+});
