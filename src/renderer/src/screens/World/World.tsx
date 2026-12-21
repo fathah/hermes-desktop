@@ -121,10 +121,11 @@ const World = memo(function World({
   );
 
   useEffect(() => {
-    let disposed = false;
+    let permissionCheck: Promise<PermissionStatus> | undefined;
     const syncVisibility = (): void => {
       const active = visible && document.visibilityState === "visible";
       if (!active) {
+        permissionCheck = undefined;
         map.current?.setVisible(false);
         setPanel(null);
         setSelection(null);
@@ -162,14 +163,23 @@ const World = memo(function World({
         setState("unavailable");
         return;
       }
-      if (checkedPermission.current) return;
-      checkedPermission.current = true;
-      if (map.current.hasSavedView) return;
-      void navigator.permissions
-        ?.query({ name: "geolocation" })
-        .then(({ state: permission }) => {
+      if (
+        checkedPermission.current ||
+        permissionCheck ||
+        map.current.hasSavedView ||
+        selectedLocation.current
+      ) {
+        return;
+      }
+      const check = navigator.permissions?.query({ name: "geolocation" });
+      if (!check) return;
+      permissionCheck = check;
+      void check.then(
+        ({ state: permission }) => {
+          if (permissionCheck !== check) return;
+          permissionCheck = undefined;
+          checkedPermission.current = true;
           if (
-            !disposed &&
             document.visibilityState === "visible" &&
             !map.current?.hasSavedView &&
             !selectedLocation.current &&
@@ -177,14 +187,19 @@ const World = memo(function World({
           ) {
             void locate("device");
           }
-        })
-        .catch(() => {});
+        },
+        () => {
+          if (permissionCheck !== check) return;
+          permissionCheck = undefined;
+          checkedPermission.current = true;
+        },
+      );
     };
 
     syncVisibility();
     document.addEventListener("visibilitychange", syncVisibility);
     return () => {
-      disposed = true;
+      permissionCheck = undefined;
       document.removeEventListener("visibilitychange", syncVisibility);
     };
   }, [locate, manageAgents, visible]);

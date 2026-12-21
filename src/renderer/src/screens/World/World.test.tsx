@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import {
   act,
   fireEvent,
@@ -22,6 +23,8 @@ const mapEngine = vi.hoisted(() => ({
   on: vi.fn<(type: string, listener: () => void) => void>(),
   center: { lng: 77, lat: 13 },
   zoom: 13,
+  pitch: 25,
+  bearing: 5,
 }));
 
 vi.mock("maplibre-gl", () => ({
@@ -48,8 +51,8 @@ vi.mock("maplibre-gl", () => ({
       wrap: () => mapEngine.center,
     });
     getZoom = (): number => mapEngine.zoom;
-    getPitch = (): number => 25;
-    getBearing = (): number => 5;
+    getPitch = (): number => mapEngine.pitch;
+    getBearing = (): number => mapEngine.bearing;
   },
   Marker: class {
     setLngLat(center: [number, number]): this {
@@ -100,7 +103,10 @@ let documentVisibility: DocumentVisibilityState;
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
+  mapEngine.center = { lng: 77, lat: 13 };
   mapEngine.zoom = 13;
+  mapEngine.pitch = 25;
+  mapEngine.bearing = 5;
   documentVisibility = "visible";
   query.mockResolvedValue({ state: "prompt" });
   getCurrentPosition.mockImplementation((success) => success(position));
@@ -717,4 +723,22 @@ it("discards a device location result that arrives after the tab is hidden", asy
   rerender(<World visible />);
   expect(mapEngine.markerAt).not.toHaveBeenCalled();
   expect(mapEngine.jumpTo).not.toHaveBeenCalled();
+});
+
+// @lat: [[world-preview#Verification#Interrupted permission checks can retry]]
+it("recenters after React remounts the permission effect before the reply", async () => {
+  mapEngine.center = { lng: -10, lat: 21 };
+  mapEngine.zoom = 1.6;
+  mapEngine.pitch = 0;
+  mapEngine.bearing = 0;
+  query.mockResolvedValue({ state: "granted" });
+  render(
+    <StrictMode>
+      <World visible />
+    </StrictMode>,
+  );
+  await waitFor(() =>
+    expect(mapEngine.markerAt).toHaveBeenCalledWith([103.845, 1.3]),
+  );
+  expect(getCurrentPosition).toHaveBeenCalledOnce();
 });

@@ -28,7 +28,7 @@ My location and Globe view are icon buttons in the lower-right corner. Hovering 
 
 Electron's location provider may need the documented Google Geolocation API configuration. A **My location** click falls back to a city-scale GeoJS estimate when the device can't provide a position. A permission denial or a failed automatic lookup leaves that network estimate as a separate action. [Electron geolocation configuration](https://www.electronjs.org/docs/latest/api/environment-variables#google_api_key) · [GeoJS lookup](https://www.geojs.io/docs/v1/endpoints/geo/)
 
-The estimate uses the network address and World marks the result approximate. World uses the coordinates for the camera and dot during the session. Hiding the pane cancels the network lookup and ignores stale device results.
+The estimate uses the network address and World marks the result approximate. World uses the coordinates for the camera and dot during the session. Hiding the pane cancels the network lookup and ignores stale device results. A permission check abandoned before it settles can be retried on the next active view.
 
 Packaged macOS builds include a Location Services purpose string from `electron-builder.yml`. For Electron's Google provider, use a `GOOGLE_API_KEY` with Geolocation API access in the development environment and allow location access in the OS.
 
@@ -139,6 +139,10 @@ When permission is pending the user initiates the lookup. The map uses the retur
 ### Previously granted location centers automatically
 
 The first visible visit without a saved viewport triggers one device lookup when geolocation permission is already granted.
+
+### Interrupted permission checks can retry
+
+A fresh World view still centers once with pre-granted permission if its initial permission check was abandoned before resolving.
 
 ### Unavailable device location falls back
 
