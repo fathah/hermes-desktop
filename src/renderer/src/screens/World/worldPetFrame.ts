@@ -1,6 +1,8 @@
 import type { WorldLibraryPet } from "../../../../shared/world";
 
 const frameSize = 80;
+const frameWidth = 192;
+const frameHeight = 208;
 const frames = new Map<string, Promise<HTMLCanvasElement>>();
 
 async function decodeImage(url: string): Promise<HTMLImageElement> {
@@ -9,6 +11,9 @@ async function decodeImage(url: string): Promise<HTMLImageElement> {
   image.referrerPolicy = "no-referrer";
   image.src = url;
   await image.decode();
+  if (image.naturalWidth < frameWidth || image.naturalHeight < frameHeight) {
+    throw new Error("Invalid Petdex sprite dimensions.");
+  }
   return image;
 }
 
@@ -26,11 +31,6 @@ async function cropIdleFrame(pet: WorldLibraryPet): Promise<HTMLCanvasElement> {
   const image = await decodeImage(preview).catch(() =>
     decodeImage(pet.spritesheetUrl),
   );
-  const frameWidth = 192;
-  const frameHeight = 208;
-  if (image.naturalWidth < frameWidth || image.naturalHeight < frameHeight) {
-    throw new Error("Invalid Petdex sprite dimensions.");
-  }
   const width = Math.round((frameWidth / frameHeight) * frameSize);
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = frameSize;
