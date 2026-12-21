@@ -44,6 +44,7 @@ export default {
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
   aistupidlevel: "AI Stupid Level",
+  worldrouter: "WorldRouter",
   mistral: "Mistral",
   // Theme
   themeSystem: "מערכת",
@@ -110,7 +111,9 @@ export default {
   opperApiKey: "מפתח API של Opper",
   opperHint: "שער רב-מודלים תואם OpenAI",
   aistupidlevelApiKey: "מפתח API של AI Stupid Level",
+  worldrouterApiKey: "מפתח API של WorldRouter",
   aistupidlevelHint: "שער רב-מודלים תואם OpenAI",
+  worldrouterHint: "שער רב-מודלים תואם OpenAI",
   mistralApiKey: "מפתח API של Mistral",
   mistralHint: "מודלים של Mistral ו-Codestral",
   perplexityApiKey: "מפתח API של Perplexity",

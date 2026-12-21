@@ -33,6 +33,7 @@ export default {
     standardcompute: "Standard Compute",
     runcrate: "Runcrate",
     aistupidlevel: "AI Stupid Level",
+    worldrouter: "WorldRouter",
     mistral: "Mistral",
   },
   serverPreset: "Predefinição do Servidor",

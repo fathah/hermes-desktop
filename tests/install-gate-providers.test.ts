@@ -128,6 +128,21 @@ describe("expectedEnvKeyForModel — URL fallback for custom/auto providers", ()
       expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
     },
   );
+  // @lat: [[provider-setup#WorldRouter provider preset#Installer readiness]]
+  it.each([
+    ["https://inference-api.worldrouter.ai/v1", "WORLDROUTER_API_KEY"],
+    [
+      "https://openai.com:password@inference-api.worldrouter.ai:443/v1",
+      "WORLDROUTER_API_KEY",
+    ],
+    ["https://INFERENCE-API.WORLDROUTER.AI/v1", "WORLDROUTER_API_KEY"],
+    ["https://inference-api.worldrouter.ai.attacker.example/v1", null],
+    ["https://inference-api.worldrouter.ai@evil.example/v1", null],
+    ["https://evil.example/inference-api.worldrouter.ai/v1", null],
+  ])("resolves WorldRouter installer credentials for %s", (url, expected) => {
+    expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
+    expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
+  });
   it.each([
     [
       "https://user:pass@api.cheaperinference.com:443/v1",

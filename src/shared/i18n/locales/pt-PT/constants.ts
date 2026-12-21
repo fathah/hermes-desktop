@@ -40,6 +40,7 @@ export default {
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
   aistupidlevel: "AI Stupid Level",
+  worldrouter: "WorldRouter",
   mistral: "Mistral",
   // Theme
   themeSystem: "Sistema",
@@ -106,7 +107,9 @@ export default {
   opperApiKey: "Chave de API da Opper",
   opperHint: "Gateway multimodelo compatível com OpenAI",
   aistupidlevelApiKey: "Chave de API da AI Stupid Level",
+  worldrouterApiKey: "Chave de API da WorldRouter",
   aistupidlevelHint: "Gateway multimodelo compatível com OpenAI",
+  worldrouterHint: "Gateway multimodelo compatível com OpenAI",
   mistralApiKey: "Chave de API da Mistral",
   mistralHint: "Modelos Mistral e Codestral",
   perplexityApiKey: "Chave de API da Perplexity",
