@@ -124,6 +124,14 @@ Chat Completions and Runs SSE responses preserve UTF-8 characters when HTTP chun
 
 Both transports decode incrementally before SSE framing and flush at EOF in [[src/main/hermes.ts#sendMessage]]. Regressions split CJK, accented text and emoji into bytes, including a terminal event without a trailing delimiter.
 
+## SSE event framing
+
+Both HTTP chat transports accept LF, CRLF and CR record boundaries and consecutive data fields. A separator split across chunks must not merge neighboring events or lose the final response.
+
+[[src/main/sse-parser.ts#SseEventBuffer]] keeps partial records and [[src/main/sse-parser.ts#parseSseBlock]] combines data fields. The reader also accepts an undelimited final record for legacy servers.
+
+A CR ends its line immediately, even when the stream stays open. If the next chunk begins with the LF of a split CRLF, the buffer consumes that LF as part of the same line ending.
+
 ## Streaming source-of-truth ref
 
 `handleGatewayEvent` in [[src/renderer/src/screens/Chat/hooks/useDashboardChatTransport.ts#useDashboardChatTransport]] applies stream events against a synchronous `messagesRef`, not React state, because state lags a render behind and each successive delta must build on the previous one.

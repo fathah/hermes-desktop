@@ -120,21 +120,45 @@ export function processSseData(
 }
 
 /**
- * Parse a full SSE block (may contain `event:` and `data:` lines).
- * Returns { eventType, data } or null if no data line found.
+ * Hold incomplete events across HTTP chunks and normalize line endings.
  */
+export class SseEventBuffer {
+  private pending = "";
+  private previousChunkEndedWithCR = false;
+
+  push(text: string, flush = false): string[] {
+    if (text) {
+      // A CR ends the line immediately. If its matching LF arrives later,
+      // consume it before processing the next chunk's line endings.
+      const start =
+        this.previousChunkEndedWithCR && text.startsWith("\n") ? 1 : 0;
+      this.previousChunkEndedWithCR = text.endsWith("\r");
+      this.pending += text.slice(start).replace(/\r\n?/g, "\n");
+    }
+    const events = this.pending.split("\n\n");
+    if (flush) {
+      this.pending = "";
+      this.previousChunkEndedWithCR = false;
+    } else {
+      this.pending = events.pop() ?? "";
+    }
+    return events;
+  }
+}
+
+/** Parse the event and data fields from one complete SSE block. */
 export function parseSseBlock(
   block: string,
 ): { eventType: string; data: string } | null {
   let eventType = "";
-  let dataLine = "";
-  for (const line of block.split("\n")) {
-    if (line.startsWith("event: ")) {
-      eventType = line.slice(7).trim();
-    } else if (line.startsWith("data: ")) {
-      dataLine = line.slice(6);
-    }
+  const dataLines: string[] = [];
+  for (const line of block.split(/\r\n|\r|\n/)) {
+    const separator = line.indexOf(":");
+    const field = separator < 0 ? line : line.slice(0, separator);
+    const value =
+      separator < 0 ? "" : line.slice(separator + 1).replace(/^ /, "");
+    if (field === "event") eventType = value.trim();
+    if (field === "data") dataLines.push(value);
   }
-  if (!dataLine) return null;
-  return { eventType, data: dataLine };
+  return dataLines.length ? { eventType, data: dataLines.join("\n") } : null;
 }

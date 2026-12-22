@@ -19,6 +19,7 @@ import https from "https";
 import net from "net";
 import { StringDecoder } from "string_decoder";
 import WebSocket from "ws";
+import { parseSseBlock, SseEventBuffer } from "./sse-parser";
 import {
   HERMES_HOME,
   HERMES_REPO,
@@ -83,7 +84,6 @@ import {
 } from "../shared/chat-stream";
 import {
   chatToolEventFromRunEvent,
-  parseRunSseBlock,
   runCompletedUsage,
   runEventReasoningText,
   supportsHermesRunsTransport,
@@ -1949,48 +1949,30 @@ function sendMessageViaApi(
         return;
       }
 
-      let buffer = "";
+      const events = new SseEventBuffer();
       // HTTP chunks can split a UTF-8 character; retain incomplete bytes until
       // the next chunk instead of inserting replacement characters into JSON.
       const decoder = new StringDecoder("utf8");
 
-      /** Parse an SSE block which may contain `event:` and `data:` lines. */
-      function processSseBlock(block: string): boolean {
-        let eventType = "";
-        let dataLine = "";
-        for (const line of block.split("\n")) {
-          if (line.startsWith("event: ")) {
-            eventType = line.slice(7).trim();
-          } else if (line.startsWith("data: ")) {
-            dataLine = line.slice(6);
+      function consumeEvents(blocks: string[]): boolean {
+        for (const block of blocks) {
+          const event = parseSseBlock(block);
+          if (!event?.data) continue;
+          if (event.eventType) {
+            processCustomEvent(event.eventType, event.data);
+          } else if (processSseData(event.data)) {
+            return true;
           }
         }
-        if (!dataLine) return false;
-        if (eventType) {
-          // Custom event (e.g. hermes.tool.progress) — never signals [DONE]
-          processCustomEvent(eventType, dataLine);
-          return false;
-        }
-        return processSseData(dataLine);
+        return false;
       }
 
       res.on("data", (chunk: Buffer) => {
-        buffer += decoder.write(chunk);
-        const parts = buffer.split("\n\n");
-        buffer = parts.pop() || "";
-
-        for (const part of parts) {
-          if (processSseBlock(part)) return;
-        }
+        consumeEvents(events.push(decoder.write(chunk)));
       });
 
       res.on("end", () => {
-        buffer += decoder.end();
-        if (buffer.trim()) {
-          for (const part of buffer.split("\n\n")) {
-            if (processSseBlock(part)) return;
-          }
-        }
+        if (consumeEvents(events.push(decoder.end(), true))) return;
         // Signal completion — even when no content was received
         if (!hasContent && !lastError) {
           probeRealError();
@@ -2243,17 +2225,12 @@ function sendMessageViaRuns(
           stopRunAndFallback();
           return;
         }
-        let buffer = "";
+        const events = new SseEventBuffer();
         const decoder = new StringDecoder("utf8");
-        res.on("data", (chunk: Buffer) => {
-          buffer += decoder.write(chunk);
-          const parts = buffer.split("\n\n");
-          buffer = parts.pop() || "";
-          for (const part of parts) {
-            const parsed = parseRunSseBlock(part);
-            if (!parsed || !parsed.data || parsed.data.startsWith(":")) {
-              continue;
-            }
+        function consumeEvents(blocks: string[]): void {
+          for (const block of blocks) {
+            const parsed = parseSseBlock(block);
+            if (!parsed?.data || parsed.data.startsWith(":")) continue;
             try {
               handleRunEvent(
                 JSON.parse(parsed.data) as Record<string, unknown>,
@@ -2262,21 +2239,12 @@ function sendMessageViaRuns(
               /* malformed run event — skip */
             }
           }
+        }
+        res.on("data", (chunk: Buffer) => {
+          consumeEvents(events.push(decoder.write(chunk)));
         });
         res.on("end", () => {
-          buffer += decoder.end();
-          if (buffer.trim()) {
-            const parsed = parseRunSseBlock(buffer);
-            if (parsed?.data) {
-              try {
-                handleRunEvent(
-                  JSON.parse(parsed.data) as Record<string, unknown>,
-                );
-              } catch {
-                /* malformed run event — skip */
-              }
-            }
-          }
+          consumeEvents(events.push(decoder.end(), true));
           if (!finished && approvalInteraction) {
             if (runId) postRunStop(apiUrl, profile, runId, conn);
             finish(
