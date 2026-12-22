@@ -111,6 +111,19 @@ describe("expectedEnvKeyForModel — URL fallback for custom/auto providers", ()
     expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
   });
   // @lat: [[provider-setup#AI Stupid Level provider preset#Installer readiness]]
+  // @lat: [[provider-setup#Sidehop provider preset#Installer readiness]]
+  it.each([
+    ["https://api.sidehop.com/v1", "SIDEHOP_API_KEY"],
+    ["https://openai.com:password@api.sidehop.com:443/v1", "SIDEHOP_API_KEY"],
+    ["https://API.SIDEHOP.COM/v1", "SIDEHOP_API_KEY"],
+    ["https://api.sidehop.com.attacker.example/v1", null],
+    ["https://api.sidehop.com@evil.example/v1", null],
+    ["https://evil.example/api.sidehop.com/v1", null],
+  ])("resolves Sidehop installer credentials for %s", (url, expected) => {
+    expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
+    expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
+  });
+  // @lat: [[provider-setup#AI Stupid Level provider preset#Installer readiness]]
   it.each([
     ["https://aistupidlevel.info/v1", "AISTUPIDLEVEL_API_KEY"],
     [

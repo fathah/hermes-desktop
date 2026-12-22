@@ -413,6 +413,7 @@ const URL_TO_ENV_KEY: Array<[RegExp, string, boolean?]> = [
   [/^api\.martllm\.com$/i, "MARTLLM_API_KEY", true],
   [/^api\.stdcmpt\.com$/i, "STDCMPT_API_KEY", true],
   [/^api\.runcrate\.ai$/i, "RUNCRATE_API_KEY", true],
+  [/^api\.sidehop\.com$/i, "SIDEHOP_API_KEY", true],
   [/^api\.cheaperinference\.com$/i, "CHEAPERINFERENCE_API_KEY", true],
   [/^api\.opper\.ai$/i, "OPPER_API_KEY", true],
   [/^aistupidlevel\.info$/i, "AISTUPIDLEVEL_API_KEY", true],

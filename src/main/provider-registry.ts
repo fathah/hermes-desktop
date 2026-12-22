@@ -31,6 +31,7 @@ export const PROVIDER_BASE_URLS: Record<string, string> = {
   martllm: "https://api.martllm.com/v1",
   standardcompute: "https://api.stdcmpt.com/v1",
   runcrate: "https://api.runcrate.ai/v1",
+  sidehop: "https://api.sidehop.com/v1",
   cheaperinference: "https://api.cheaperinference.com/v1",
   opper: "https://api.opper.ai/v3/compat",
   aistupidlevel: "https://aistupidlevel.info/v1",

@@ -34,6 +34,7 @@ export default {
     martllm: "MartLLM",
     standardcompute: "Standard Compute",
     runcrate: "Runcrate",
+    sidehop: "Sidehop",
     cheaperinference: "Cheaper Inference",
     aistupidlevel: "AI Stupid Level",
     mistral: "Mistral",

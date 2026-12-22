@@ -43,6 +43,7 @@ export default {
   martllm: "MartLLM",
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
+  sidehop: "Sidehop",
   aistupidlevel: "AI Stupid Level",
   mistral: "Mistral",
   // Theme
@@ -106,6 +107,8 @@ export default {
   standardcomputeHint: "Wielomodelowa brama zgodna z OpenAI",
   runcrateApiKey: "Klucz API Runcrate",
   runcrateHint: "Otwarte modele przez API zgodne z OpenAI",
+  sidehopApiKey: "Klucz API Sidehop",
+  sidehopHint: "Otwarte i nieocenzurowane modele przez API zgodne z OpenAI",
   requestyHint: "Wielomodelowa brama zgodna z OpenAI",
   opperApiKey: "Klucz API Opper",
   opperHint: "Wielomodelowa brama zgodna z OpenAI",

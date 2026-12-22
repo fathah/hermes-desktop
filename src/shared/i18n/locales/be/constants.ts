@@ -48,6 +48,7 @@ export default {
   martllm: "MartLLM",
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
+  sidehop: "Sidehop",
   cheaperinference: "Cheaper Inference",
   aistupidlevel: "AI Stupid Level",
   mistral: "Mistral",
@@ -120,6 +121,9 @@ export default {
   standardcomputeHint: "Мультымадэльны шлюз, сумяшчальны з OpenAI",
   runcrateApiKey: "API-ключ Runcrate",
   runcrateHint: "Адкрытыя мадэлі праз API, сумяшчальны з OpenAI",
+  sidehopApiKey: "API-ключ Sidehop",
+  sidehopHint:
+    "Адкрытыя мадэлі і мадэлі без цэнзуры праз API, сумяшчальны з OpenAI",
   requestyHint: "Мультымадэльны шлюз, сумяшчальны з OpenAI",
   opperApiKey: "API-ключ Opper",
   opperHint: "Мультымадэльны шлюз, сумяшчальны з OpenAI",
