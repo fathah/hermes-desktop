@@ -581,6 +581,8 @@ Subscription cards and the default model picker share the same boolean credentia
 
 Closing or cancelling a sign-in stops the dismissed modal from refreshing provider status if the original CLI finishes afterward. An active successful login continues to refresh once.
 
+Separate regression cases exercise cancellation while the modal stays mounted and navigation that unmounts the modal without clicking Cancel.
+
 ### Plan refresh and target changes
 
 Reopening Providers or the model picker refreshes the cards. Only the latest response for the current target can update the grid, including after a profile change or a connection edit.

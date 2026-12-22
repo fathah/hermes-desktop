@@ -40,7 +40,7 @@ it("does not refresh provider status after a cancelled modal receives a late suc
   const { oauthLogin, cancelOAuthLogin, finish } = mockLogin();
   const onSignedIn = vi.fn();
   const onClose = vi.fn();
-  const { unmount } = render(
+  render(
     <OAuthLoginModal
       provider="openai-codex"
       providerLabel="Codex"
@@ -52,8 +52,24 @@ it("does not refresh provider status after a cancelled modal receives a late suc
   fireEvent.click(screen.getByRole("button", { name: "common.cancel" }));
   expect(cancelOAuthLogin).toHaveBeenCalledOnce();
   expect(onClose).toHaveBeenCalledOnce();
-  unmount();
+  await act(async () => finish());
+  expect(onSignedIn).not.toHaveBeenCalled();
+});
 
+it("does not refresh provider status when login succeeds after the modal unmounts", async () => {
+  const { cancelOAuthLogin, finish } = mockLogin();
+  const onSignedIn = vi.fn();
+  const { unmount } = render(
+    <OAuthLoginModal
+      provider="openai-codex"
+      providerLabel="Codex"
+      onSignedIn={onSignedIn}
+      onClose={vi.fn()}
+    />,
+  );
+
+  unmount();
+  expect(cancelOAuthLogin).not.toHaveBeenCalled();
   await act(async () => finish());
   expect(onSignedIn).not.toHaveBeenCalled();
 });
