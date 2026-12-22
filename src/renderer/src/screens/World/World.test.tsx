@@ -742,3 +742,26 @@ it("recenters after React remounts the permission effect before the reply", asyn
   );
   expect(getCurrentPosition).toHaveBeenCalledOnce();
 });
+
+it("retries a pending permission check after the document is hidden and shown", async () => {
+  mapEngine.center = { lng: -10, lat: 21 };
+  mapEngine.zoom = 1.6;
+  mapEngine.pitch = 0;
+  mapEngine.bearing = 0;
+  const replies: Array<(reply: { state: PermissionState }) => void> = [];
+  query.mockImplementation(
+    () => new Promise((resolve) => replies.push(resolve)),
+  );
+
+  render(<World visible />);
+  expect(query).toHaveBeenCalledOnce();
+  setDocumentVisibility("hidden");
+  setDocumentVisibility("visible");
+  expect(query).toHaveBeenCalledTimes(2);
+
+  await act(async () => replies[0]({ state: "granted" }));
+  expect(getCurrentPosition).not.toHaveBeenCalled();
+  await act(async () => replies[1]({ state: "granted" }));
+  expect(getCurrentPosition).toHaveBeenCalledOnce();
+  expect(mapEngine.markerAt).toHaveBeenCalledWith([103.845, 1.3]);
+});

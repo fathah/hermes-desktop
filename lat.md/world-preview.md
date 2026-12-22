@@ -144,6 +144,8 @@ The first visible visit without a saved viewport triggers one device lookup when
 
 A fresh World view still centers once with pre-granted permission if its initial permission check was abandoned before resolving.
 
+The document-visibility regression releases the abandoned permission reply before the active reply. Only the active reply may start geolocation.
+
 ### Unavailable device location falls back
 
 A My location click falls back to one network lookup when device positioning is unavailable or times out. The map centers on an approximate city view.
