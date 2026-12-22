@@ -52,6 +52,8 @@ A rejected file followed by a valid file can still fill the final available atta
 
 A file read that finishes after the draft was cleared or the composer changed scope is discarded. New file imports still work in the active draft.
 
+After a scope switch, the previous read can neither add a file nor display its error in the new draft.
+
 ## Attachment order
 
 Composer attachments can change order by dragging a grip to another chip or pressing an arrow key while a grip has focus.
