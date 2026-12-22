@@ -700,22 +700,26 @@ function Layout({
     [runs, goTo],
   );
 
-  // Close a conversation tab: stop it if it's running, drop it from the list,
-  // and (if it was active) move to a neighbour. Always keep at least one chat
-  // open so the chat view is never empty.
-  const handleCloseRun = useCallback(
-    (runId: string) => {
-      const idx = runs.findIndex((r) => r.runId === runId);
-      window.hermesAPI.abortChat(runId, runs[idx]?.connectionId);
-      const remaining = runs.filter((r) => r.runId !== runId);
+  // Close conversation tabs: stop the running ones, drop them from the list,
+  // and (if the active one went) move to a neighbour. Always keep at least one
+  // chat open so the chat view is never empty.
+  const closeRuns = useCallback(
+    (closing: ChatRun[]) => {
+      const closed = new Set(closing.map((r) => r.runId));
+      for (const run of closing) {
+        window.hermesAPI.abortChat(run.runId, run.connectionId);
+      }
+      const remaining = runs.filter((r) => !closed.has(r.runId));
       if (remaining.length === 0) {
         const fresh = mintRun(connectionId, activeProfile);
         setRuns([fresh]);
         setActiveRunId(fresh.runId);
         return;
       }
-      setRuns(remaining);
-      if (runId === activeRunId) {
+      // Filter the latest state: a snapshot could drop a queued title or session.
+      setRuns((prev) => prev.filter((r) => !closed.has(r.runId)));
+      if (closed.has(activeRunId)) {
+        const idx = runs.findIndex((r) => r.runId === activeRunId);
         const neighbour = remaining[Math.min(idx, remaining.length - 1)];
         setActiveRunId(neighbour.runId);
         profileChoiceRevision.current += 1;
@@ -724,6 +728,27 @@ function Layout({
     },
     [runs, activeRunId, connectionId, activeProfile],
   );
+  const closeRunsRef = useRef(closeRuns);
+  closeRunsRef.current = closeRuns;
+
+  const handleCloseRun = useCallback(
+    (runId: string) => closeRuns(runs.filter((r) => r.runId === runId)),
+    [runs, closeRuns],
+  );
+
+  // Tabs can open, close or stream while the native menu is up, so apply the
+  // choice to the tabs as they are by then.
+  const handleTabMenu = useCallback(async (runId: string) => {
+    const action = await window.hermesAPI.showTabMenu(
+      runsRef.current.length > 1,
+    );
+    const current = runsRef.current;
+    const tab = current.find((r) => r.runId === runId);
+    if (action === "closeAll") closeRunsRef.current(current);
+    else if (tab && action === "close") closeRunsRef.current([tab]);
+    else if (tab && action === "closeOthers")
+      closeRunsRef.current(current.filter((r) => r !== tab));
+  }, []);
 
   // Chrome/iTerm-style tab shortcuts for the conversation tabs: Ctrl+Tab /
   // Ctrl+Shift+Tab, Cmd/Ctrl+Shift+[ / ], Cmd/Ctrl+Option+←/→ and
@@ -1072,6 +1097,7 @@ function Layout({
             activeRunId={activeRunId}
             onSelect={handleActivateRun}
             onClose={handleCloseRun}
+            onTabMenu={handleTabMenu}
             onNew={handleNewChat}
             getAppearance={getAppearance}
           />

@@ -35,6 +35,7 @@ describe("ActiveSessionsBar", () => {
         activeRunId="run-1"
         onSelect={() => {}}
         onClose={() => {}}
+        onTabMenu={() => {}}
         onNew={() => {}}
       />,
     );
@@ -53,6 +54,7 @@ describe("ActiveSessionsBar", () => {
         activeRunId="run-1"
         onSelect={() => {}}
         onClose={() => {}}
+        onTabMenu={() => {}}
         onNew={onNew}
       />,
     );
@@ -71,6 +73,7 @@ describe("ActiveSessionsBar", () => {
         activeRunId="run-1"
         onSelect={() => {}}
         onClose={() => {}}
+        onTabMenu={() => {}}
         onNew={() => {}}
       />,
     );

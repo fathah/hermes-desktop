@@ -616,6 +616,9 @@ interface HermesAPI {
     name: string,
     labels: { open: string; saveAs: string },
   ) => void;
+  showTabMenu: (
+    hasOtherTabs: boolean,
+  ) => Promise<"close" | "closeOthers" | "closeAll" | null>;
   getPathForFile: (file: File) => string;
   stageAttachment: (
     sessionId: string,

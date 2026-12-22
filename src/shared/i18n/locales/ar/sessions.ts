@@ -7,6 +7,8 @@ export default {
   newConversation: "محادثة جديدة",
   newChat: "محادثة جديدة",
   closeTab: "إغلاق التبويب",
+  closeOtherTabs: "إغلاق التبويبات الأخرى",
+  closeAllTabs: "إغلاق جميع التبويبات",
   today: "اليوم",
   yesterday: "أمس",
   thisWeek: "هذا الأسبوع",

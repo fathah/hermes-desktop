@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { profileEditorFixture } from "../../test/profileEditorFixture";
@@ -672,4 +673,100 @@ it("keeps a retained run's empty avatar and tab on its original connection", asy
     "src",
     avatarB,
   );
+});
+
+/** A resumed chat and a blank one on connection a, then b's own blank chat. */
+async function openTabsOnTwoConnections(): Promise<{
+  api: ReturnType<typeof fixture>["api"];
+  runIds: string[];
+}> {
+  const { scope, api } = fixture();
+  api.abortChat = vi.fn().mockResolvedValue(undefined);
+  api.showTabMenu = vi.fn();
+  const view = render(<Layout connectionId="a" />);
+  await openAgents();
+  fireEvent.click(document.querySelectorAll(".agents-row")[1]);
+  await showSelectedChat();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Resume existing conversation" }),
+  );
+  await waitFor(() =>
+    expect(screen.getByTestId("active-chat")).toHaveAttribute(
+      "data-session-id",
+      "existing-conversation",
+    ),
+  );
+  const runIds = [activeRunId()];
+  fireEvent.click(screen.getByRole("button", { name: "navigation.newChat" }));
+  runIds.push(activeRunId());
+  await act(async () => {
+    scope.change("b", "remote");
+    view.rerender(<Layout connectionId="b" />);
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId("active-chat")).toHaveTextContent("b:default"),
+  );
+  runIds.push(activeRunId());
+  expect(screen.getAllByRole("tab")).toHaveLength(3);
+  return { api, runIds };
+}
+function activeRunId(): string {
+  return screen.getByTestId("active-chat").getAttribute("data-run-id")!;
+}
+
+// @lat: [[window-chrome#Tab menu]]
+it("closes the other tabs on their own connections and shows the right-clicked one", async () => {
+  const { api, runIds } = await openTabsOnTwoConnections();
+  api.showTabMenu.mockResolvedValue("closeOthers");
+  await act(async () => {
+    // False: the default was prevented, so the chat menu cannot open as well.
+    expect(fireEvent.contextMenu(screen.getAllByRole("tab")[0])).toBe(false);
+  });
+  expect(api.showTabMenu).toHaveBeenCalledExactlyOnceWith(true);
+  expect(api.abortChat.mock.calls).toEqual([
+    [runIds[1], "a"],
+    [runIds[2], "b"],
+  ]);
+  expect(screen.getAllByRole("tab")).toHaveLength(1);
+  expect(activeRunId()).toBe(runIds[0]);
+  expect(screen.getByTestId("active-chat")).toHaveTextContent("a:work");
+  expect(screen.getByTestId("selected-profile")).toHaveTextContent("work");
+});
+
+it("closes every tab on its own connection and leaves one blank chat on the selected one", async () => {
+  const { api, runIds } = await openTabsOnTwoConnections();
+  api.showTabMenu.mockResolvedValue("closeAll");
+  await act(async () => {
+    fireEvent.contextMenu(screen.getAllByRole("tab")[0]);
+  });
+  expect(api.abortChat.mock.calls).toEqual([
+    [runIds[0], "a"],
+    [runIds[1], "a"],
+    [runIds[2], "b"],
+  ]);
+  // A lone blank chat shows no chips.
+  expect(screen.queryByRole("tab")).toBeNull();
+  expect(runIds).not.toContain(activeRunId());
+  expect(screen.getByTestId("active-chat")).toHaveTextContent("b:default");
+});
+
+it("closes nothing when the tab menu is dismissed or the tab to keep is gone", async () => {
+  const { api, runIds } = await openTabsOnTwoConnections();
+  api.showTabMenu.mockResolvedValue(null);
+  await act(async () => {
+    fireEvent.contextMenu(screen.getAllByRole("tab")[1]);
+  });
+  expect(api.abortChat).not.toHaveBeenCalled();
+
+  const choice = deferred<string>();
+  api.showTabMenu.mockReturnValue(choice.promise);
+  const tab = screen.getAllByRole("tab")[1];
+  fireEvent.contextMenu(tab);
+  fireEvent.click(
+    within(tab).getByRole("button", { name: "sessions.closeTab" }),
+  );
+  await act(async () => choice.resolve("closeOthers"));
+  expect(api.abortChat).toHaveBeenCalledExactlyOnceWith(runIds[1], "a");
+  expect(screen.getAllByRole("tab")).toHaveLength(2);
+  expect(activeRunId()).toBe(runIds[2]);
 });

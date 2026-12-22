@@ -49,3 +49,25 @@ export function showChatContextMenu(
   );
   Menu.buildFromTemplate(template).popup();
 }
+
+/** Right-click menu of a conversation tab. Resolves to null when dismissed. */
+export function showTabContextMenu(
+  window: BrowserWindow,
+  hasOtherTabs: boolean,
+): Promise<"close" | "closeOthers" | "closeAll" | null> {
+  return new Promise((resolve) => {
+    Menu.buildFromTemplate([
+      { label: t("sessions.closeTab"), click: () => resolve("close") },
+      {
+        label: t("sessions.closeOtherTabs"),
+        enabled: hasOtherTabs,
+        click: () => resolve("closeOthers"),
+      },
+      { label: t("sessions.closeAllTabs"), click: () => resolve("closeAll") },
+    ]).popup({
+      window,
+      // Electron runs this after a chosen item's click, so the choice wins.
+      callback: () => resolve(null),
+    });
+  });
+}
