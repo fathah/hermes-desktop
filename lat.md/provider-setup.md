@@ -581,6 +581,8 @@ Subscription cards and the default model picker share the same boolean credentia
 
 The sign-in process decodes stdout and stderr separately, so a multibyte character split across writes still renders intact in the progress log.
 
+On process close, both decoders emit any remaining replacement character for incomplete UTF-8 before the login settles.
+
 ### Plan refresh and target changes
 
 Reopening Providers or the model picker refreshes the cards. Only the latest response for the current target can update the grid, including after a profile change or a connection edit.

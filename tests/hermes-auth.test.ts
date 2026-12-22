@@ -283,3 +283,20 @@ it("keeps OAuth progress text intact when a process splits UTF-8 across writes",
   await expect(login).resolves.toEqual({ success: true });
   expect(progress.join("")).toBe("Waiting\n打开浏览器 🌐\n");
 });
+
+it.each(["stdout", "stderr"] as const)(
+  "flushes an incomplete final UTF-8 character from %s before login finishes",
+  async (stream) => {
+    const progress: string[] = [];
+    const login = runHermesAuthLogin("google-gemini-cli", (chunk) =>
+      progress.push(chunk),
+    );
+    const proc = lastProc();
+    proc[stream].emit("data", Buffer.from("🌐").subarray(0, 2));
+    expect(progress).toEqual([]);
+
+    proc.emit("close", 0, null);
+    await expect(login).resolves.toEqual({ success: true });
+    expect(progress).toEqual(["\uFFFD"]);
+  },
+);
