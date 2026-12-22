@@ -176,11 +176,12 @@ function WorldConnectionContent({
             return {
               ...previous,
               connected: next.connectionCount,
-              ...(group !== "connected" && page === 1 && !next.hasMore
+              ...(group !== "connected" && page === 1
                 ? {
-                    [group]: next.peers.filter(
-                      (peer) => peer.relationship === group,
-                    ).length,
+                    [group]: next.hasMore
+                      ? undefined
+                      : next.peers.filter((peer) => peer.relationship === group)
+                          .length,
                   }
                 : {}),
             };

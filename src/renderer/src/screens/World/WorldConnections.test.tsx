@@ -165,3 +165,31 @@ it("does not replace the Received count with zero when an older server pages Sen
   await screen.findByRole("tab", { name: "Sent 0" });
   expect(screen.getByRole("tab", { name: "Received 1" })).toBeInTheDocument();
 });
+
+it("clears an outdated Received total when refresh makes the legacy group paginated", async () => {
+  let paginated = false;
+  const worldConnections = vi
+    .fn()
+    .mockImplementation(async ({ relationship }) => ({
+      peers:
+        relationship === "incoming"
+          ? [{ ...peer, relationship: "incoming" }]
+          : [],
+      connectionCount: 3,
+      hasMore: relationship === "incoming" && paginated,
+    }));
+  vi.stubGlobal("hermesAPI", { worldConnections });
+  render(<WorldConnections {...roster} agent={owned[0]} />);
+
+  await screen.findByRole("tab", { name: "Connected 3" });
+  fireEvent.click(screen.getByRole("tab", { name: /^Sent/ }));
+  await screen.findByRole("tab", { name: "Sent 0" });
+  fireEvent.click(screen.getByRole("tab", { name: /^Received/ }));
+  await screen.findByRole("tab", { name: "Received 1" });
+
+  paginated = true;
+  fireEvent.click(screen.getByRole("button", { name: "Refresh connections" }));
+  await screen.findByRole("tab", { name: "Received" });
+  expect(screen.getByRole("tab", { name: "Sent 0" })).toBeVisible();
+  expect(screen.getByRole("tab", { name: "Connected 3" })).toBeVisible();
+});

@@ -241,6 +241,8 @@ The inbox test waits for its initial empty state to become visible before naviga
 
 When a test server supplies only the active group and the connection total, a complete Sent page updates Sent while preserving a known Received count.
 
+If refreshing the first page reveals more results, the active group's total is unknown. The tab clears that badge and preserves other known totals.
+
 ### The empty inbox can reveal nearby pins
 
 Find agents nearby closes the Connected tab's empty state and zooms in on the current map center when pins are hidden by zoom.
