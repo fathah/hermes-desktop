@@ -38,6 +38,7 @@ type LocationState =
   | "approximateUnavailable";
 
 type WorldPanel = { type: "agent"; id: string } | { type: "connections" };
+type BubbleSelection = WorldPinSelection & { key: string };
 
 // @lat: [[world-preview#Desktop preview]]
 const World = memo(function World({
@@ -63,7 +64,7 @@ const World = memo(function World({
   );
   const [panel, setPanel] = useState<WorldPanel | null>(null);
   const connectionsOpen = panel?.type === "connections";
-  const [selection, setSelection] = useState<WorldPinSelection | null>(null);
+  const [selection, setSelection] = useState<BubbleSelection | null>(null);
   const [pinLoadFailed, setPinLoadFailed] = useState(false);
   const [densityStatus, setDensityStatus] = useState<DensityStatus>(null);
   const [locationState, setLocationState] = useState<LocationState>("idle");
@@ -147,8 +148,24 @@ const World = memo(function World({
                 loadDensity: (query) => window.hermesAPI.worldDensity(query),
                 setDensityStatus,
                 select: (pins) => {
-                  setSelection(pins);
+                  setSelection(
+                    pins && {
+                      ...pins,
+                      key: pins.agents.map(({ id }) => id).join(","),
+                    },
+                  );
                   if (pins) setPanel(null);
+                },
+                pruneSelection: (remainingIds) => {
+                  setSelection(
+                    (current) =>
+                      current && {
+                        ...current,
+                        agents: current.agents.filter(({ id }) =>
+                          remainingIds.includes(id),
+                        ),
+                      },
+                  );
                 },
                 setLoadError: setPinLoadFailed,
               }
@@ -438,7 +455,7 @@ const World = memo(function World({
         )}
         {visible && selection && !panel && (
           <WorldAgentBubble
-            key={`marker:${selection.agents.map(({ id }) => id).join(",")}`}
+            key={`marker:${selection.key}`}
             anchor={selection.anchor}
             mount={mountBubble}
             close={closeSelection}

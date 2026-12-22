@@ -49,6 +49,7 @@ export interface WorldPresenceOptions {
   loadDensity: (query: WorldDensityQuery) => Promise<WorldDensityCell[]>;
   setDensityStatus?: (status: DensityStatus) => void;
   select: (selection: WorldPinSelection | null) => void;
+  pruneSelection?: (remainingIds: string[]) => void;
   setLoadError?: (failed: boolean) => void;
 }
 
@@ -99,6 +100,7 @@ export function attachWorldPins(
   let inFlight = false;
   let pending = false;
   let rendered = "";
+  let selectedAgents: string[] = [];
   let libraryLoad: AbortController | undefined;
 
   const libraryImages = new Set<WorldLibraryPetId>();
@@ -110,6 +112,14 @@ export function attachWorldPins(
     );
     if (rendered !== signature) {
       rendered = signature;
+      const remaining = selectedAgents.filter((id) =>
+        pins.some((pin) => pin.id === id),
+      );
+      if (remaining.length !== selectedAgents.length) {
+        selectedAgents = remaining;
+        if (remaining.length) options.pruneSelection?.(remaining);
+        else options.select(null);
+      }
       libraryLoad?.abort();
       libraryLoad = undefined;
       for (const id of libraryImages) {
@@ -235,10 +245,7 @@ export function attachWorldPins(
     const next = getViewport(map);
     if (!next || "step" in next) {
       pinBounds = "";
-      if (rendered !== "[]") {
-        options.select(null);
-        replacePins([]);
-      }
+      if (rendered !== "[]") replacePins([]);
     }
     if (!next || "zoom" in next) density.hide();
     if (!next) return;
@@ -345,6 +352,7 @@ export function attachWorldPins(
         petId: isWorldPetId(petId) ? petId : DEFAULT_WORLD_PET,
       });
     }
+    selectedAgents = anchor ? [...agents.keys()] : [];
     options.select(anchor ? { agents: [...agents.values()], anchor } : null);
   });
   return {

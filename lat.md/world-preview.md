@@ -76,7 +76,7 @@ The map caches up to six areas for 15 seconds. Refreshing after a sharing change
 
 At city zoom, World shows the agent's chosen static pet sprite with its name above it and a dot in its profile color beneath. Clicking a marker opens a bubble for that agent and offers the other agents whose rendered markers overlap.
 
-[[src/renderer/src/screens/World/worldPins.ts#attachWorldPins]] updates one MapLibre GeoJSON source after the camera settles. It coalesces viewport changes, skips identical bounds and responses, and has at most one request in flight per active map. Hiding World releases map resources and drops stale responses. Sharing or removing a location refreshes the current viewport.
+[[src/renderer/src/screens/World/worldPins.ts#attachWorldPins]] updates one MapLibre GeoJSON source after the camera settles. It coalesces viewport changes, skips identical bounds and responses, and has at most one request in flight per active map. Hiding World releases map resources and drops stale responses. Sharing or removing a location refreshes the current viewport. A successful refresh that removes a selected pin also dismisses its stale bubble.
 
 A failed request for the current viewport displays a Retry action. Retrying queries the same area without moving the camera. Moving the map dismisses errors for the previous area, and hiding World drops outstanding results.
 
@@ -205,6 +205,12 @@ The pin layer queries only after a settled city viewport, skips the same region 
 ### Failed pin requests can retry
 
 A failed pin request shows a retry action on the map. Retrying reloads the same viewport and clears the error.
+
+### Removed pins close the marker bubble
+
+A viewport refresh that removes the selected pin dismisses the bubble so it cannot present actions for a pin that is no longer displayed.
+
+For overlapping pins, a refresh removes unavailable choices while keeping the bubble on the displayed agent. It closes if that displayed agent is removed, even if other choices survive.
 
 ### Missing artwork keeps the selected pet identity
 

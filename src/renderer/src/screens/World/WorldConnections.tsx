@@ -60,17 +60,22 @@ export default function WorldConnections({
   nearby?: WorldPinIdentity[];
   close: () => void;
   findNearby?: () => void;
-}): ReactElement {
+}): ReactElement | null {
   const { t } = useI18n();
   const reducedMotion = useReducedMotion();
   const present = useIsPresent();
-  const [markerId, setMarkerId] = useState("");
+  const [markerId, setMarkerId] = useState(nearby?.[0]?.id ?? "");
   const closeButton = useRef<HTMLButtonElement>(null);
-  const marker = nearby?.find(({ id }) => id === markerId) ?? nearby?.[0];
+  const marker = nearby?.find(({ id }) => id === markerId);
+  const markerRemoved = !!nearby && !marker;
 
   useLayoutEffect(() => {
     closeButton.current?.focus({ preventScroll: true });
   }, []);
+  useLayoutEffect(() => {
+    if (markerRemoved) close();
+  }, [markerRemoved, close]);
+  if (markerRemoved) return null;
 
   const content = (
     <WorldConnectionContent
