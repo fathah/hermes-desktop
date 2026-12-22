@@ -270,6 +270,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
 
     const ingestFiles = useCallback(
       async (files: File[] | FileList): Promise<AttachmentError[]> => {
+        const scope = submissionScopeRef.current;
+        const generation = submissionGenerationRef.current;
         const { attachments: added, errors } = await processFiles(
           files,
           attachments.length,
@@ -278,6 +280,12 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
             remoteMode: !!remoteMode,
           },
         );
+        if (
+          submissionScopeRef.current !== scope ||
+          submissionGenerationRef.current !== generation
+        ) {
+          return [];
+        }
         if (added.length > 0) {
           addedFilesRevisionRef.current += 1;
           setAttachments((prev) => [...prev, ...added]);

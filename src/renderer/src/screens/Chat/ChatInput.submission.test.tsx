@@ -312,3 +312,66 @@ it("does not clear a fresh composer after an imperative reset during pending acc
   await act(async () => pending.resolve());
   expect(input).toHaveValue("same text");
 });
+
+// @lat: [[chat-input#Attachment capacity#Pending imports belong to the original draft]]
+it("does not attach a delayed clipboard file to a cleared composer", async () => {
+  const { ref } = fixture(vi.fn());
+  await act(async () => {
+    const importing = ref.current!.addFiles([
+      new File(["old payload"], "old.txt", { type: "text/plain" }),
+    ]);
+    ref.current!.clear();
+    await importing;
+  });
+  expect(screen.queryByRole("button", { name: "Remove old.txt" })).toBeNull();
+
+  await attach(ref, "new.txt");
+  expect(stagedOrder()).toEqual(["Remove new.txt"]);
+});
+
+it.each(["success", "read failure"])(
+  "ignores a delayed attachment %s after switching composer scope",
+  async (outcome) => {
+    const ref = createRef<ChatInputHandle>();
+    const onSubmit = vi.fn();
+    const onAbort = vi.fn();
+    const composer = (scope: string): React.JSX.Element => (
+      <ChatInput
+        ref={ref}
+        submissionScope={scope}
+        isLoading={false}
+        hasSession
+        onSubmit={onSubmit}
+        onQuickAsk={onSubmit}
+        onAbort={onAbort}
+      />
+    );
+    const { rerender } = render(composer("chat-a"));
+    let failRead: (() => void) | undefined;
+    const read = vi.spyOn(FileReader.prototype, "readAsText");
+    if (outcome === "read failure") {
+      read.mockImplementationOnce(function (this: FileReader) {
+        failRead = () => this.dispatchEvent(new ProgressEvent("error"));
+      });
+    }
+
+    try {
+      const importing = ref.current!.addFiles([
+        new File(["old payload"], "old.txt", { type: "text/plain" }),
+      ]);
+      expect(read).toHaveBeenCalledOnce();
+      rerender(composer("chat-b"));
+      await act(async () => {
+        failRead?.();
+        await expect(importing).resolves.toEqual([]);
+      });
+    } finally {
+      read.mockRestore();
+    }
+
+    expect(screen.queryByRole("button", { name: "Remove old.txt" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await attach(ref, "new.txt");
+    expect(stagedOrder()).toEqual(["Remove new.txt"]);
+  },
+);
