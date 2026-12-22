@@ -17,6 +17,8 @@ export default {
   newConversation: "새 대화",
   newChat: "새 채팅",
   closeTab: "탭 닫기",
+  closeOtherTabs: "다른 탭 닫기",
+  closeAllTabs: "모든 탭 닫기",
   today: "오늘",
   yesterday: "어제",
   thisWeek: "이번 주",

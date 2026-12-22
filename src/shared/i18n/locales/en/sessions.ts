@@ -17,6 +17,8 @@ export default {
   newConversation: "New conversation",
   newChat: "New Chat",
   closeTab: "Close tab",
+  closeOtherTabs: "Close other tabs",
+  closeAllTabs: "Close all tabs",
   today: "Today",
   yesterday: "Yesterday",
   thisWeek: "This Week",

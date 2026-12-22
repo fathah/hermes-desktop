@@ -24,6 +24,7 @@ import {
 import { extname } from "path";
 import { randomUUID } from "crypto";
 import { botGroupsRequest } from "../bot-groups";
+import { showTabContextMenu } from "../app/context-menu";
 import { readdir, readFile, stat } from "fs/promises";
 import {
   getActiveProfileNameSync,
@@ -2347,6 +2348,13 @@ export function registerIpcHandlers(context: IpcContext): void {
       Menu.buildFromTemplate(template).popup({ window: win });
     },
   );
+
+  // Native right-click menu for a conversation tab. The renderer owns the tabs,
+  // so it gets the chosen action back and closes them itself.
+  ipcMain.handle("show-tab-menu", (event, hasOtherTabs: boolean) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    return win && showTabContextMenu(win, hasOtherTabs);
+  });
 
   // Attachment staging — for pasted blobs that have no filesystem origin.
   ipcMain.handle(

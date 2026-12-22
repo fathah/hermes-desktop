@@ -746,6 +746,10 @@ const hermesAPI = {
   ): void => {
     ipcRenderer.send("show-media-menu", src, name, labels);
   },
+  showTabMenu: (
+    hasOtherTabs: boolean,
+  ): Promise<"close" | "closeOthers" | "closeAll" | null> =>
+    ipcRenderer.invoke("show-tab-menu", hasOtherTabs),
 
   // Resolve the absolute filesystem path for a File coming from drag-drop
   // or the file picker.  Returns "" for blobs that have no origin path

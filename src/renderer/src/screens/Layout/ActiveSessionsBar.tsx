@@ -23,6 +23,7 @@ export const ActiveSessionsBar = memo(function ActiveSessionsBar({
   activeRunId,
   onSelect,
   onClose,
+  onTabMenu,
   onNew,
   getAppearance,
 }: {
@@ -31,6 +32,8 @@ export const ActiveSessionsBar = memo(function ActiveSessionsBar({
   onSelect: (runId: string) => void;
   /** Close (and stop, if running) a conversation tab. */
   onClose: (runId: string) => void;
+  /** Open the right-click menu of a conversation tab. */
+  onTabMenu: (runId: string) => void;
   /** Open a fresh conversation tab (browser-style new-tab button). */
   onNew: () => void;
   /** Resolve a profile's avatar/colour for its chip. */
@@ -59,6 +62,10 @@ export const ActiveSessionsBar = memo(function ActiveSessionsBar({
                 run.loading ? "loading" : ""
               }`}
               onClick={() => onSelect(run.runId)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                onTabMenu(run.runId);
+              }}
               title={`${run.profile} — ${label}`}
             >
               {run.loading ? (

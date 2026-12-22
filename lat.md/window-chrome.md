@@ -68,6 +68,14 @@ Chips show when more than one run is open, any run is loading, or any run has a 
 
 Because the bar doubles as the drag strip, [[src/renderer/src/screens/Layout/Layout.tsx]] renders it as the first child of `.content`; the verify-warning banner (when shown) sits just below it, clear of the drag layer.
 
+## Tab menu
+
+Right-clicking a tab offers **Close tab**, **Close other tabs** and **Close all tabs**. Closing a tab keeps its saved session in history.
+
+[[src/renderer/src/screens/Layout/Layout.tsx]] uses one transition for the menu, the tab's X and the close shortcut. Each closed chat stops on the connection that owns it, including background tabs on another machine. [[server-requests#Shared gateway session lifecycle|Shared gateway chats]] only detach. Close other tabs shows the right-clicked tab. Close all tabs leaves one blank chat on the selected connection and profile.
+
+Tabs can change while the menu is open, so the choice applies to the tabs open when it is made. Close other tabs does nothing once the tab to keep is gone. The menu is [[main-process#App Chrome Helpers#Native tab menu|native]], like the chat bubble menu. On macOS the strip around the tabs is a drag region whose clicks never reach the page, so a menu drawn by the page could not close on them.
+
 ## Follow-us modal
 
 A one-time modal prompting the user to follow Hermes on X. Dismissed permanently via localStorage after either button is clicked.

@@ -48,7 +48,7 @@ Because electron-vite emits a bundled main file at `out/main/index.js`, packaged
 
 Menu, updater, and context-menu behavior live in focused modules.
 
-[[src/main/app/menu.ts#buildMenu]] owns the application menu, [[src/main/app/updater.ts#setupUpdater]] owns update IPC and electron-updater events, and [[src/main/app/context-menu.ts#showChatContextMenu]] owns the chat right-click menu.
+[[src/main/app/menu.ts#buildMenu]] owns the application menu, [[src/main/app/updater.ts#setupUpdater]] owns update IPC and electron-updater events, and [[src/main/app/context-menu.ts]] owns the chat and tab right-click menus.
 
 Release builds keep a Help-menu Developer Tools toggle as a production diagnostics escape hatch without changing renderer sandbox or Node isolation.
 
@@ -63,6 +63,12 @@ Right-clicking a chat bubble offers **Copy message** in the existing native menu
 [[src/renderer/src/screens/Chat/Chat.tsx#Chat]] captures the original bubble, message ID and raw Markdown at right-click time. Scrolling during the menu cannot retarget the copy or bubble selection.
 
 Changing tabs or sessions, replacing the original bubble, and opening a different menu invalidate the previous target. The existing copy button and full-chat exports stay available.
+
+### Native tab menu
+
+The [[window-chrome#Tab menu|conversation tab menu]] has localized labels and reports the chosen action, or nothing when it is dismissed. **Close other tabs** is disabled while only one tab is open.
+
+[[src/main/app/context-menu.ts#showTabContextMenu]] backs the `show-tab-menu` IPC. The renderer owns the tabs and closes them, so the menu never stops a chat itself.
 
 ### Application menu locale
 

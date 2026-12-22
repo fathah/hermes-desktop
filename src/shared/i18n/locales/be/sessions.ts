@@ -21,6 +21,8 @@ export default {
   newConversation: "Новая размова",
   newChat: "Новы чат",
   closeTab: "Закрыць укладку",
+  closeOtherTabs: "Закрыць іншыя ўкладкі",
+  closeAllTabs: "Закрыць усе ўкладкі",
   today: "Сёння",
   yesterday: "Учора",
   thisWeek: "Гэты тыдзень",
