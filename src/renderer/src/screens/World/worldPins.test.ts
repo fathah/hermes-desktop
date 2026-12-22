@@ -458,3 +458,30 @@ it("closes the selected agent bubble when a refresh removes its pin", async () =
   expect(select).toHaveBeenLastCalledWith(null);
   layer.dispose();
 });
+
+it("prunes removed overlap choices without clearing the entire selection", async () => {
+  const { map, events } = createPinMap({ zoom: 10, west: 179.45 });
+  const atlas = { id: "atlas", name: "Atlas", longitude: 179.5, latitude: 0 };
+  const nova = { ...atlas, id: "nova", name: "Nova" };
+  const load = vi
+    .fn()
+    .mockResolvedValueOnce([atlas, nova])
+    .mockResolvedValue([atlas]);
+  const select = vi.fn();
+  const pruneSelection = vi.fn();
+  const layer = attachWorldPins(map, {
+    load,
+    loadDensity: vi.fn(),
+    select,
+    pruneSelection,
+  });
+  events.get("load")?.();
+  await vi.runAllTimersAsync();
+  events.get("click")?.({ point: [10, 10] });
+
+  layer.refresh();
+  await vi.runAllTimersAsync();
+  expect(pruneSelection).toHaveBeenCalledExactlyOnceWith(["atlas"]);
+  expect(select).toHaveBeenCalledOnce();
+  layer.dispose();
+});

@@ -49,6 +49,7 @@ export interface WorldPresenceOptions {
   loadDensity: (query: WorldDensityQuery) => Promise<WorldDensityCell[]>;
   setDensityStatus?: (status: DensityStatus) => void;
   select: (selection: WorldPinSelection | null) => void;
+  pruneSelection?: (remainingIds: string[]) => void;
   setLoadError?: (failed: boolean) => void;
 }
 
@@ -111,12 +112,13 @@ export function attachWorldPins(
     );
     if (rendered !== signature) {
       rendered = signature;
-      if (
-        selectedAgents.length &&
-        selectedAgents.some((id) => !pins.some((pin) => pin.id === id))
-      ) {
-        selectedAgents = [];
-        options.select(null);
+      const remaining = selectedAgents.filter((id) =>
+        pins.some((pin) => pin.id === id),
+      );
+      if (remaining.length !== selectedAgents.length) {
+        selectedAgents = remaining;
+        if (remaining.length) options.pruneSelection?.(remaining);
+        else options.select(null);
       }
       libraryLoad?.abort();
       libraryLoad = undefined;

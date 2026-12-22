@@ -141,3 +141,36 @@ it("shows a received request and refreshes the accepted network on approval", as
     "accept",
   );
 });
+
+it("keeps the displayed overlap choice until that choice disappears", async () => {
+  const close = vi.fn();
+  const nova = { id: "nova", name: "Nova" };
+  const other = { id: "other", name: "Other" };
+  const worldConnections = vi.fn().mockResolvedValue({
+    peers: [],
+    connectionCount: 0,
+    hasMore: false,
+  });
+  vi.stubGlobal("hermesAPI", { worldConnections });
+  const card = (nearby: (typeof nova)[]): React.JSX.Element => (
+    <WorldConnections
+      {...roster}
+      agent={owned[0]}
+      nearby={nearby}
+      close={close}
+    />
+  );
+  const { rerender } = render(card([peer, nova, other]));
+  await waitFor(() => expect(worldConnections).toHaveBeenCalledOnce());
+  fireEvent.click(screen.getByRole("button", { name: "Agents here" }));
+  fireEvent.click(screen.getByRole("option", { name: "Nova" }));
+  await screen.findByRole("heading", { name: "Nova" });
+
+  rerender(card([nova, other]));
+  expect(screen.getByRole("heading", { name: "Nova" })).toBeInTheDocument();
+  expect(close).not.toHaveBeenCalled();
+
+  rerender(card([other]));
+  expect(close).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("heading", { name: "Other" })).toBeNull();
+});

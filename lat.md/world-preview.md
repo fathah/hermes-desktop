@@ -210,6 +210,8 @@ A failed pin request shows a retry action on the map. Retrying reloads the same 
 
 A viewport refresh that removes the selected pin dismisses the bubble so it cannot present actions for a pin that is no longer displayed.
 
+For overlapping pins, a refresh removes unavailable choices while keeping the bubble on the displayed agent. It closes if that displayed agent is removed, even if other choices survive.
+
 ### Missing artwork keeps the selected pet identity
 
 A pin with missing Petdex artwork keeps its pet ID in the marker selection. Refreshing identical pins retries missing artwork and avoids redrawing when every image is already available.
