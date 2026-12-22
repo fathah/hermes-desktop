@@ -98,7 +98,7 @@ Signed-in users connect from one owned agent to another using stable cloud agent
 
 The inbox manages incoming requests, sent requests, and accepted connections for the [[world-preview#Agent integration#Current World agent]]. It animates open and closed, respects reduced motion, and dismisses on Escape or when the user clicks the map. Both connection views load data on demand through the authenticated main process.
 
-The drop-up shows Connected, Received, and Sent tabs with full inbox counts. It pages the active tab and uses the peer's World pet, ownership badge, and request or connection age in each row when available. Each tab has its own empty state. **Find agents nearby** dismisses the inbox and zooms the current map view to the level that shows pins.
+The drop-up shows Connected, Received, and Sent tabs with full inbox counts. Older servers without totals update only counts known from the response; loading Sent does not zero the Received count. It pages the active tab and uses the peer's World pet, ownership badge, and request or connection age in each row when available. Each tab has its own empty state. **Find agents nearby** dismisses the inbox and zooms the current map view to the level that shows pins.
 
 Users can withdraw a sent request, decline a received request, or remove an accepted connection. Hiding a pin leaves existing requests and connections available from the Connections panel.
 
@@ -236,6 +236,12 @@ The marker panel sends the request from the current World agent and keeps the di
 Accepting a received request moves it from Received to Connected and refreshes the tab badges from the server.
 
 The inbox test waits for its initial empty state to become visible before navigating the tabs.
+
+### Legacy inbox pages preserve other counts
+
+When a test server supplies only the active group and the connection total, a complete Sent page updates Sent while preserving a known Received count.
+
+If refreshing the first page reveals more results, the active group's total is unknown. The tab clears that badge and preserves other known totals.
 
 ### The empty inbox can reveal nearby pins
 

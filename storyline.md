@@ -626,6 +626,7 @@ The sidebar World entry requires a development build or a build made with `VITE_
 - [ ] **WORLD-12** Open the Connections icon with no linked agents and then with a linked agent. Check Connected, Received and Sent empty states, Refresh connections, Home, End, arrow navigation including RTL and Find agents nearby. Verify it closes the panel and zooms in when necessary. Test outside click and Escape with focus return.
 - [ ] **WORLD-13** On a test peer's pin choose Connect and check the selected sender, pending state, unchanged connection count and Sent row. Withdraw it. Stage inbound requests and Decline one, Accept another. Verify Connected and badge changes, then Remove the test connection. Repeat applicable actions in the marker bubble and Connections panel.
 - [ ] **WORLD-14** Seed more than 30 test connections. Use Next and Previous, switch tabs and switch the active agent with the panel open. Check page boundaries, timestamps, counts and correct ownership. Simulate a changed relationship and a failed update, refresh, then hide all test pins and clear pending test requests.
+- [ ] **WORLD-21** In World → Connections with a legacy fixture omitting counts, open Received to load a nonzero count, then open an empty Sent page. Received keeps its known count and Sent shows zero. Return to Received, grow the fixture beyond one page and click Refresh connections. Verify the Received badge clears and Sent still shows zero.
 
 ## Admin email
 
