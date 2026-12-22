@@ -1,9 +1,24 @@
 import { describe, it, expect, vi } from "vitest";
 import {
+  SseEventBuffer,
   processCustomEvent,
   processSseData,
   parseSseBlock,
 } from "../src/main/sse-parser";
+
+it("dispatches CR-delimited events while the response remains open", () => {
+  const stream = new SseEventBuffer();
+  expect(stream.push("data: first\r\r")).toEqual(["data: first"]);
+  expect(stream.push("data: second\r\r")).toEqual(["data: second"]);
+});
+
+it("consumes the LF of a split CRLF without dispatching an extra event", () => {
+  const stream = new SseEventBuffer();
+  expect(stream.push("data: first\r")).toEqual([]);
+  expect(stream.push("")).toEqual([]);
+  expect(stream.push("\n\r")).toEqual(["data: first"]);
+  expect(stream.push("\ndata: second\n\n")).toEqual(["data: second"]);
+});
 
 // ─── parseSseBlock ──────────────────────────────────────
 

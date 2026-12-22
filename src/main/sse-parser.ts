@@ -120,25 +120,27 @@ export function processSseData(
 }
 
 /**
- * Hold incomplete events across HTTP chunks. CRLF counts as a single line
- * ending; a trailing CR may be the first half of a CRLF in the next chunk.
+ * Hold incomplete events across HTTP chunks and normalize line endings.
  */
 export class SseEventBuffer {
   private pending = "";
+  private previousChunkEndedWithCR = false;
 
   push(text: string, flush = false): string[] {
-    this.pending += text;
-    const length =
-      !flush && this.pending.endsWith("\r")
-        ? this.pending.length - 1
-        : this.pending.length;
-    const events = this.pending
-      .slice(0, length)
-      .split(/(?:\r\n|\r(?!\n)|\n){2}/);
+    if (text) {
+      // A CR ends the line immediately. If its matching LF arrives later,
+      // consume it before processing the next chunk's line endings.
+      const start =
+        this.previousChunkEndedWithCR && text.startsWith("\n") ? 1 : 0;
+      this.previousChunkEndedWithCR = text.endsWith("\r");
+      this.pending += text.slice(start).replace(/\r\n?/g, "\n");
+    }
+    const events = this.pending.split("\n\n");
     if (flush) {
       this.pending = "";
+      this.previousChunkEndedWithCR = false;
     } else {
-      this.pending = (events.pop() ?? "") + this.pending.slice(length);
+      this.pending = events.pop() ?? "";
     }
     return events;
   }

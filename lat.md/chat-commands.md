@@ -130,6 +130,8 @@ Both HTTP chat transports accept LF, CRLF and CR record boundaries and consecuti
 
 [[src/main/sse-parser.ts#SseEventBuffer]] keeps partial records and [[src/main/sse-parser.ts#parseSseBlock]] combines data fields. The reader also accepts an undelimited final record for legacy servers.
 
+A CR ends its line immediately, even when the stream stays open. If the next chunk begins with the LF of a split CRLF, the buffer consumes that LF as part of the same line ending.
+
 ## Streaming source-of-truth ref
 
 `handleGatewayEvent` in [[src/renderer/src/screens/Chat/hooks/useDashboardChatTransport.ts#useDashboardChatTransport]] applies stream events against a synchronous `messagesRef`, not React state, because state lags a render behind and each successive delta must build on the previous one.
