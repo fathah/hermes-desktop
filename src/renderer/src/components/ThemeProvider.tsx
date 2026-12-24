@@ -17,6 +17,8 @@ interface ThemeContextValue {
   theme: Theme;
   /** The theme id actually applied to <html> (never "system"). */
   resolved: string;
+  /** Dark/light for native chrome and artwork, derived from the palette. */
+  resolvedAppearance: ThemeAppearance;
   setTheme: (theme: Theme) => void;
   /** Whether corners are rounded (radius tokens) or squared off (0). */
   rounded: boolean;
@@ -26,6 +28,7 @@ interface ThemeContextValue {
 const ThemeContext = createContext<ThemeContextValue>({
   theme: "system",
   resolved: DEFAULT_DARK_THEME,
+  resolvedAppearance: "dark",
   setTheme: () => {},
   rounded: true,
   setRounded: () => {},
@@ -69,6 +72,9 @@ export function ThemeProvider({
     localStorage.setItem(RADIUS_STORAGE_KEY, String(next));
   }
 
+  const resolvedAppearance: ThemeAppearance =
+    THEME_APPEARANCE.get(resolved) ?? "dark";
+
   // Listen for system preference changes
   useEffect(() => {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
@@ -96,12 +102,9 @@ export function ThemeProvider({
   // follows the OS; an explicit theme forces its own appearance so the sidebar
   // material matches it instead of the OS setting.
   useEffect(() => {
-    const source =
-      theme === "system"
-        ? "system"
-        : (THEME_APPEARANCE.get(resolved) ?? "dark");
+    const source = theme === "system" ? "system" : resolvedAppearance;
     void window.hermesAPI?.setNativeAppearance?.(source);
-  }, [theme, resolved]);
+  }, [theme, resolvedAppearance]);
 
   // Apply data-radius attribute to <html> ("none" squares off all corners)
   useEffect(() => {
@@ -113,7 +116,14 @@ export function ThemeProvider({
 
   return (
     <ThemeContext.Provider
-      value={{ theme, resolved, setTheme, rounded, setRounded }}
+      value={{
+        theme,
+        resolved,
+        resolvedAppearance,
+        setTheme,
+        rounded,
+        setRounded,
+      }}
     >
       {children}
     </ThemeContext.Provider>

@@ -20,6 +20,7 @@ This directory defines the high-level concepts, business logic, and architecture
 - [[rtl-chat]] — per-block message direction, LTR code isolation, and Persian locale registration with English fallback.
 - [[localization]] — shared translation resources and Korean locale registration.
 - [[loading-indicators]] — the thinking-orbs dotted-orb loaders behind every loading state, and the OrbLoader wrapper that pins dark/light from the Hermes theme registry instead of the library's auto-detection.
+- [[theme-tokens]] — surface-paired text tokens (`text-primary`/`text-secondary` and their muted levels), the derived `--surface-text-dim` level, and how surface context propagates through `main.css`.
 - [[window-chrome]] — the browser-style title bar where open-conversation tabs sit on top of the window drag region, clickable while empty space still drags.
 - [[desktop-updates]] — GitHub release checks, startup upgrade button behavior, and the Settings auto-upgrade preference.
 - [[installer-runtime]] — installation-bound managed Python discovery, upstream bootstrap delegation, legacy fallback and the reviewed installer baseline.

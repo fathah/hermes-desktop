@@ -21,7 +21,6 @@ import { useI18n } from "../../components/useI18n";
 import { localizeDefinition } from "../../../../shared/i18n/definitions";
 import { useChatPreferences } from "../../components/ChatPreferencesProvider";
 import { useTheme } from "../../components/ThemeProvider";
-import { THEMES } from "../../constants";
 import { SLASH_COMMANDS, type SlashCommand } from "./slashCommands";
 import { SlashCommandIcon } from "./slash/SlashCommandIcon";
 import {
@@ -42,9 +41,6 @@ import { AttachmentMenu, type FolderControls } from "./AttachmentMenu";
 import { ContextGauge, type ContextUsage } from "./ContextGauge";
 import type { Attachment } from "../../../../shared/attachments";
 
-const THEME_APPEARANCE = new Map(
-  THEMES.map((theme) => [theme.id, theme.appearance]),
-);
 const ATTACHMENT_DRAG_TYPE = "application/x-hermes-composer-attachment";
 
 interface AttachmentDrag {
@@ -63,7 +59,6 @@ function pendingSubmissionKey(
   const ids = attachments.map((attachment) => attachment.id).sort();
   return JSON.stringify([scope, generation, draft, ids]);
 }
-
 export interface ChatInputHandle {
   setText(text: string): void;
   appendText(text: string): void;
@@ -130,8 +125,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
   ): React.JSX.Element {
     const { t, locale } = useI18n();
     const { spellcheckEnabled } = useChatPreferences();
-    const { resolved: resolvedTheme } = useTheme();
-    const beamTheme = THEME_APPEARANCE.get(resolvedTheme) ?? "dark";
+    const { resolvedAppearance: beamTheme } = useTheme();
     const [input, setInputState] = useState("");
     const inputRevisionRef = useRef(0);
     const setInput = useCallback(

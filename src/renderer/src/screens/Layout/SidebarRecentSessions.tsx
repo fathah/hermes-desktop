@@ -768,7 +768,7 @@ const SidebarRecentSessions = memo(function SidebarRecentSessions({
   ): React.JSX.Element => {
     const title = s.title || t("sessions.newConversation");
     const loading = resumingSessionId === s.id || loadingSessionIds.has(s.id);
-    const active = !loading && currentSessionId === s.id;
+    const active = currentSessionId === s.id;
     const editing = editingId === s.id;
     const menuOpen = menuTarget?.id === s.id;
 

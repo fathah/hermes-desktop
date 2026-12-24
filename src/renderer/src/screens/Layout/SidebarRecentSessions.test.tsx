@@ -83,6 +83,30 @@ describe("needsForcedSessionSync", () => {
   });
 });
 
+describe("selected row loading state", () => {
+  // @lat: [[sidebar-navigation#Selected row state]]
+  it("keeps the selected row active while its response is loading", async () => {
+    installHermesAPI([
+      { id: "session-running", title: "Running chat", contextFolder: null },
+    ]);
+
+    render(
+      <SidebarRecentSessions
+        {...baseProps}
+        currentSessionId="session-running"
+        loadingSessionIds={new Set(["session-running"])}
+      />,
+    );
+
+    const title = await screen.findByText("Running chat");
+    const row = title.closest(".sidebar-recent-session");
+    expect(row?.classList.contains("active")).toBe(true);
+    expect(
+      row?.querySelector(".sidebar-recent-session-dot--loading"),
+    ).not.toBeNull();
+  });
+});
+
 describe("sidebar session cache sync (#980)", () => {
   it("syncs past the throttle and lists a session a live run just created", async () => {
     const api = installHermesAPI();

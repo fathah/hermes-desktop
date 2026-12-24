@@ -5,7 +5,7 @@
   display: flex;
   height: 100%;
   min-height: 0;
-  color: var(--text-primary);
+  color: var(--surface-text);
   font-size: 13px;
 }
 .bot-groups h2 {
@@ -13,8 +13,18 @@
   margin: 0 0 8px;
 }
 .bot-groups button {
+  --surface-bg: var(--bg-secondary);
+  --surface-hover: var(--secondary-hover);
+  --surface-text: var(--text-secondary);
+  --surface-text-muted: var(--text-secondary-muted);
+  --surface-text-dim: color-mix(
+    in srgb,
+    var(--surface-text) 48%,
+    var(--surface-text-muted)
+  );
+
   font: inherit;
-  color: inherit;
+  color: var(--surface-text);
   background: var(--bg-secondary);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -24,7 +34,7 @@
 }
 .bot-groups button:hover,
 .bot-groups button[aria-pressed="true"] {
-  background: var(--bg-hover);
+  background: var(--surface-hover);
 }
 .bot-groups button:disabled {
   opacity: 0.5;
@@ -38,7 +48,7 @@
   overflow: auto;
 }
 .bot-groups-muted {
-  color: var(--text-secondary);
+  color: var(--surface-text-dim);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -87,10 +97,10 @@
 }
 .bot-groups-message strong {
   font-size: 12px;
-  color: var(--text-secondary);
+  color: var(--surface-text-dim);
 }
 .bot-groups-notice {
-  color: var(--text-secondary);
+  color: var(--surface-text-dim);
   border-inline-start: 2px solid var(--border);
   padding-inline-start: 12px;
 }
@@ -133,8 +143,18 @@
 }
 .bot-groups input:not([type="checkbox"]),
 .bot-groups textarea {
+  --surface-bg: var(--bg-primary);
+  --surface-hover: var(--primary-hover);
+  --surface-text: var(--text-primary);
+  --surface-text-muted: var(--text-primary-muted);
+  --surface-text-dim: color-mix(
+    in srgb,
+    var(--surface-text) 48%,
+    var(--surface-text-muted)
+  );
+
   background: var(--bg-primary);
-  color: inherit;
+  color: var(--surface-text);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 10px;
@@ -150,7 +170,7 @@
 }
 .bot-groups-composer label {
   flex-basis: 100%;
-  color: var(--text-secondary);
+  color: var(--surface-text-dim);
   font-size: 12px;
 }
 .bot-groups-composer textarea {

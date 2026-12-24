@@ -188,7 +188,11 @@ function Welcome({
         <button
           className="btn-ghost"
           onClick={() => setPanel("none")}
-          style={{ marginTop: 8, fontSize: 13, color: "var(--text-muted)" }}
+          style={{
+            marginTop: 8,
+            fontSize: 13,
+            color: "var(--surface-text-muted)",
+          }}
         >
           {t("common.back")}
         </button>
@@ -327,7 +331,11 @@ function Welcome({
         <button
           className="btn-ghost"
           onClick={() => setPanel("none")}
-          style={{ marginTop: 8, fontSize: 13, color: "var(--text-muted)" }}
+          style={{
+            marginTop: 8,
+            fontSize: 13,
+            color: "var(--surface-text-muted)",
+          }}
         >
           {t("common.back")}
         </button>

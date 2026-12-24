@@ -114,6 +114,12 @@ Replacing state.db during an actual row query discards that query result, leaves
 
 Identical session identifiers and cache copies cannot transfer provenance between profiles; each selected profile validates its own database path and generation.
 
+## Selected row state
+
+A selected recent-session row remains active while resuming or generating, so its title keeps the accent colour beside the loading spinner.
+
+[[src/renderer/src/screens/Layout/SidebarRecentSessions.tsx]] sets `active` from the selected session id alone rather than clearing it while loading. The spinner replaces the dot without suppressing the row's selected styling. [[src/renderer/src/screens/Layout/SidebarRecentSessions.test.tsx]] verifies a selected loading row keeps the `active` class.
+
 ## Project grouping
 
 Workspace-linked conversations are grouped under project rows so repository chats stay together without hiding ordinary chats.

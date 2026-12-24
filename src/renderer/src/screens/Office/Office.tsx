@@ -571,7 +571,7 @@ function Office({ visible, profile }: OfficeProps): React.JSX.Element {
                   ? "1px solid rgba(245,158,11,0.6)"
                   : "1px solid var(--border, rgba(0,0,0,0.12))",
                 background: devMode ? "rgba(245,158,11,0.16)" : "transparent",
-                color: devMode ? "#fbbf24" : "var(--text-secondary)",
+                color: devMode ? "#fbbf24" : "var(--surface-text-dim)",
                 cursor: "pointer",
                 fontSize: 13,
               }}
@@ -597,7 +597,7 @@ function Office({ visible, profile }: OfficeProps): React.JSX.Element {
               // back to the UA default (black) and is invisible on the dark
               // header. Use the theme's text colour so it's readable in every
               // theme.
-              color: "var(--text-secondary)",
+              color: "var(--surface-text-dim)",
               cursor: loading ? "default" : "pointer",
               fontSize: 13,
             }}
