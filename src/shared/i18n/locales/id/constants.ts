@@ -41,6 +41,7 @@ export default {
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
   aistupidlevel: "AI Stupid Level",
+  aigrow: "AIGROW",
   mistral: "Mistral",
   // Theme
   themeSystem: "Sistem",
@@ -105,6 +106,9 @@ export default {
   opperHint: "Gateway multi-model yang kompatibel dengan OpenAI",
   aistupidlevelApiKey: "AI Stupid Level API Key",
   aistupidlevelHint: "Gateway multi-model yang kompatibel dengan OpenAI",
+  aigrowApiKey: "AIGROW API Key",
+  aigrowHint:
+    "Claude, GPT, Gemini, dan Grok di API yang kompatibel dengan OpenAI",
   mistralApiKey: "Mistral API Key",
   mistralHint: "Model Mistral dan Codestral",
   perplexityApiKey: "Perplexity API Key",

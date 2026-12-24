@@ -102,6 +102,7 @@ export const PROVIDERS = {
     cheaperinference: "Cheaper Inference",
     opper: "Opper",
     aistupidlevel: "AI Stupid Level",
+    aigrow: "AIGROW",
     openrouter: "constants.openrouterName",
     aimlapi: "constants.aimlapiName",
     anthropic: "constants.anthropicName",
@@ -434,6 +435,7 @@ export const OPENAI_COMPATIBLE_BASE_URLS: Record<string, string> = {
   cheaperinference: "https://api.cheaperinference.com/v1",
   opper: "https://api.opper.ai/v3/compat",
   aistupidlevel: "https://aistupidlevel.info/v1",
+  aigrow: "https://aigrow.gg/v1",
   perplexity: "https://api.perplexity.ai",
   lmstudio: "http://localhost:1234/v1",
   atomicchat: "http://localhost:1337/v1",
@@ -608,6 +610,13 @@ export const LOCAL_PRESETS: LocalPreset[] = [
     baseUrl: "https://aistupidlevel.info/v1",
     group: "remote",
     envKey: "AISTUPIDLEVEL_API_KEY",
+  },
+  {
+    id: "aigrow",
+    name: "constants.aigrow",
+    baseUrl: "https://aigrow.gg/v1",
+    group: "remote",
+    envKey: "AIGROW_API_KEY",
   },
   {
     id: "mistral",
@@ -1030,6 +1039,12 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
         label: "constants.aistupidlevelApiKey",
         type: "password",
         hint: "constants.aistupidlevelHint",
+      },
+      {
+        key: "AIGROW_API_KEY",
+        label: "constants.aigrowApiKey",
+        type: "password",
+        hint: "constants.aigrowHint",
       },
       {
         key: "MISTRAL_API_KEY",

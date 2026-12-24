@@ -140,6 +140,26 @@ describe("URL_KEY_MAP", () => {
       );
     },
   );
+  // @lat: [[provider-setup#AIGROW provider preset#Credential host boundary]]
+  it.each([
+    ["https://aigrow.gg/v1", true],
+    ["https://AIGROW.GG:443/v1", true],
+    ["aigrow.gg/v1", true],
+    ["https://aigrow.gg.:443/v1", true],
+    ["https://openai.com:password@aigrow.gg/v1", true],
+    ["https://aigrow.gg/v1/api.openai.com", true],
+    ["https://aigrow.gg:443@evil.example/v1", false],
+    ["https://aigrow.gg.attacker.example/v1", false],
+    ["https://evil.example/aigrow.gg/v1", false],
+    ["https://www.aigrow.gg/v1", false],
+    ["ftp://aigrow.gg/v1", false],
+  ])("resolves AIGROW credentials only for its HTTP host %s", (url, known) => {
+    expect(expectedEnvKeyForUrl(url)).toBe(
+      known ? "AIGROW_API_KEY" : CUSTOM_API_KEY_ENV,
+    );
+    expect(isKnownProviderUrl(url)).toBe(known);
+    expect(hostDerivedEnvKeyForUrl(url)).toBe(known ? "AIGROW_API_KEY" : null);
+  });
   // @lat: [[provider-setup#Cheaper Inference provider preset#Credential host boundary]]
   it.each([
     ["https://user:pass@api.cheaperinference.com:443/v1", true],
@@ -241,6 +261,7 @@ describe("URL_KEY_MAP", () => {
       "https://api.cheaperinference.com/v1": "CHEAPERINFERENCE_API_KEY",
       "https://api.opper.ai/v3/compat": "OPPER_API_KEY",
       "https://aistupidlevel.info/v1": "AISTUPIDLEVEL_API_KEY",
+      "https://aigrow.gg/v1": "AIGROW_API_KEY",
     };
     for (const [url, envKey] of Object.entries(expected)) {
       expect(expectedEnvKeyForUrl(url)).toBe(envKey);

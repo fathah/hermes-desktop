@@ -128,6 +128,18 @@ describe("expectedEnvKeyForModel — URL fallback for custom/auto providers", ()
       expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
     },
   );
+  // @lat: [[provider-setup#AIGROW provider preset#Installer readiness]]
+  it.each([
+    ["https://aigrow.gg/v1", "AIGROW_API_KEY"],
+    ["https://openai.com:password@aigrow.gg:443/v1", "AIGROW_API_KEY"],
+    ["https://AIGROW.GG/v1", "AIGROW_API_KEY"],
+    ["https://aigrow.gg.attacker.example/v1", null],
+    ["https://aigrow.gg@evil.example/v1", null],
+    ["https://evil.example/aigrow.gg/v1", null],
+  ])("resolves AIGROW installer credentials for %s", (url, expected) => {
+    expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
+    expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
+  });
   it.each([
     [
       "https://user:pass@api.cheaperinference.com:443/v1",

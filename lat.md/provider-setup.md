@@ -571,6 +571,44 @@ The real Setup form saves AI Stupid Level credentials and the chosen custom mode
 
 An isolated fixture selects the preset and enters `auto-tooling` and a fake key. Actual config writers persist `custom`, the unchanged model ID, the endpoint and `AISTUPIDLEVEL_API_KEY`; fresh readers recover them and reverse branding remains AI Stupid Level.
 
+## AIGROW provider preset
+
+AIGROW is an optional prepaid OpenAI-compatible gateway preset, with a dedicated API-key field and authenticated model discovery.
+
+Select **Local / OpenAI-Compatible** during setup, then **AIGROW** under remote APIs. Create a key at https://aigrow.gg/dashboard, paste it and enter a chat model ID such as `claude-haiku-5.5`. To fetch the catalog, finish setup and open the model picker under Providers. The preset uses https://aigrow.gg/v1 and stores models as `custom` with that base URL. Model IDs are preserved. AIGROW lists models and prices at https://aigrow.gg/ai-api.
+
+The key is stored as `AIGROW_API_KEY`, matching Hermes Agent's hostname-derived variable for `aigrow.gg`. The existing CLI path forwards the selected endpoint's resolved key to this variable and the legacy `OPENAI_API_KEY` slot; no native agent provider id is required.
+
+### Credential host boundary
+
+AIGROW key lookup uses the parsed HTTP(S) hostname and accepts only aigrow.gg. URL credentials, paths, lookalike hosts and subdomains cannot identify the provider.
+
+[[src/shared/url-key-map.ts#matchesProviderUrl]] applies this boundary to shared key lookup and runtime hydration. Tests preserve valid ports, credentials and trailing DNS dots while rejecting userinfo spoofs and misleading paths.
+
+### Installer readiness
+
+AIGROW configurations stored as custom or auto resolve to their dedicated key at the configured endpoint, so a saved key is recognized on restart.
+
+[[src/main/installer.ts#expectedEnvKeyForModel]] uses the same strict hostname boundary. Tests cover the supported endpoint and reject misleading paths and lookalike hosts.
+
+### Setup persistence
+
+The AIGROW preset keeps its endpoint, credential field, discovery URL and display identity consistent after a model is saved as custom.
+
+Registry tests verify the preset against both endpoint registries, the compatible runtime provider set, the dedicated settings field and reverse branding.
+
+### Vault credentials reach CLI
+
+AIGROW CLI fallback forwards the selected profile's resolved key from its vault, profile or process environment using the existing compatible-provider path.
+
+[[src/main/hermes.ts#sendMessageViaCli]] supplies AIGROW_API_KEY and the legacy OPENAI_API_KEY slot. Tests verify credential precedence, URL credentials and paths, and a single vault enumeration.
+
+### Rendered setup save and reload
+
+The real Setup form saves AIGROW credentials and the chosen custom model to its selected profile, then real config readers reopen the files without changing another profile.
+
+An isolated fixture selects the preset and enters a model ID and fake key. Actual config writers persist `custom`, the unchanged model ID, the endpoint and `AIGROW_API_KEY`; fresh readers recover them and reverse branding remains AIGROW.
+
 ## OAuth plan cards
 
 Subscription cards and the default model picker share the same boolean credential status. A confirmed plan shows Signed in with a secondary Reconnect action. Signing in leaves the selected model unchanged.
