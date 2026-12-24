@@ -99,6 +99,7 @@ export const PROVIDERS = {
     martllm: "MartLLM",
     standardcompute: "Standard Compute",
     runcrate: "Runcrate",
+    sidehop: "Sidehop",
     cheaperinference: "Cheaper Inference",
     opper: "Opper",
     aistupidlevel: "AI Stupid Level",
@@ -431,6 +432,7 @@ export const OPENAI_COMPATIBLE_BASE_URLS: Record<string, string> = {
   martllm: "https://api.martllm.com/v1",
   standardcompute: "https://api.stdcmpt.com/v1",
   runcrate: "https://api.runcrate.ai/v1",
+  sidehop: "https://api.sidehop.com/v1",
   cheaperinference: "https://api.cheaperinference.com/v1",
   opper: "https://api.opper.ai/v3/compat",
   aistupidlevel: "https://aistupidlevel.info/v1",
@@ -580,6 +582,13 @@ export const LOCAL_PRESETS: LocalPreset[] = [
     baseUrl: "https://api.runcrate.ai/v1",
     group: "remote",
     envKey: "RUNCRATE_API_KEY",
+  },
+  {
+    id: "sidehop",
+    name: "constants.sidehop",
+    baseUrl: "https://api.sidehop.com/v1",
+    group: "remote",
+    envKey: "SIDEHOP_API_KEY",
   },
   {
     id: "requesty",
@@ -1006,6 +1015,12 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
         label: "constants.runcrateApiKey",
         type: "password",
         hint: "constants.runcrateHint",
+      },
+      {
+        key: "SIDEHOP_API_KEY",
+        label: "constants.sidehopApiKey",
+        type: "password",
+        hint: "constants.sidehopHint",
       },
       {
         key: "REQUESTY_API_KEY",

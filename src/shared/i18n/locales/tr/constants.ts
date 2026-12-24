@@ -43,6 +43,7 @@ export default {
   martllm: "MartLLM",
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
+  sidehop: "Sidehop",
   aistupidlevel: "AI Stupid Level",
   mistral: "Mistral",
   // Theme
@@ -106,6 +107,8 @@ export default {
   standardcomputeHint: "OpenAI uyumlu çok modelli ağ geçidi",
   runcrateApiKey: "Runcrate API Anahtarı",
   runcrateHint: "OpenAI uyumlu API üzerinde açık modeller",
+  sidehopApiKey: "Sidehop API Anahtarı",
+  sidehopHint: "OpenAI uyumlu API üzerinde açık ve sansürsüz modeller",
   requestyHint: "OpenAI uyumlu çok modelli ağ geçidi",
   opperApiKey: "Opper API Anahtarı",
   opperHint: "OpenAI uyumlu çok modelli ağ geçidi",

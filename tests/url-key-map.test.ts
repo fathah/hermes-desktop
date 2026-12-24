@@ -115,6 +115,26 @@ describe("URL_KEY_MAP", () => {
       );
     },
   );
+  // @lat: [[provider-setup#Sidehop provider preset#Credential host boundary]]
+  it.each([
+    ["https://api.sidehop.com/v1", true],
+    ["https://API.SIDEHOP.COM:443/v1", true],
+    ["api.sidehop.com/v1", true],
+    ["https://api.sidehop.com.:443/v1", true],
+    ["https://openai.com:password@api.sidehop.com/v1", true],
+    ["https://api.sidehop.com/v1/api.openai.com", true],
+    ["https://api.sidehop.com:443@evil.example/v1", false],
+    ["https://api.sidehop.com.attacker.example/v1", false],
+    ["https://evil.example/api.sidehop.com/v1", false],
+    ["https://www.sidehop.com/v1", false],
+    ["ftp://api.sidehop.com/v1", false],
+  ])("resolves Sidehop credentials only for its HTTP host %s", (url, known) => {
+    expect(expectedEnvKeyForUrl(url)).toBe(
+      known ? "SIDEHOP_API_KEY" : CUSTOM_API_KEY_ENV,
+    );
+    expect(isKnownProviderUrl(url)).toBe(known);
+    expect(hostDerivedEnvKeyForUrl(url)).toBe(known ? "SIDEHOP_API_KEY" : null);
+  });
   // @lat: [[provider-setup#AI Stupid Level provider preset#Credential host boundary]]
   it.each([
     ["https://aistupidlevel.info/v1", true],
@@ -237,6 +257,7 @@ describe("URL_KEY_MAP", () => {
       "https://api.martllm.com/v1": "MARTLLM_API_KEY",
       "https://api.stdcmpt.com/v1": "STDCMPT_API_KEY",
       "https://api.runcrate.ai/v1": "RUNCRATE_API_KEY",
+      "https://api.sidehop.com/v1": "SIDEHOP_API_KEY",
       "https://router.eu.requesty.ai/v1": "REQUESTY_API_KEY",
       "https://api.cheaperinference.com/v1": "CHEAPERINFERENCE_API_KEY",
       "https://api.opper.ai/v3/compat": "OPPER_API_KEY",
