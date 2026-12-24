@@ -33,6 +33,7 @@ export default {
     standardcompute: "Standard Compute",
     runcrate: "Runcrate",
     aistupidlevel: "AI Stupid Level",
+    aigrow: "AIGROW",
     mistral: "Mistral",
   },
   serverPreset: "Preset Server",

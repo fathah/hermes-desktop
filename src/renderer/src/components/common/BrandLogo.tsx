@@ -8,6 +8,7 @@ import openrouterLogo from "../../assets/logos/openrouter.svg";
 import requestyLogo from "../../assets/logos/requesty.svg";
 import opperLogo from "../../assets/logos/opper.svg";
 import aistupidlevelLogo from "../../assets/logos/aistupidlevel.svg";
+import aigrowLogo from "../../assets/logos/aigrow.svg";
 import moonshotLogo from "../../assets/logos/moonshot.svg";
 import metaLogo from "../../assets/logos/meta-color.svg";
 import nvidiaLogo from "../../assets/logos/nvidia-color.svg";
@@ -60,6 +61,7 @@ type BrandKey =
   | "requesty"
   | "opper"
   | "aistupidlevel"
+  | "aigrow"
   | "moonshot"
   | "meta"
   | "nvidia"
@@ -113,6 +115,7 @@ const LOGOS: Record<Exclude<BrandKey, "unknown">, string> = {
   requesty: requestyLogo,
   opper: opperLogo,
   aistupidlevel: aistupidlevelLogo,
+  aigrow: aigrowLogo,
   moonshot: moonshotLogo,
   meta: metaLogo,
   nvidia: nvidiaLogo,
@@ -217,6 +220,7 @@ function detectBrand(provider?: string, modelId?: string): BrandKey {
   if (/requesty/.test(haystack)) return "requesty";
   if (/\bopper\b/.test(haystack)) return "opper";
   if (/aistupidlevel/.test(haystack)) return "aistupidlevel";
+  if (/aigrow/.test(haystack)) return "aigrow";
   // Lowest priority: a bare "local" provider (custom local server) gets the
   // generic API mark rather than the unknown-robot fallback.
   if (/\blocal\b/.test(haystack)) return "api_server";

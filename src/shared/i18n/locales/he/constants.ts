@@ -44,6 +44,7 @@ export default {
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
   aistupidlevel: "AI Stupid Level",
+  aigrow: "AIGROW",
   mistral: "Mistral",
   // Theme
   themeSystem: "מערכת",
@@ -111,6 +112,8 @@ export default {
   opperHint: "שער רב-מודלים תואם OpenAI",
   aistupidlevelApiKey: "מפתח API של AI Stupid Level",
   aistupidlevelHint: "שער רב-מודלים תואם OpenAI",
+  aigrowApiKey: "מפתח API של AIGROW",
+  aigrowHint: "Claude, GPT, Gemini ו-Grok ב-API תואם OpenAI",
   mistralApiKey: "מפתח API של Mistral",
   mistralHint: "מודלים של Mistral ו-Codestral",
   perplexityApiKey: "מפתח API של Perplexity",

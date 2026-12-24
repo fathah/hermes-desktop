@@ -40,6 +40,7 @@ export default {
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
   aistupidlevel: "AI Stupid Level",
+  aigrow: "AIGROW",
   mistral: "Mistral",
   // Theme
   themeSystem: "跟隨系統",
@@ -104,6 +105,8 @@ export default {
   opperHint: "相容 OpenAI 的多模型閘道",
   aistupidlevelApiKey: "AI Stupid Level API Key",
   aistupidlevelHint: "相容 OpenAI 的多模型閘道",
+  aigrowApiKey: "AIGROW API Key",
+  aigrowHint: "透過相容 OpenAI 的 API 使用 Claude、GPT、Gemini 和 Grok",
   mistralApiKey: "Mistral API Key",
   mistralHint: "Mistral 與 Codestral 模型",
   perplexityApiKey: "Perplexity API Key",

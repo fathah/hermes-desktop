@@ -50,6 +50,7 @@ export default {
   runcrate: "Runcrate",
   cheaperinference: "Cheaper Inference",
   aistupidlevel: "AI Stupid Level",
+  aigrow: "AIGROW",
   mistral: "Mistral",
   // Theme
   themeSystem: "Сістэмная",
@@ -128,6 +129,8 @@ export default {
     "GPT, Claude, Gemini і адкрытыя мадэлі праз Cheaper Inference. Кожная мадэль каштуе на 15–60 % менш за каталожны кошт яе распрацоўшчыка.",
   aistupidlevelApiKey: "API-ключ AI Stupid Level",
   aistupidlevelHint: "Мультымадэльны шлюз, сумяшчальны з OpenAI",
+  aigrowApiKey: "API-ключ AIGROW",
+  aigrowHint: "Claude, GPT, Gemini і Grok праз API, сумяшчальны з OpenAI",
   mistralApiKey: "API-ключ Mistral",
   mistralHint: "Мадэлі Mistral і Codestral",
   perplexityApiKey: "API-ключ Perplexity",
