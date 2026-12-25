@@ -91,13 +91,13 @@ function tokenBadge(symbol: string): {
   if (key === "ETH" || key === "WETH") {
     return {
       bg: "var(--accent-subtle)",
-      color: "var(--accent-text)",
+      color: "var(--primary-accent-text)",
       label: "Ξ",
     };
   }
   return {
     bg: "var(--bg-elevated)",
-    color: "var(--text-secondary)",
+    color: "var(--surface-text-dim)",
     label: key.slice(0, 2),
   };
 }
@@ -486,7 +486,7 @@ export default function RepInteractionPanel({
     fontWeight: 600,
     letterSpacing: "0.08em",
     textTransform: "uppercase",
-    color: "var(--text-muted)",
+    color: "var(--surface-text-muted)",
   };
   // Money/amount figures render in Space Grotesk with tabular digits so totals
   // and token balances line up.
@@ -508,7 +508,7 @@ export default function RepInteractionPanel({
               alignItems: "center",
               gap: 10,
               marginTop: 10,
-              color: "var(--text-secondary)",
+              color: "var(--surface-text-dim)",
             }}
           >
             <Loader2 size={18} className="animate-spin" />
@@ -556,7 +556,7 @@ export default function RepInteractionPanel({
               alignItems: "center",
               gap: 10,
               marginTop: 10,
-              color: "var(--text-primary)",
+              color: "var(--surface-text)",
             }}
           >
             <AlertCircle size={18} color="var(--error)" />
@@ -568,7 +568,7 @@ export default function RepInteractionPanel({
             style={{
               marginTop: 6,
               fontSize: 13,
-              color: "var(--text-secondary)",
+              color: "var(--surface-text-dim)",
             }}
           >
             {state.message}
@@ -585,7 +585,7 @@ export default function RepInteractionPanel({
                 gap: 6,
                 border: "none",
                 background: "transparent",
-                color: "var(--accent-text)",
+                color: "var(--primary-accent-text)",
                 fontSize: 13,
                 fontWeight: 600,
                 cursor: busy ? "default" : "pointer",
@@ -618,7 +618,7 @@ export default function RepInteractionPanel({
               alignItems: "center",
               gap: 10,
               marginTop: 10,
-              color: "var(--text-primary)",
+              color: "var(--surface-text)",
             }}
           >
             <CheckCircle2 size={18} color="var(--success)" />
@@ -631,7 +631,7 @@ export default function RepInteractionPanel({
               style={{
                 marginTop: 6,
                 fontSize: 13,
-                color: "var(--text-secondary)",
+                color: "var(--surface-text-dim)",
               }}
             >
               {shortAddress(state.address)} · {BASE_NETWORK_LABEL}
@@ -649,7 +649,7 @@ export default function RepInteractionPanel({
             style={{
               marginTop: 8,
               fontSize: 14,
-              color: "var(--text-secondary)",
+              color: "var(--surface-text-dim)",
             }}
           >
             {t("office.repCreateExists")}
@@ -670,7 +670,7 @@ export default function RepInteractionPanel({
           <div
             style={{
               fontSize: 14,
-              color: "var(--text-primary)",
+              color: "var(--surface-text)",
               lineHeight: 1.5,
             }}
           >
@@ -693,7 +693,7 @@ export default function RepInteractionPanel({
                 fontSize: 32,
                 fontWeight: 700,
                 marginTop: 6,
-                color: "var(--text-primary)",
+                color: "var(--surface-text)",
               }}
             >
               {formatUsd(0)}
@@ -702,7 +702,7 @@ export default function RepInteractionPanel({
               style={{
                 marginTop: 6,
                 fontSize: 13,
-                color: "var(--text-secondary)",
+                color: "var(--surface-text-dim)",
               }}
             >
               {t("office.repEmptyWalletBody")}
@@ -719,7 +719,7 @@ export default function RepInteractionPanel({
               fontSize: 34,
               fontWeight: 700,
               marginTop: 4,
-              color: "var(--text-primary)",
+              color: "var(--surface-text)",
               letterSpacing: "-0.01em",
             }}
           >
@@ -740,13 +740,17 @@ export default function RepInteractionPanel({
             fontSize: 34,
             fontWeight: 700,
             marginTop: 4,
-            color: "var(--text-muted)",
+            color: "var(--surface-text-muted)",
           }}
         >
           $—
         </div>
         <div
-          style={{ marginTop: 6, fontSize: 13, color: "var(--text-secondary)" }}
+          style={{
+            marginTop: 6,
+            fontSize: 13,
+            color: "var(--surface-text-dim)",
+          }}
         >
           {t("office.repBalancePlaceholder")}
         </div>
@@ -785,7 +789,7 @@ export default function RepInteractionPanel({
           gap: 14,
           padding: "18px 18px 20px",
           background: "var(--bg-secondary)",
-          color: "var(--text-primary)",
+          color: "var(--surface-text)",
           border: "1px solid var(--border)",
           borderRadius: 18,
           boxShadow: "0 24px 60px rgba(0,0,0,0.5)",
@@ -820,7 +824,7 @@ export default function RepInteractionPanel({
                 height: 34,
                 borderRadius: 10,
                 background: "var(--accent-subtle)",
-                color: "var(--accent-text)",
+                color: "var(--primary-accent-text)",
                 flex: "0 0 auto",
               }}
             >
@@ -838,7 +842,7 @@ export default function RepInteractionPanel({
                   alignItems: "center",
                   gap: 6,
                   fontSize: 12,
-                  color: "var(--text-muted)",
+                  color: "var(--surface-text-muted)",
                   minWidth: 0,
                 }}
               >
@@ -849,7 +853,7 @@ export default function RepInteractionPanel({
                     borderRadius: 999,
                     background: selectedAgent
                       ? "var(--success)"
-                      : "var(--text-muted)",
+                      : "var(--surface-text-muted)",
                     flex: "0 0 auto",
                   }}
                 />
@@ -917,7 +921,7 @@ export default function RepInteractionPanel({
                   MozAppearance: "none",
                   border: "none",
                   background: "transparent",
-                  color: "var(--text-primary)",
+                  color: "var(--surface-text)",
                   fontSize: 13,
                   fontWeight: 600,
                   paddingLeft: 8,
@@ -941,7 +945,7 @@ export default function RepInteractionPanel({
               </select>
               <ChevronDown
                 size={15}
-                color="var(--text-muted)"
+                color="var(--surface-text-muted)"
                 style={{
                   position: "absolute",
                   right: 8,
@@ -963,7 +967,7 @@ export default function RepInteractionPanel({
                 borderRadius: 999,
                 border: "1px solid var(--border-bright)",
                 background: "var(--bg-tertiary)",
-                color: "var(--text-muted)",
+                color: "var(--surface-text-muted)",
                 cursor: "pointer",
                 flex: "0 0 auto",
               }}
@@ -1024,7 +1028,7 @@ export default function RepInteractionPanel({
                       style={{
                         fontWeight: 600,
                         fontSize: 14,
-                        color: "var(--text-primary)",
+                        color: "var(--surface-text)",
                       }}
                     >
                       {token.name || token.symbol}
@@ -1033,7 +1037,7 @@ export default function RepInteractionPanel({
                       style={{
                         ...numeric,
                         fontSize: 12,
-                        color: "var(--text-muted)",
+                        color: "var(--surface-text-muted)",
                       }}
                     >
                       {formatAmount(token.balance)} {token.symbol}
@@ -1044,7 +1048,7 @@ export default function RepInteractionPanel({
                       ...numeric,
                       fontWeight: 600,
                       fontSize: 14,
-                      color: "var(--text-primary)",
+                      color: "var(--surface-text)",
                     }}
                   >
                     {formatUsd(token.balanceUsd)}
@@ -1059,7 +1063,7 @@ export default function RepInteractionPanel({
         {state.kind === "status" && (
           <div style={{ display: "flex", flexDirection: "column" }}>
             {state.wallets.length === 0 ? (
-              <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+              <span style={{ fontSize: 13, color: "var(--surface-text-dim)" }}>
                 {t("office.repWalletsNone")}
               </span>
             ) : (
@@ -1088,7 +1092,12 @@ export default function RepInteractionPanel({
                     <span style={{ fontWeight: 600, fontSize: 14 }}>
                       {wallet.name}
                     </span>
-                    <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                    <span
+                      style={{
+                        fontSize: 12,
+                        color: "var(--surface-text-muted)",
+                      }}
+                    >
                       {shortAddress(wallet.address)}
                     </span>
                   </span>
@@ -1099,7 +1108,7 @@ export default function RepInteractionPanel({
                       fontSize: 11,
                       fontWeight: 600,
                       background: "var(--bg-elevated)",
-                      color: "var(--text-secondary)",
+                      color: "var(--surface-text-dim)",
                     }}
                   >
                     {wallet.canTransact
@@ -1143,10 +1152,10 @@ export default function RepInteractionPanel({
                     : "1px solid var(--border)",
                   background: primary ? "var(--accent)" : "var(--bg-tertiary)",
                   color: action.disabled
-                    ? "var(--text-muted)"
+                    ? "var(--surface-text-muted)"
                     : primary
                       ? "#fff"
-                      : "var(--text-primary)",
+                      : "var(--surface-text)",
                   cursor: disabled ? "default" : "pointer",
                   opacity: !agentId && !action.disabled ? 0.55 : 1,
                   fontSize: 14,
@@ -1172,7 +1181,7 @@ export default function RepInteractionPanel({
                       letterSpacing: "0.06em",
                       textTransform: "uppercase",
                       background: "var(--accent-subtle)",
-                      color: "var(--accent-text)",
+                      color: "var(--primary-accent-text)",
                     }}
                   >
                     {t("office.repSoon")}
@@ -1202,7 +1211,7 @@ function BalanceSparkline(): React.JSX.Element {
       <polyline
         points="0,30 40,26 80,29 120,20 160,24 200,14 240,18 300,10"
         fill="none"
-        stroke="var(--accent-text)"
+        stroke="var(--primary-accent-text)"
         strokeWidth={2}
         strokeLinecap="round"
         strokeLinejoin="round"

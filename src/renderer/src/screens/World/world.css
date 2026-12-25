@@ -16,20 +16,32 @@
   --world-attribution-size: 26px;
   --world-map-button-size: 44px;
   --world-map-control-gap: 8px;
-  --world-map-panel-edge: calc(var(--world-map-inset) + var(--world-map-button-size) + 12px);
+  --world-map-panel-edge: calc(
+    var(--world-map-inset) + var(--world-map-button-size) + 12px
+  );
 
   container-type: inline-size;
 }
 
 .world-location-status,
 .world-pin-status {
+  --surface-bg: var(--bg-primary);
+  --surface-hover: var(--primary-hover);
+  --surface-text: var(--text-primary);
+  --surface-text-muted: var(--text-primary-muted);
+  --surface-text-dim: color-mix(
+    in srgb,
+    var(--surface-text) 48%,
+    var(--surface-text-muted)
+  );
+
   display: flex;
   gap: 4px;
   padding: 4px;
   border: 1px solid var(--border-color);
   border-radius: 10px;
   background: var(--bg-primary);
-  color: var(--text-primary);
+  color: var(--surface-text);
 }
 
 .world-agent-switcher {
@@ -95,17 +107,17 @@
   inline-size: 32px;
   block-size: 32px;
   border-radius: var(--radius-sm);
-  color: var(--text-secondary);
+  color: var(--surface-text-dim);
   cursor: pointer;
 }
 
 .world-agent-switcher .select-menu-option-action:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
+  background: var(--surface-hover);
+  color: var(--surface-text);
 }
 
 .world-agent-switcher .select-menu-option-action:focus-visible {
-  outline: 2px solid var(--text-primary);
+  outline: 2px solid var(--surface-text);
   outline-offset: -2px;
 }
 
@@ -172,7 +184,7 @@
 .world-location-status button,
 .world-pin-status button {
   padding: 3px 4px;
-  color: var(--text-primary);
+  color: var(--surface-text);
   text-decoration: underline;
   cursor: pointer;
 }
@@ -187,7 +199,7 @@
 }
 
 .world-map-navigation .t-tt-trigger:focus-visible {
-  outline: 2px solid var(--text-primary);
+  outline: 2px solid var(--surface-text);
   outline-offset: -2px;
 }
 
@@ -203,7 +215,7 @@
   --tt-in-ease: ease-out;
   --tt-out-ease: ease-out;
   --tt-bg: var(--bg-primary);
-  --tt-fg: var(--text-primary);
+  --tt-fg: var(--surface-text);
 
   position: absolute;
   right: var(--world-map-inset);
@@ -217,15 +229,15 @@
   place-items: center;
   inline-size: var(--world-map-button-size);
   block-size: var(--world-map-button-size);
-  border: 1px solid color-mix(in srgb, var(--text-primary) 24%, transparent);
+  border: 1px solid color-mix(in srgb, var(--surface-text) 24%, transparent);
   border-radius: 10px;
-  background: var(--bg-elevated, var(--bg-primary));
-  color: var(--text-primary);
+  background: var(--bg-elevated);
+  color: var(--surface-text);
   box-shadow: 0 4px 14px rgb(0 0 0 / 28%);
 }
 
 .world-map-navigation .t-tt-trigger:enabled:hover {
-  background: var(--bg-hover);
+  background: var(--surface-hover);
   cursor: pointer;
 }
 
@@ -258,7 +270,7 @@
   /* Default rule controls the LEAVE state. transition-delay
      stays unset so leaving plays without delay. */
   transition:
-    opacity   var(--tt-out-dur) var(--tt-out-ease),
+    opacity var(--tt-out-dur) var(--tt-out-ease),
     transform var(--tt-out-dur) var(--tt-out-ease);
 }
 /* The 50ms delay belongs ONLY to the hover rule so leaving
@@ -274,7 +286,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .t-tt { transition: none !important; }
+  .t-tt {
+    transition: none !important;
+  }
 }
 
 .world-map-navigation .t-tt {
@@ -306,7 +320,19 @@
 }
 
 .world-density {
-  --legend-left: calc(var(--world-map-inset) + var(--world-attribution-size) + 8px);
+  --surface-bg: var(--bg-primary);
+  --surface-hover: var(--primary-hover);
+  --surface-text: var(--text-primary);
+  --surface-text-muted: var(--text-primary-muted);
+  --surface-text-dim: color-mix(
+    in srgb,
+    var(--surface-text) 48%,
+    var(--surface-text-muted)
+  );
+
+  --legend-left: calc(
+    var(--world-map-inset) + var(--world-attribution-size) + 8px
+  );
 
   position: absolute;
   left: var(--legend-left);
@@ -317,12 +343,14 @@
   gap: 5px 9px;
   box-sizing: border-box;
   min-block-size: var(--world-attribution-size);
-  max-inline-size: calc(100% - var(--legend-left) - var(--world-map-panel-edge));
+  max-inline-size: calc(
+    100% - var(--legend-left) - var(--world-map-panel-edge)
+  );
   padding: 5px 9px;
   border: 1px solid var(--border-color);
   border-radius: 8px;
   background: var(--bg-primary);
-  color: var(--text-primary);
+  color: var(--surface-text);
   font-size: 11px;
   line-height: 1.3;
   overflow-wrap: anywhere;
@@ -349,10 +377,20 @@
   right: var(--world-map-inset);
   bottom: var(--world-map-inset);
   pointer-events: none;
-  color: var(--text-primary);
+  color: var(--surface-text);
 }
 
 .world-attribution summary {
+  --surface-bg: var(--bg-primary);
+  --surface-hover: var(--primary-hover);
+  --surface-text: var(--text-primary);
+  --surface-text-muted: var(--text-primary-muted);
+  --surface-text-dim: color-mix(
+    in srgb,
+    var(--surface-text) 48%,
+    var(--surface-text-muted)
+  );
+
   display: grid;
   inline-size: var(--world-attribution-size);
   block-size: var(--world-attribution-size);
@@ -371,6 +409,16 @@
 }
 
 .world-attribution-credits {
+  --surface-bg: var(--bg-primary);
+  --surface-hover: var(--primary-hover);
+  --surface-text: var(--text-primary);
+  --surface-text-muted: var(--text-primary-muted);
+  --surface-text-dim: color-mix(
+    in srgb,
+    var(--surface-text) 48%,
+    var(--surface-text-muted)
+  );
+
   position: absolute;
   left: 0;
   inset-block-end: calc(100% + 5px);
@@ -398,6 +446,16 @@
 }
 
 .world-access {
+  --surface-bg: var(--bg-primary);
+  --surface-hover: var(--primary-hover);
+  --surface-text: var(--text-primary);
+  --surface-text-muted: var(--text-primary-muted);
+  --surface-text-dim: color-mix(
+    in srgb,
+    var(--surface-text) 48%,
+    var(--surface-text-muted)
+  );
+
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -408,6 +466,16 @@
 }
 
 .world-access-card {
+  --surface-bg: var(--bg-secondary);
+  --surface-hover: var(--secondary-hover);
+  --surface-text: var(--text-secondary);
+  --surface-text-muted: var(--text-secondary-muted);
+  --surface-text-dim: color-mix(
+    in srgb,
+    var(--surface-text) 48%,
+    var(--surface-text-muted)
+  );
+
   display: grid;
   flex: none;
   justify-items: center;
@@ -419,7 +487,7 @@
   border: 1px solid var(--border-bright);
   border-radius: var(--radius-lg);
   background: var(--bg-secondary);
-  color: var(--text-primary);
+  color: var(--surface-text);
   text-align: center;
   font-size: 13px;
 }
@@ -434,13 +502,23 @@
 }
 
 .world-agents-panel {
+  --surface-bg: var(--bg-primary);
+  --surface-hover: var(--primary-hover);
+  --surface-text: var(--text-primary);
+  --surface-text-muted: var(--text-primary-muted);
+  --surface-text-dim: color-mix(
+    in srgb,
+    var(--surface-text) 48%,
+    var(--surface-text-muted)
+  );
+
   display: grid;
   gap: 12px;
   padding: 16px;
   border: 1px solid var(--border-bright);
   border-radius: 12px;
   background: var(--bg-primary);
-  color: var(--text-primary);
+  color: var(--surface-text);
   font-size: 13px;
   position: absolute;
   inset-block-start: 16px;
@@ -465,7 +543,7 @@
 .world-access-card p,
 .world-agents-panel p {
   margin: 0;
-  color: var(--text-secondary);
+  color: var(--surface-text-dim);
 }
 
 .world-agents-heading {
@@ -478,9 +556,19 @@
 .world-agents-panel select,
 .world-access-card button,
 .world-agents-panel button {
+  --surface-bg: var(--bg-secondary);
+  --surface-hover: var(--secondary-hover);
+  --surface-text: var(--text-secondary);
+  --surface-text-muted: var(--text-secondary-muted);
+  --surface-text-dim: color-mix(
+    in srgb,
+    var(--surface-text) 48%,
+    var(--surface-text-muted)
+  );
+
   min-block-size: 32px;
   padding: 5px 9px;
-  color: var(--text-primary);
+  color: var(--surface-text);
   font: inherit;
   border: 1px solid var(--border-color);
   border-radius: 6px;
@@ -502,7 +590,7 @@
 }
 
 .world-access-card button:enabled:hover {
-  background: var(--bg-hover);
+  background: var(--surface-hover);
 }
 
 .world-agents-panel button {
@@ -523,7 +611,7 @@
 
 .world-access-card :focus-visible,
 .world-agents-panel :focus-visible {
-  outline: 2px solid var(--text-primary);
+  outline: 2px solid var(--surface-text);
   outline-offset: 2px;
 }
 
@@ -549,7 +637,9 @@
 }
 
 .world-map-screen:has(.world-agent-switcher) .world-agent-manager {
-  inset-block-start: calc(var(--world-map-inset) + var(--world-map-button-size) + 8px);
+  inset-block-start: calc(
+    var(--world-map-inset) + var(--world-map-button-size) + 8px
+  );
 }
 
 .world-agents-panel .world-current-agent-name {
@@ -600,7 +690,7 @@
   padding-inline: 7px;
   border-radius: 12px;
   background: var(--bg-tertiary);
-  color: var(--text-secondary);
+  color: var(--surface-text-dim);
   font-size: 11px;
   line-height: 1.3;
 }
@@ -615,7 +705,7 @@
 
 .world-agent-visibility[data-visible="true"] {
   background: var(--success-bg);
-  color: var(--text-primary);
+  color: var(--surface-text);
 }
 
 .world-agent-visibility[data-visible="true"]::before {
@@ -642,6 +732,16 @@
 }
 
 .world-agent-sources button {
+  --surface-bg: var(--bg-secondary);
+  --surface-hover: var(--secondary-hover);
+  --surface-text: var(--text-secondary);
+  --surface-text-muted: var(--text-secondary-muted);
+  --surface-text-dim: color-mix(
+    in srgb,
+    var(--surface-text) 48%,
+    var(--surface-text-muted)
+  );
+
   justify-self: stretch;
   min-block-size: 39px;
   padding: 6px 8px;
@@ -653,11 +753,11 @@
 
 .world-agent-manager .world-quiet-button:enabled:hover,
 .world-agent-sources button:enabled:hover {
-  background: var(--bg-hover);
+  background: var(--surface-hover);
 }
 
 .world-agent-sources button[aria-pressed="true"] {
-  border-color: var(--accent-text);
+  border-color: var(--primary-accent-text);
   background: var(--accent-subtle);
 }
 
@@ -698,9 +798,19 @@
 }
 
 .world-agent-manager .world-agent-share:disabled {
+  --surface-bg: var(--bg-secondary);
+  --surface-hover: var(--secondary-hover);
+  --surface-text: var(--text-secondary);
+  --surface-text-muted: var(--text-secondary-muted);
+  --surface-text-dim: color-mix(
+    in srgb,
+    var(--surface-text) 48%,
+    var(--surface-text-muted)
+  );
+
   border-color: var(--border-bright);
   background: var(--bg-secondary);
-  color: var(--text-secondary);
+  color: var(--surface-text-dim);
   opacity: 0.7;
 }
 
@@ -725,7 +835,7 @@
   align-items: center;
   min-block-size: 20px;
   gap: 6px;
-  color: var(--text-primary);
+  color: var(--surface-text);
 }
 
 .world-agent-message[data-error="true"] {
@@ -801,8 +911,8 @@
 
 .world-connections-panel {
   --world-connections-bottom: calc(
-    var(--world-map-inset) +
-    3 * (var(--world-map-button-size) + var(--world-map-control-gap))
+    var(--world-map-inset) + 3 *
+      (var(--world-map-button-size) + var(--world-map-control-gap))
   );
 
   z-index: 4;
@@ -845,15 +955,15 @@
   border-block-end: 2px solid transparent;
   border-radius: 0;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--surface-text-dim);
   font-weight: 600;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
 .world-connection-tabs button[aria-selected="true"] {
-  border-block-end-color: var(--text-primary);
-  color: var(--text-primary);
+  border-block-end-color: var(--surface-text);
+  color: var(--surface-text);
 }
 
 .world-connection-tab-count {
@@ -899,7 +1009,7 @@
   block-size: 44px;
   border: 1px dashed var(--border-bright);
   border-radius: 50%;
-  color: var(--text-secondary);
+  color: var(--surface-text-dim);
   font-size: 18px;
 }
 
@@ -918,8 +1028,8 @@
   justify-self: center;
   margin-block-start: 6px;
   padding-inline: 12px;
-  border-color: var(--text-primary);
-  background: var(--text-primary);
+  border-color: var(--surface-text);
+  background: var(--surface-text);
   color: var(--bg-primary);
   font-weight: 600;
   white-space: normal;
@@ -963,7 +1073,7 @@
 .world-connection-you {
   padding-inline: 5px;
   border-radius: 999px;
-  background: var(--text-primary);
+  background: var(--surface-text);
   color: var(--bg-primary);
   font-size: 9px;
   font-weight: 650;
@@ -973,7 +1083,7 @@
 .world-connection-name time,
 .world-connection-name > span {
   font-size: 11px;
-  color: var(--text-secondary);
+  color: var(--surface-text-dim);
 }
 
 .world-connection-actions,
@@ -999,11 +1109,11 @@
 }
 
 .world-connections-panel button:enabled:hover {
-  background: var(--bg-hover);
+  background: var(--surface-hover);
 }
 
 .world-connections-panel .world-connection-find:enabled:hover {
-  background: color-mix(in srgb, var(--text-primary) 88%, var(--bg-primary));
+  background: color-mix(in srgb, var(--surface-text) 88%, var(--surface-bg));
 }
 
 .world-connections-panel .world-connection-primary {
@@ -1022,7 +1132,9 @@
     inset-block-end: 44px;
     inset-inline-end: auto;
     right: var(--world-map-panel-edge);
-    max-inline-size: calc(100% - var(--world-map-panel-edge) - var(--world-map-inset));
+    max-inline-size: calc(
+      100% - var(--world-map-panel-edge) - var(--world-map-inset)
+    );
   }
 
   .world-agent-manager[data-picking="true"] {

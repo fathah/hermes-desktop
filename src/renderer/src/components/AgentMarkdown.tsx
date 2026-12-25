@@ -165,7 +165,7 @@ function CodeBlock({
       PreTag="div"
       showLineNumbers={showLineNumbers}
       wrapLines={showLineNumbers}
-      lineNumberStyle={{ color: "var(--text-muted)" }}
+      lineNumberStyle={{ color: "var(--surface-text-muted)" }}
       customStyle={{
         margin: 0,
         borderRadius: 0,

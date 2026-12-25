@@ -251,7 +251,7 @@ export function ConfigHealthBanner({
               <p
                 style={{
                   fontSize: 13,
-                  color: "var(--text-secondary)",
+                  color: "var(--surface-text-dim)",
                   margin: 0,
                 }}
               >

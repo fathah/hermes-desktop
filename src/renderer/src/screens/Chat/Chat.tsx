@@ -1641,10 +1641,10 @@ function Chat({
                   padding: 0,
                   borderRadius: 6,
                   color: webPreviewVisible
-                    ? "var(--accent-text)"
-                    : "var(--text-secondary)",
+                    ? "var(--primary-accent-text)"
+                    : "var(--surface-text-dim)",
                   background: webPreviewVisible
-                    ? "color-mix(in srgb, var(--accent-text) 10%, transparent)"
+                    ? "color-mix(in srgb, var(--primary-accent-text) 10%, transparent)"
                     : "transparent",
                 }}
               >
