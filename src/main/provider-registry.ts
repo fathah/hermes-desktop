@@ -33,6 +33,7 @@ export const PROVIDER_BASE_URLS: Record<string, string> = {
   runcrate: "https://api.runcrate.ai/v1",
   cheaperinference: "https://api.cheaperinference.com/v1",
   opper: "https://api.opper.ai/v3/compat",
+  trustedrouter: "https://api.trustedrouter.com/v1",
   aistupidlevel: "https://aistupidlevel.info/v1",
   cerebras: "https://api.cerebras.ai/v1",
   perplexity: "https://api.perplexity.ai",

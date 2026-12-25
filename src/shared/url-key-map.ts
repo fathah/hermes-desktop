@@ -79,6 +79,11 @@ export const URL_KEY_MAP: ReadonlyArray<UrlKeyMapping> = [
     matchHostname: true,
   },
   {
+    pattern: /^api\.trustedrouter\.com$/i,
+    envKey: "TRUSTEDROUTER_API_KEY",
+    matchHostname: true,
+  },
+  {
     pattern: /^aistupidlevel\.info$/i,
     envKey: "AISTUPIDLEVEL_API_KEY",
     matchHostname: true,
@@ -198,6 +203,7 @@ export const OPENAI_COMPAT_PROVIDERS: ReadonlySet<string> = new Set([
   "runcrate",
   "cheaperinference",
   "opper",
+  "trustedrouter",
   "aistupidlevel",
   "mistral",
 ]);
