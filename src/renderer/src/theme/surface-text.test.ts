@@ -242,7 +242,7 @@ describe("surface text tokens across the renderer", () => {
       ".sidebar-footer-action.active",
       ".discover-card-iconwrap",
       ".discover-card-badge",
-      ];
+    ];
     for (const selector of accentRules) {
       const rule = rules.find((candidate) => candidate.selector === selector);
       expect(rule, selector).toBeDefined();
