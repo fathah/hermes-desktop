@@ -128,6 +128,18 @@ describe("expectedEnvKeyForModel — URL fallback for custom/auto providers", ()
       expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
     },
   );
+  // @lat: [[provider-setup#Flatkey provider preset#Installer readiness]]
+  it.each([
+    ["https://router.flatkey.ai/v1", "FLATKEY_API_KEY"],
+    ["https://openai.com:password@router.flatkey.ai:443/v1", "FLATKEY_API_KEY"],
+    ["https://ROUTER.FLATKEY.AI/v1", "FLATKEY_API_KEY"],
+    ["https://router.flatkey.ai.attacker.example/v1", null],
+    ["https://router.flatkey.ai@evil.example/v1", null],
+    ["https://evil.example/router.flatkey.ai/v1", null],
+  ])("resolves Flatkey installer credentials for %s", (url, expected) => {
+    expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
+    expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
+  });
   it.each([
     [
       "https://user:pass@api.cheaperinference.com:443/v1",
