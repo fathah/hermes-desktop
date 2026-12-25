@@ -31,6 +31,7 @@ import {
 // circular import via `model-discovery → config → ...`).
 import { PROVIDER_BASE_URLS } from "./provider-registry";
 import { normalizeModelEndpointUrl } from "../shared/model-endpoint";
+import { expectedEnvKeyForUrl } from "../shared/url-key-map";
 import {
   currentMiniMaxChoices,
   MINIMAX_OAUTH_MODELS,
@@ -460,6 +461,17 @@ function authHeaders(provider: string, apiKey: string): Record<string, string> {
   return { Authorization: `Bearer ${apiKey}` };
 }
 
+/** Fixed app name for TrustedRouter's usage attribution; no other provider gets it. */
+function appTitleHeaders(
+  provider: string,
+  baseUrl: string,
+): Record<string, string> {
+  return provider === "trustedrouter" ||
+    expectedEnvKeyForUrl(baseUrl) === "TRUSTEDROUTER_API_KEY"
+    ? { "X-Title": "Hermes One" }
+    : {};
+}
+
 function isLoopbackBaseUrl(baseUrl: string): boolean {
   try {
     const host = new URL(baseUrl).hostname.toLowerCase();
@@ -646,7 +658,10 @@ async function fetchAndCacheModels(
   apiKey: string,
 ): Promise<FetchModelsResult> {
   const url = buildUrl(baseUrl);
-  const headers = authHeaders(lowerProvider, apiKey);
+  const headers = {
+    ...authHeaders(lowerProvider, apiKey),
+    ...appTitleHeaders(lowerProvider, baseUrl),
+  };
   const result = await fetchModelsHttp(url, headers, 10_000);
   if (result.reachable) {
     setCache(lowerProvider, baseUrl, result.models);

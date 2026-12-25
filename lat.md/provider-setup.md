@@ -317,7 +317,7 @@ Opper CLI fallback accepts the selected profile's enumerated vault key without w
 
 TrustedRouter is available as a remote OpenAI-compatible preset, with a dedicated API-key field. It is a router that serves models from many vendors behind one key.
 
-The desktop stores the model as `custom` at `https://api.trustedrouter.com/v1`. Setup, the provider picker, installer readiness and key lookup use `TRUSTEDROUTER_API_KEY`, which matches the name Hermes Agent derives from the endpoint host. Model ids are vendor-prefixed, such as `deepseek/deepseek-v4-flash`; with a saved key the model field lists the live `/v1/models` catalogue, and any id can also be typed.
+The desktop stores the model as `custom` at `https://api.trustedrouter.com/v1`. Setup, the provider picker, installer readiness and key lookup use `TRUSTEDROUTER_API_KEY`, which matches the name Hermes Agent derives from the endpoint host. Model ids are vendor-prefixed, such as `deepseek/deepseek-v4-flash`; with a saved key the model field lists the live `/v1/models` catalogue, and any id can also be typed. That catalogue request sends the fixed app name `X-Title: Hermes One`; no other provider receives it.
 
 ### Credential host boundary
 

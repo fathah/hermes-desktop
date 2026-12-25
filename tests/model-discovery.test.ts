@@ -83,7 +83,9 @@ describe("model-discovery", () => {
   });
 
   it("reads model ids and context lengths from a TrustedRouter-shaped catalogue", async () => {
-    server = http.createServer((_req, res) => {
+    const titles: unknown[] = [];
+    server = http.createServer((req, res) => {
+      titles.push(req.headers["x-title"]);
       res.end(
         JSON.stringify({
           object: "list",
@@ -129,6 +131,10 @@ describe("model-discovery", () => {
         undefined,
       ),
     ).resolves.toBe(1048576);
+
+    // Only TrustedRouter gets the app name.
+    await discoverProviderModels("custom", baseUrl, "sk-explicit", undefined);
+    expect(titles).toEqual(["Hermes One", undefined]);
   });
 
   it.each([4096, undefined])(
