@@ -780,4 +780,171 @@ describe("model-discovery", () => {
     );
     expect(ctx).toBeNull();
   });
+
+  it("scopes cached models and context windows per API key and clears access on key removal", async () => {
+    let calls = 0;
+    server = http.createServer((req, res) => {
+      calls++;
+      const auth = String(req.headers["authorization"] || "");
+      res.writeHead(200, { "Content-Type": "application/json" });
+      if (auth === "Bearer sk-team-a") {
+        res.end(
+          JSON.stringify({
+            data: [{ id: "gpt-5.4-mini", context_length: 128000 }],
+          }),
+        );
+        return;
+      }
+      res.end(
+        JSON.stringify({
+          data: [
+            { id: "claude-sonnet-4-6", context_length: 200000 },
+            { id: "gpt-5.4-mini", context_length: 256000 },
+          ],
+        }),
+      );
+    });
+    await listen();
+
+    const { discoverProviderModels, getModelContextWindow } =
+      await loadDiscovery();
+
+    const firstA = await discoverProviderModels(
+      "openrouter",
+      baseUrl,
+      "sk-team-a",
+      undefined,
+    );
+    expect(firstA.models).toEqual(["gpt-5.4-mini"]);
+    expect(firstA.cached).toBe(false);
+    expect(
+      await getModelContextWindow(
+        "openrouter",
+        "gpt-5.4-mini",
+        baseUrl,
+        "sk-team-a",
+        undefined,
+      ),
+    ).toBe(128000);
+    expect(calls).toBe(1);
+
+    // Rotating to a second API key on the same endpoint must not serve Team A's catalog.
+    const firstB = await discoverProviderModels(
+      "openrouter",
+      baseUrl,
+      "sk-team-b",
+      undefined,
+    );
+    expect(firstB.models).toEqual(["claude-sonnet-4-6", "gpt-5.4-mini"]);
+    expect(firstB.cached).toBe(false);
+    expect(
+      await getModelContextWindow(
+        "openrouter",
+        "gpt-5.4-mini",
+        baseUrl,
+        "sk-team-b",
+        undefined,
+      ),
+    ).toBe(256000);
+    expect(calls).toBe(2);
+
+    // Subsequent lookup with Team A's key still hits Team A's warm cache entry.
+    const secondA = await discoverProviderModels(
+      "openrouter",
+      baseUrl,
+      "sk-team-a",
+      undefined,
+    );
+    expect(secondA.cached).toBe(true);
+    expect(secondA.models).toEqual(["gpt-5.4-mini"]);
+    expect(calls).toBe(2);
+
+    // When no key is present in .env or override, getModelContextWindow returns null
+    // instead of leaking a warm context window from an earlier credential.
+    expect(
+      await getModelContextWindow(
+        "openrouter",
+        "gpt-5.4-mini",
+        baseUrl,
+        undefined,
+        undefined,
+      ),
+    ).toBeNull();
+  });
+
+  it("does not negatively cache HTTP 4xx/5xx, 3xx redirects, or malformed JSON responses", async () => {
+    let calls = 0;
+    server = http.createServer((_req, res) => {
+      calls++;
+      if (calls === 1) {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "invalid_api_key" }));
+        return;
+      }
+      if (calls === 2) {
+        res.writeHead(302, { Location: "https://example.com/login" });
+        res.end();
+        return;
+      }
+      if (calls === 3) {
+        res.writeHead(200, { "Content-Type": "text/html" });
+        res.end("<html>gateway warming up</html>");
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          data: [{ id: "deepseek-flash", context_length: 131072 }],
+        }),
+      );
+    });
+    await listen();
+
+    const { discoverProviderModels, getModelContextWindow } =
+      await loadDiscovery();
+
+    // Attempts 1–3 fail upstream (401, 302, malformed HTML) and must NOT poison _cache.
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const failed = await discoverProviderModels(
+        "custom",
+        baseUrl,
+        "sk-transient",
+        undefined,
+      );
+      expect(failed).toEqual({ models: [], status: "ok", cached: false });
+      expect(calls).toBe(attempt);
+    }
+
+    // Attempt 4 with the same key immediately re-fetches and caches the valid 200 catalog.
+    const recovered = await discoverProviderModels(
+      "custom",
+      baseUrl,
+      "sk-transient",
+      undefined,
+    );
+    expect(recovered).toEqual({
+      models: ["deepseek-flash"],
+      status: "ok",
+      cached: false,
+    });
+    expect(calls).toBe(4);
+
+    const warm = await discoverProviderModels(
+      "custom",
+      baseUrl,
+      "sk-transient",
+      undefined,
+    );
+    expect(warm.cached).toBe(true);
+    expect(
+      await getModelContextWindow(
+        "custom",
+        "deepseek-flash",
+        baseUrl,
+        "sk-transient",
+        undefined,
+      ),
+    ).toBe(131072);
+    expect(calls).toBe(4);
+  });
 });

@@ -39,6 +39,7 @@ export default {
     requesty: "Requesty",
     api_route: "API Route",
     cheaperinference: "Cheaper Inference",
+    xindu: "Xindu",
     mistral: "Mistral",
     aimlapi: "AIML API",
   },

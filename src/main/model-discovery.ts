@@ -13,6 +13,7 @@
  */
 import http from "http";
 import https from "https";
+import { createHash } from "crypto";
 import { URL } from "url";
 import { execFile } from "child_process";
 import { existsSync, readFileSync } from "fs";
@@ -279,6 +280,11 @@ const LOCAL_NO_KEY_PROVIDERS = new Set([
   "llamacpp",
 ]);
 
+function credentialScope(apiKey: string): string {
+  if (!apiKey) return "";
+  return createHash("sha256").update(apiKey).digest("hex").slice(0, 16);
+}
+
 function cacheKey(provider: string, baseUrl: string, scope = ""): string {
   if (scope)
     return JSON.stringify([
@@ -440,9 +446,23 @@ function buildUrl(base: string): string {
   return `${trimmed}/models`;
 }
 
+function hasCatalogShape(body: string): boolean {
+  let json: unknown;
+  try {
+    json = JSON.parse(body);
+  } catch {
+    return false;
+  }
+  if (!json || typeof json !== "object") return false;
+  const j = json as DiscoveryRawResponse;
+  return Array.isArray(j.data) || Array.isArray(j.models);
+}
+
 interface FetchModelsResult {
   models: string[];
   reachable: boolean;
+  /** True only when upstream returned HTTP 2xx with a valid models/data array. */
+  cacheable: boolean;
   /** Per-model context-window sizes parsed from the response, when present. */
   contextLengths?: Record<string, number>;
 }
@@ -479,7 +499,7 @@ function fetchModelsHttp(
     try {
       u = new URL(url);
     } catch {
-      resolve({ models: [], reachable: false });
+      resolve({ models: [], reachable: false, cacheable: false });
       return;
     }
     const mod = u.protocol === "https:" ? https : http;
@@ -494,9 +514,9 @@ function fetchModelsHttp(
         timeout: timeoutMs,
       },
       (res) => {
-        if (!res.statusCode || res.statusCode >= 400) {
+        if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
           res.resume();
-          resolve({ models: [], reachable: true });
+          resolve({ models: [], reachable: true, cacheable: false });
           return;
         }
         let body = "";
@@ -508,16 +528,21 @@ function fetchModelsHttp(
           resolve({
             models: parseModelIds(body),
             reachable: true,
+            cacheable: hasCatalogShape(body),
             contextLengths: parseModelContextLengths(body),
           }),
         );
-        res.on("error", () => resolve({ models: [], reachable: false }));
+        res.on("error", () =>
+          resolve({ models: [], reachable: false, cacheable: false }),
+        );
       },
     );
-    req.on("error", () => resolve({ models: [], reachable: false }));
+    req.on("error", () =>
+      resolve({ models: [], reachable: false, cacheable: false }),
+    );
     req.on("timeout", () => {
       req.destroy();
-      resolve({ models: [], reachable: false });
+      resolve({ models: [], reachable: false, cacheable: false });
     });
     req.end();
   });
@@ -619,8 +644,11 @@ export async function discoverProviderModels(
     return { models: [], status: "no-key", cached: false };
   }
 
-  // A warm catalog can outlive a removed provider key.
-  const cached = fromCache(lowerProvider, baseUrl);
+  // Scope the HTTP catalog cache by a fingerprint of the active API key so
+  // rotating credentials or switching profiles with different keys never
+  // serves a stale model list, and a removed key falls out immediately.
+  const scope = credentialScope(apiKey);
+  const cached = fromCache(lowerProvider, baseUrl, scope);
   if (cached) return { models: cached, status: "ok", cached: true };
 
   const result = await fetchAndCacheModels(lowerProvider, baseUrl, apiKey);
@@ -633,12 +661,11 @@ export async function discoverProviderModels(
 /**
  * Fetch a provider's `/models` over HTTP and populate BOTH caches together.
  *
- * `_ctxCache` is always written when the endpoint is reachable — even when no
- * model advertises a `context_length` (OpenAI, DeepSeek) — so an empty map
- * doubles as a "already fetched, none advertised" marker. That lets
- * `getModelContextWindow` tell a genuine miss (don't re-fetch) from a
- * never-fetched key, which is what was broken when the model picker had
- * already populated `_cache` but not `_ctxCache` (issue #597 PR review).
+ * `_ctxCache` is written whenever the endpoint returns a valid 2xx catalog —
+ * even when no model advertises a `context_length` (OpenAI, DeepSeek) — so an
+ * empty map doubles as an "already fetched, none advertised" marker. Non-2xx
+ * HTTP errors, redirects, and malformed bodies are not cached so transient
+ * failures or key fixes recover immediately instead of waiting out the TTL.
  */
 async function fetchAndCacheModels(
   lowerProvider: string,
@@ -647,11 +674,12 @@ async function fetchAndCacheModels(
 ): Promise<FetchModelsResult> {
   const url = buildUrl(baseUrl);
   const headers = authHeaders(lowerProvider, apiKey);
+  const scope = credentialScope(apiKey);
   const result = await fetchModelsHttp(url, headers, 10_000);
-  if (result.reachable) {
-    setCache(lowerProvider, baseUrl, result.models);
+  if (result.cacheable) {
+    setCache(lowerProvider, baseUrl, result.models, scope);
     _ctxCache.set(
-      cacheKey(lowerProvider, baseUrl),
+      cacheKey(lowerProvider, baseUrl, scope),
       result.contextLengths ?? {},
     );
   }
@@ -704,20 +732,7 @@ export async function getModelContextWindow(
   const explicitBase = (baseUrlOverride || "").trim().replace(/\/+$/, "");
   const baseUrl = explicitBase || canonicalBaseUrl(lowerProvider) || "";
   if (!baseUrl) return null;
-  const key = cacheKey(lowerProvider, baseUrl);
 
-  const readCtx = (): number | null => _ctxCache.get(key)?.[modelId] ?? null;
-
-  // Context metadata and negative lookups belong to the same catalogue
-  // generation as the model IDs. Neither can outlive its five-minute TTL.
-  if (fromCache(lowerProvider, baseUrl) !== null && _ctxCache.has(key)) {
-    return readCtx();
-  }
-  _ctxCache.delete(key);
-
-  // Not fetched yet (e.g. the model picker primed `_cache` but never the ctx
-  // map). Fetch directly here rather than via `discoverProviderModels`, whose
-  // `_cache`-hit early-return would skip the ctx fetch entirely.
   const apiKey =
     (apiKeyOverride || "").trim() ||
     envApiKeyFor(lowerProvider, baseUrl, profile);
@@ -726,6 +741,21 @@ export async function getModelContextWindow(
     (lowerProvider === "custom" && isLoopbackBaseUrl(baseUrl));
   if (!apiKey && !canDiscoverWithoutKey) return null;
 
+  const scope = credentialScope(apiKey);
+  const key = cacheKey(lowerProvider, baseUrl, scope);
+
+  const readCtx = (): number | null => _ctxCache.get(key)?.[modelId] ?? null;
+
+  // Context metadata and negative lookups belong to the same catalogue
+  // generation as the model IDs. Neither can outlive its five-minute TTL.
+  if (fromCache(lowerProvider, baseUrl, scope) !== null && _ctxCache.has(key)) {
+    return readCtx();
+  }
+  _ctxCache.delete(key);
+
+  // Not fetched yet (e.g. the model picker primed `_cache` but never the ctx
+  // map). Fetch directly here rather than via `discoverProviderModels`, whose
+  // `_cache`-hit early-return would skip the ctx fetch entirely.
   await fetchAndCacheModels(lowerProvider, baseUrl, apiKey);
   return readCtx();
 }

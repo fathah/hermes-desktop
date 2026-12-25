@@ -140,6 +140,26 @@ describe("URL_KEY_MAP", () => {
       );
     },
   );
+  // @lat: [[provider-setup#Xindu provider preset#Credential host boundary]]
+  it.each([
+    ["https://xindu.xyz/v1", true],
+    ["https://XINDU.XYZ:443/v1", true],
+    ["xindu.xyz/v1", true],
+    ["https://xindu.xyz.:443/v1", true],
+    ["https://openai.com:password@xindu.xyz/v1", true],
+    ["https://xindu.xyz/v1/api.openai.com", true],
+    ["https://xindu.xyz:443@evil.example/v1", false],
+    ["https://xindu.xyz.attacker.example/v1", false],
+    ["https://evil.example/xindu.xyz/v1", false],
+    ["https://www.xindu.xyz/v1", false],
+    ["ftp://xindu.xyz/v1", false],
+  ])("resolves Xindu credentials only for its HTTP host %s", (url, known) => {
+    expect(expectedEnvKeyForUrl(url)).toBe(
+      known ? "XINDU_API_KEY" : CUSTOM_API_KEY_ENV,
+    );
+    expect(isKnownProviderUrl(url)).toBe(known);
+    expect(hostDerivedEnvKeyForUrl(url)).toBe(known ? "XINDU_API_KEY" : null);
+  });
   // @lat: [[provider-setup#Cheaper Inference provider preset#Credential host boundary]]
   it.each([
     ["https://user:pass@api.cheaperinference.com:443/v1", true],
@@ -241,6 +261,7 @@ describe("URL_KEY_MAP", () => {
       "https://api.cheaperinference.com/v1": "CHEAPERINFERENCE_API_KEY",
       "https://api.opper.ai/v3/compat": "OPPER_API_KEY",
       "https://aistupidlevel.info/v1": "AISTUPIDLEVEL_API_KEY",
+      "https://xindu.xyz/v1": "XINDU_API_KEY",
     };
     for (const [url, envKey] of Object.entries(expected)) {
       expect(expectedEnvKeyForUrl(url)).toBe(envKey);

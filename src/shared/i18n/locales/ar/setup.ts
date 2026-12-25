@@ -34,6 +34,7 @@ export default {
     standardcompute: "Standard Compute",
     runcrate: "Runcrate",
     aistupidlevel: "AI Stupid Level",
+    xindu: "Xindu",
     mistral: "Mistral",
     aimlapi: "AIML API",
   },

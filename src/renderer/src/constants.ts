@@ -102,6 +102,7 @@ export const PROVIDERS = {
     cheaperinference: "Cheaper Inference",
     opper: "Opper",
     aistupidlevel: "AI Stupid Level",
+    xindu: "Xindu",
     openrouter: "constants.openrouterName",
     aimlapi: "constants.aimlapiName",
     anthropic: "constants.anthropicName",
@@ -371,6 +372,7 @@ export interface LocalPreset {
   baseUrl: string;
   group: "local" | "remote";
   envKey?: string;
+  url?: string;
 }
 
 // Card grid for the Providers tab's model-provider picker (a friendlier
@@ -434,6 +436,7 @@ export const OPENAI_COMPATIBLE_BASE_URLS: Record<string, string> = {
   cheaperinference: "https://api.cheaperinference.com/v1",
   opper: "https://api.opper.ai/v3/compat",
   aistupidlevel: "https://aistupidlevel.info/v1",
+  xindu: "https://xindu.xyz/v1",
   perplexity: "https://api.perplexity.ai",
   lmstudio: "http://localhost:1234/v1",
   atomicchat: "http://localhost:1337/v1",
@@ -610,6 +613,14 @@ export const LOCAL_PRESETS: LocalPreset[] = [
     envKey: "AISTUPIDLEVEL_API_KEY",
   },
   {
+    id: "xindu",
+    name: "constants.xindu",
+    baseUrl: "https://xindu.xyz/v1",
+    group: "remote",
+    envKey: "XINDU_API_KEY",
+    url: "https://xindu.xyz",
+  },
+  {
     id: "mistral",
     name: "constants.mistral",
     baseUrl: "https://api.mistral.ai/v1",
@@ -730,6 +741,19 @@ export function providerNameForEnvKey(envKey: string): string | null {
       : r.provider;
   if (!brand || brand === "custom") return null;
   return PROVIDERS.labels[brand] ?? null;
+}
+
+/**
+ * Direct URL where users can create or manage an API key for `envKey`, derived
+ * from `PROVIDERS.setup` and `LOCAL_PRESETS`. Returns null when no key URL is
+ * registered for that variable.
+ */
+export function providerKeyUrlForEnvKey(envKey: string): string | null {
+  if (!envKey) return null;
+  const setup = PROVIDERS.setup.find((p) => p.envKey === envKey && p.url);
+  if (setup?.url) return setup.url;
+  const preset = LOCAL_PRESETS.find((p) => p.envKey === envKey && p.url);
+  return preset?.url ?? null;
 }
 
 export function providerRouteForEnvKey(envKey: string): {
@@ -1030,6 +1054,12 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
         label: "constants.aistupidlevelApiKey",
         type: "password",
         hint: "constants.aistupidlevelHint",
+      },
+      {
+        key: "XINDU_API_KEY",
+        label: "constants.xinduApiKey",
+        type: "password",
+        hint: "constants.xinduHint",
       },
       {
         key: "MISTRAL_API_KEY",
