@@ -27,11 +27,13 @@ describe("remote session REST bridge", () => {
   let server: http.Server;
   let baseUrl = "";
   let historyToolCalls: unknown;
+  let historySearchText: string;
   const requests: RecordedRequest[] = [];
 
   beforeEach(async () => {
     requests.length = 0;
     historyToolCalls = null;
+    historySearchText = "Thinking aloud";
     requestRemoteOAuthJson.mockReset();
     server = http.createServer((req, res) => {
       const chunks: Buffer[] = [];
@@ -159,7 +161,7 @@ describe("remote session REST bridge", () => {
                 {
                   id: 2,
                   role: "assistant",
-                  content: "Thinking aloud",
+                  content: historySearchText,
                   timestamp: 11,
                   reasoning: "I should call the image skill.",
                   tool_calls: JSON.stringify([
@@ -703,6 +705,20 @@ describe("remote session REST bridge", () => {
         snippet: "<<Thinking aloud>>",
       },
     ]);
+  });
+
+  // @lat: [[sidebar-navigation#Full-list modal#Remote transcript search excerpts]]
+  it("includes a late transcript match in the remote search snippet", async () => {
+    historySearchText =
+      "Earlier context. ".repeat(40) +
+      "QA-ORBIT-27 is ready." +
+      " Later context.".repeat(60);
+
+    const results = await remoteSearchSessions(config(), "qa-orbit-27");
+
+    expect(results).toHaveLength(1);
+    expect(results[0].snippet).toContain("<<QA-ORBIT-27>> is ready.");
+    expect(results[0].snippet.length).toBeLessThanOrEqual(500);
   });
 
   it("sends title updates and deletes to the remote backend", async () => {

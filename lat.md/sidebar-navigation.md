@@ -166,6 +166,12 @@ The modal in [[src/renderer/src/screens/Layout/Layout.tsx#Layout]] renders [[src
 
 The full list defaults to **Chats**, with **Automations** and **All** as type choices, plus a multi-select source menu. [[src/renderer/src/screens/Sessions/Sessions.tsx#sessionCategoryForSource]] classifies automation-like sources from metadata, and [[src/renderer/src/screens/Sessions/Sessions.tsx#matchesSessionFilters]] applies type and selected-source filters to both cached rows and full-text results. Both selections persist locally, source badges remain visible, and [[src/renderer/src/screens/Sessions/Sessions.filters.test.ts]] locks the metadata-only mapping.
 
+### Remote transcript search excerpts
+
+If the remote search endpoint misses a match and the desktop finds it in a recent transcript, the result shows a bounded excerpt around the highlighted match.
+
+[[tests/remote-sessions.test.ts]] verifies that a term beyond the first 500 characters still appears highlighted in the search result.
+
 ## Profile switch and active chat
 
 The footer profile control keeps the selected shell profile aligned with the visible chat run, while preserving older conversations under their original profiles.
