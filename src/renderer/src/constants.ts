@@ -101,6 +101,7 @@ export const PROVIDERS = {
     runcrate: "Runcrate",
     cheaperinference: "Cheaper Inference",
     opper: "Opper",
+    trustedrouter: "TrustedRouter",
     aistupidlevel: "AI Stupid Level",
     openrouter: "constants.openrouterName",
     aimlapi: "constants.aimlapiName",
@@ -433,6 +434,7 @@ export const OPENAI_COMPATIBLE_BASE_URLS: Record<string, string> = {
   runcrate: "https://api.runcrate.ai/v1",
   cheaperinference: "https://api.cheaperinference.com/v1",
   opper: "https://api.opper.ai/v3/compat",
+  trustedrouter: "https://api.trustedrouter.com/v1",
   aistupidlevel: "https://aistupidlevel.info/v1",
   perplexity: "https://api.perplexity.ai",
   lmstudio: "http://localhost:1234/v1",
@@ -601,6 +603,13 @@ export const LOCAL_PRESETS: LocalPreset[] = [
     baseUrl: "https://api.opper.ai/v3/compat",
     group: "remote",
     envKey: "OPPER_API_KEY",
+  },
+  {
+    id: "trustedrouter",
+    name: "constants.trustedrouter",
+    baseUrl: "https://api.trustedrouter.com/v1",
+    group: "remote",
+    envKey: "TRUSTEDROUTER_API_KEY",
   },
   {
     id: "aistupidlevel",
@@ -1024,6 +1033,12 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
         label: "constants.opperApiKey",
         type: "password",
         hint: "constants.opperHint",
+      },
+      {
+        key: "TRUSTEDROUTER_API_KEY",
+        label: "constants.trustedrouterApiKey",
+        type: "password",
+        hint: "constants.trustedrouterHint",
       },
       {
         key: "AISTUPIDLEVEL_API_KEY",

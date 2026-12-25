@@ -44,6 +44,7 @@ export default {
   novita: "NovitaAI",
   requesty: "Requesty",
   opper: "Opper",
+  trustedrouter: "TrustedRouter",
   api_route: "API Route",
   martllm: "MartLLM",
   standardcompute: "Standard Compute",
@@ -123,6 +124,8 @@ export default {
   requestyHint: "OpenAI-compatible multi-model gateway",
   opperApiKey: "Opper API Key",
   opperHint: "OpenAI-compatible multi-model gateway",
+  trustedrouterApiKey: "TrustedRouter API Key",
+  trustedrouterHint: "OpenAI-compatible multi-model gateway",
   cheaperinferenceApiKey: "Cheaper Inference API Key",
   cheaperinferenceHint:
     "GPT, Claude, Gemini & open models via Cheaper Inference. Each model costs 15–60% less than the list price of its lab.",

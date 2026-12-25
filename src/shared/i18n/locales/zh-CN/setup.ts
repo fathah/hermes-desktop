@@ -24,6 +24,7 @@ export default {
     cerebras: "Cerebras",
     requesty: "Requesty",
     opper: "Opper",
+    trustedrouter: "TrustedRouter",
     api_route: "API Route",
     martllm: "MartLLM",
     standardcompute: "Standard Compute",

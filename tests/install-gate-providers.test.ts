@@ -170,6 +170,30 @@ describe("expectedEnvKeyForModel — URL fallback for custom/auto providers", ()
   );
 
   it.each([
+    ["https://user:pass@api.trustedrouter.com:443/v1", "TRUSTEDROUTER_API_KEY"],
+    ["https://API.TRUSTEDROUTER.COM:443/v1", "TRUSTEDROUTER_API_KEY"],
+    [
+      "https://openai.com:password@api.trustedrouter.com/v1",
+      "TRUSTEDROUTER_API_KEY",
+    ],
+    [
+      "https://api.trustedrouter.com/v1/api.openai.com",
+      "TRUSTEDROUTER_API_KEY",
+    ],
+    [
+      "https://api.trustedrouter.com/api.deepseek.com/v1",
+      "TRUSTEDROUTER_API_KEY",
+    ],
+    ["https://api.trustedrouter.com:443@evil.example/v1", null],
+    ["https://user:pass@api.trustedrouter.com.attacker.example/v1", null],
+  ])(
+    "uses the parsed TrustedRouter hostname for installer readiness %s",
+    (url, expected) => {
+      expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
+    },
+  );
+
+  it.each([
     ["https://user:pass@router.requesty.ai:443/v1", "REQUESTY_API_KEY"],
     ["https://ROUTER.EU.REQUESTY.AI:443/v1", "REQUESTY_API_KEY"],
     ["https://openai.com:password@router.requesty.ai/v1", "REQUESTY_API_KEY"],

@@ -82,6 +82,55 @@ describe("model-discovery", () => {
     expect(result.models).toEqual(["alpha", "beta", "gamma"]);
   });
 
+  it("reads model ids and context lengths from a TrustedRouter-shaped catalogue", async () => {
+    server = http.createServer((_req, res) => {
+      res.end(
+        JSON.stringify({
+          object: "list",
+          data: [
+            {
+              id: "z-ai/glm-5.4",
+              name: "Z.ai: GLM 5.4",
+              context_length: 1048576,
+              trustedrouter: { supports_chat: true },
+            },
+            {
+              id: "deepseek/deepseek-v4-flash",
+              name: "DeepSeek: DeepSeek V4 Flash 0423",
+              context_length: 1048576,
+              trustedrouter: { supports_chat: true },
+            },
+          ],
+        }),
+      );
+    });
+    await listen();
+
+    const { discoverProviderModels, getModelContextWindow } =
+      await loadDiscovery();
+    const result = await discoverProviderModels(
+      "trustedrouter",
+      baseUrl,
+      "sk-explicit",
+      undefined,
+    );
+
+    expect(result.status).toBe("ok");
+    expect(result.models).toEqual([
+      "deepseek/deepseek-v4-flash",
+      "z-ai/glm-5.4",
+    ]);
+    await expect(
+      getModelContextWindow(
+        "trustedrouter",
+        "z-ai/glm-5.4",
+        baseUrl,
+        "sk-explicit",
+        undefined,
+      ),
+    ).resolves.toBe(1048576);
+  });
+
   it.each([4096, undefined])(
     "refreshes expired context metadata initially %s",
     async (initial) => {

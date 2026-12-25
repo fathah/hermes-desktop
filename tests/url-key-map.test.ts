@@ -191,6 +191,33 @@ describe("URL_KEY_MAP", () => {
     },
   );
 
+  // @lat: [[provider-setup#TrustedRouter provider preset#Credential host boundary]]
+  it.each([
+    ["https://user:pass@api.trustedrouter.com:443/v1", true],
+    ["https://API.TRUSTEDROUTER.COM:443/v1", true],
+    ["api.trustedrouter.com/v1", true],
+    ["https://api.trustedrouter.com.:443/v1", true],
+    ["https://openai.com:password@api.trustedrouter.com/v1", true],
+    ["https://api.trustedrouter.com/v1/api.openai.com", true],
+    ["https://api.trustedrouter.com/api.deepseek.com/v1", true],
+    ["https://api.trustedrouter.com:443@evil.example/v1", false],
+    ["https://user:pass@api.trustedrouter.com.attacker.example/v1", false],
+    ["https://evil.example/api.trustedrouter.com/v1", false],
+    ["https://nottrustedrouter.com/v1", false],
+    ["ftp://api.trustedrouter.com/v1", false],
+  ])(
+    "resolves TrustedRouter credentials only for the parsed HTTP host %s",
+    (url, known) => {
+      expect(expectedEnvKeyForUrl(url)).toBe(
+        known ? "TRUSTEDROUTER_API_KEY" : CUSTOM_API_KEY_ENV,
+      );
+      expect(isKnownProviderUrl(url)).toBe(known);
+      expect(hostDerivedEnvKeyForUrl(url)).toBe(
+        known ? "TRUSTEDROUTER_API_KEY" : null,
+      );
+    },
+  );
+
   // @lat: [[provider-setup#Requesty provider preset#Credential host boundary]]
   it.each([
     ["https://user:pass@router.requesty.ai:443/v1", true],
@@ -240,6 +267,7 @@ describe("URL_KEY_MAP", () => {
       "https://router.eu.requesty.ai/v1": "REQUESTY_API_KEY",
       "https://api.cheaperinference.com/v1": "CHEAPERINFERENCE_API_KEY",
       "https://api.opper.ai/v3/compat": "OPPER_API_KEY",
+      "https://api.trustedrouter.com/v1": "TRUSTEDROUTER_API_KEY",
       "https://aistupidlevel.info/v1": "AISTUPIDLEVEL_API_KEY",
     };
     for (const [url, envKey] of Object.entries(expected)) {
