@@ -128,6 +128,18 @@ describe("expectedEnvKeyForModel — URL fallback for custom/auto providers", ()
       expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
     },
   );
+  // @lat: [[provider-setup#DropRouter provider preset#Installer readiness]]
+  it.each([
+    ["https://droprouter.com/v1", "DROPROUTER_API_KEY"],
+    ["https://openai.com:password@droprouter.com:443/v1", "DROPROUTER_API_KEY"],
+    ["https://DROPROUTER.COM/v1", "DROPROUTER_API_KEY"],
+    ["https://droprouter.com.attacker.example/v1", null],
+    ["https://droprouter.com@evil.example/v1", null],
+    ["https://evil.example/droprouter.com/v1", null],
+  ])("resolves DropRouter installer credentials for %s", (url, expected) => {
+    expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
+    expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
+  });
   it.each([
     [
       "https://user:pass@api.cheaperinference.com:443/v1",

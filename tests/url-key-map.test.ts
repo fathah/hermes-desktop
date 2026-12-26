@@ -140,6 +140,31 @@ describe("URL_KEY_MAP", () => {
       );
     },
   );
+  // @lat: [[provider-setup#DropRouter provider preset#Credential host boundary]]
+  it.each([
+    ["https://droprouter.com/v1", true],
+    ["https://DROPROUTER.COM:443/v1", true],
+    ["droprouter.com/v1", true],
+    ["https://droprouter.com.:443/v1", true],
+    ["https://openai.com:password@droprouter.com/v1", true],
+    ["https://droprouter.com/v1/api.openai.com", true],
+    ["https://droprouter.com:443@evil.example/v1", false],
+    ["https://droprouter.com.attacker.example/v1", false],
+    ["https://evil.example/droprouter.com/v1", false],
+    ["https://www.droprouter.com/v1", false],
+    ["ftp://droprouter.com/v1", false],
+  ])(
+    "resolves DropRouter credentials only for its HTTP host %s",
+    (url, known) => {
+      expect(expectedEnvKeyForUrl(url)).toBe(
+        known ? "DROPROUTER_API_KEY" : CUSTOM_API_KEY_ENV,
+      );
+      expect(isKnownProviderUrl(url)).toBe(known);
+      expect(hostDerivedEnvKeyForUrl(url)).toBe(
+        known ? "DROPROUTER_API_KEY" : null,
+      );
+    },
+  );
   // @lat: [[provider-setup#Cheaper Inference provider preset#Credential host boundary]]
   it.each([
     ["https://user:pass@api.cheaperinference.com:443/v1", true],
@@ -241,6 +266,7 @@ describe("URL_KEY_MAP", () => {
       "https://api.cheaperinference.com/v1": "CHEAPERINFERENCE_API_KEY",
       "https://api.opper.ai/v3/compat": "OPPER_API_KEY",
       "https://aistupidlevel.info/v1": "AISTUPIDLEVEL_API_KEY",
+      "https://droprouter.com/v1": "DROPROUTER_API_KEY",
     };
     for (const [url, envKey] of Object.entries(expected)) {
       expect(expectedEnvKeyForUrl(url)).toBe(envKey);
