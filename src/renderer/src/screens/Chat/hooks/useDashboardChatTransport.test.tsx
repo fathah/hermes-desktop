@@ -74,6 +74,9 @@ vi.mock("../dashboardGatewayClient", async (importOriginal) => {
 });
 
 interface HarnessApi {
+  getConfiguredReasoningEffort?: () => Promise<ReasoningEffort | undefined>;
+
+  effectiveReasoningEffort?: ReasoningEffort;
   isLoading?: boolean;
   agentQueueHeld?: boolean;
   enqueueOnAgent?: ReturnType<
@@ -180,6 +183,7 @@ function Harness({
   connectionId,
   connectionRevision,
   hermesSessionId = null,
+  modelBaseUrl,
   profile,
   reasoningEffort,
   fallbackOnUnavailable = false,
@@ -193,6 +197,7 @@ function Harness({
   connectionId?: string;
   connectionRevision?: number;
   hermesSessionId?: string | null;
+  modelBaseUrl?: string;
   profile?: string;
   reasoningEffort?: ReasoningEffort;
   fallbackOnUnavailable?: boolean;
@@ -230,6 +235,7 @@ function Harness({
     hermesSessionId,
     messagesRef,
     model,
+    modelBaseUrl,
     profile,
     provider,
     reasoningEffort,
@@ -250,6 +256,8 @@ function Harness({
     Object.assign(api, {
       isLoading,
       agentQueue: transport.agentQueue,
+      getConfiguredReasoningEffort: transport.getConfiguredReasoningEffort,
+      effectiveReasoningEffort: transport.effectiveReasoningEffort,
       enqueueOnAgent: transport.enqueueOnAgent,
       agentQueueHeld: transport.agentQueueHeld,
       activeTurnRef,
@@ -278,6 +286,8 @@ function Harness({
     transport.respondClarify,
     transport.abort,
     transport.agentQueue,
+    transport.getConfiguredReasoningEffort,
+    transport.effectiveReasoningEffort,
     transport.enqueueOnAgent,
     transport.agentQueueHeld,
     transport.execSlash,
@@ -308,6 +318,71 @@ describe("useDashboardChatTransport recovery", () => {
       },
     });
   });
+
+  it("reads configured model reasoning without creating a session", async () => {
+    dashboardMock.request.mockImplementation(async (method) => {
+      if (method === "model.options")
+        return {
+          providers: [
+            {
+              slug: "bad-provider",
+              models: ["bad-model"],
+              capabilities: {
+                "bad-model": { reasoning: true, configured_effort: "low" },
+              },
+            },
+          ],
+        };
+      return {};
+    });
+    const api: HarnessApi = {};
+    render(<Harness api={api} />);
+    expect(await api.getConfiguredReasoningEffort!()).toBe("low");
+    expect(dashboardMock.request.mock.calls.map(([method]) => method)).toEqual([
+      "model.options",
+    ]);
+  });
+
+  it.each([
+    {
+      caps: { reasoning: true, configured_effort: "medium" },
+      expected: "medium",
+    },
+    { caps: { reasoning: true, configured_effort: "none" }, expected: "none" },
+    { caps: { reasoning: true }, expected: undefined },
+    { caps: undefined, expected: undefined },
+    {
+      caps: { reasoning: false, configured_effort: "high" },
+      expected: undefined,
+    },
+    {
+      caps: { reasoning: true, configured_effort: "unknown" },
+      expected: undefined,
+    },
+  ])(
+    "reads only supported configured reasoning: $expected ($caps)",
+    async ({ caps, expected }) => {
+      dashboardMock.request.mockResolvedValue({
+        providers: [
+          {
+            slug: "other-provider",
+            models: ["bad-model"],
+            capabilities: {
+              "bad-model": { reasoning: true, configured_effort: "high" },
+            },
+          },
+          {
+            slug: "bad-provider",
+            models: ["bad-model"],
+            capabilities: caps ? { "bad-model": caps } : undefined,
+          },
+        ],
+      });
+      const api: HarnessApi = {};
+      render(<Harness api={api} />);
+      expect(await api.getConfiguredReasoningEffort!()).toBe(expected);
+    },
+  );
 
   function routingHarness(
     mode: "remote" | "local" | "ssh" = "local",
@@ -360,6 +435,509 @@ describe("useDashboardChatTransport recovery", () => {
       );
     return { api, prepare, cancel, submissions };
   }
+
+  it.each(["auto", "low", "none"] as const)(
+    "reapplies explicit reasoning %s before a recovered prompt",
+    async (effort) => {
+      const api: HarnessApi = {};
+      render(<Harness api={api} reasoningEffort={effort} />);
+      let submissions = 0;
+
+      dashboardMock.request.mockImplementation(async (method) => {
+        if (method === "session.create")
+          return {
+            session_id: "live",
+            stored_session_id: "saved",
+            info: { tools: {}, skills: {} },
+          };
+        if (method === "model.options")
+          return {
+            model: "bad-model",
+            provider: "bad-provider",
+            providers: [],
+          };
+        if (method === "session.resume")
+          return {
+            session_id: "recovered",
+            stored_session_id: "saved",
+            info: { tools: {}, skills: {} },
+          };
+        if (method === "prompt.submit" && ++submissions === 1)
+          throw new Error("session not found");
+        return {};
+      });
+
+      await act(async () => {
+        await api.send!("recover explicit reasoning");
+      });
+
+      const calls = dashboardMock.request.mock.calls.filter(
+        ([method]) => method === "config.set" || method === "prompt.submit",
+      );
+
+      expect(calls).toEqual([
+        [
+          "config.set",
+          expect.objectContaining({
+            session_id: "live",
+            key: "reasoning",
+            value: effort,
+            scope: "session",
+          }),
+        ],
+        [
+          "prompt.submit",
+          expect.objectContaining({
+            session_id: "live",
+          }),
+        ],
+        [
+          "config.set",
+          expect.objectContaining({
+            session_id: "recovered",
+            key: "reasoning",
+            value: effort,
+            scope: "session",
+          }),
+        ],
+        [
+          "prompt.submit",
+          expect.objectContaining({
+            session_id: "recovered",
+          }),
+        ],
+      ]);
+    },
+  );
+
+  it("does not replay a recovered prompt when reasoning is refused", async () => {
+    const api: HarnessApi = {};
+    render(<Harness api={api} reasoningEffort="low" />);
+
+    dashboardMock.request.mockImplementation(async (method, params) => {
+      if (method === "session.create")
+        return {
+          session_id: "live",
+          stored_session_id: "saved",
+          info: { tools: {}, skills: {} },
+        };
+      if (method === "model.options")
+        return {
+          model: "bad-model",
+          provider: "bad-provider",
+          providers: [],
+        };
+      if (method === "session.resume")
+        return {
+          session_id: "recovered",
+          stored_session_id: "saved",
+          info: { tools: {}, skills: {} },
+        };
+      if (method === "config.set" && params?.session_id === "recovered")
+        throw new Error("Reasoning change refused");
+      if (method === "prompt.submit") throw new Error("session not found");
+      return {};
+    });
+
+    await act(async () => {
+      await api.send!("recover explicit reasoning");
+    });
+
+    const submissions = dashboardMock.request.mock.calls.filter(
+      ([method]) => method === "prompt.submit",
+    );
+
+    expect(submissions).toEqual([
+      ["prompt.submit", expect.objectContaining({ session_id: "live" })],
+    ]);
+    expect(api.isLoading).toBe(false);
+  });
+
+  it("adopts effective reasoning after missing-session recovery", async () => {
+    const { api } = routingHarness();
+    let submissions = 0;
+
+    dashboardMock.request.mockImplementation(async (method) => {
+      if (method === "session.create")
+        return {
+          session_id: "live",
+          stored_session_id: "saved",
+          info: { reasoning_effort: "low", tools: {}, skills: {} },
+        };
+
+      if (method === "model.options")
+        return {
+          model: "bad-model",
+          provider: "bad-provider",
+          providers: [],
+        };
+
+      if (method === "session.resume")
+        return {
+          session_id: "recovered",
+          stored_session_id: "saved",
+          info: { reasoning_effort: "high", tools: {}, skills: {} },
+        };
+
+      if (method === "prompt.submit") {
+        submissions += 1;
+        if (submissions === 1) throw new Error("session not found");
+      }
+
+      return {};
+    });
+
+    await act(async () => {
+      await api.send!("recover reasoning state");
+    });
+
+    expect(submissions).toBe(2);
+
+    const prompts = dashboardMock.request.mock.calls.filter(
+      ([method]) => method === "prompt.submit",
+    );
+
+    expect(prompts[0][1]).toMatchObject({ session_id: "live" });
+    expect(prompts[1][1]).toMatchObject({ session_id: "recovered" });
+
+    expect(api.effectiveReasoningEffort).toBe("high");
+  });
+
+  it("tracks effective reasoning only for the active runtime session", async () => {
+    const { api } = routingHarness();
+
+    expect(api.effectiveReasoningEffort).toBeUndefined();
+
+    dashboardMock.request.mockImplementation(async (method) => {
+      if (method === "session.create")
+        return {
+          session_id: "live",
+          stored_session_id: "saved",
+          info: { reasoning_effort: "low", tools: {}, skills: {} },
+        };
+      if (method === "model.options")
+        return { model: "bad-model", provider: "bad-provider", providers: [] };
+      return {};
+    });
+
+    await act(async () => {
+      await api.send!("reasoning state");
+    });
+
+    expect(api.effectiveReasoningEffort).toBe("low");
+
+    await act(async () => {
+      dashboardMock.onEvent?.({
+        type: "session.info",
+        session_id: "live",
+        payload: { reasoning_effort: "high" },
+      });
+    });
+
+    expect(api.effectiveReasoningEffort).toBe("high");
+
+    await act(async () => {
+      dashboardMock.onEvent?.({
+        type: "session.info",
+        session_id: "other",
+        payload: { reasoning_effort: "none" },
+      });
+    });
+
+    expect(api.effectiveReasoningEffort).toBe("high");
+
+    await act(async () => {
+      dashboardMock.onEvent?.({
+        type: "session.info",
+        session_id: "live",
+        payload: { reasoning_effort: "none" },
+      });
+    });
+
+    expect(api.effectiveReasoningEffort).toBe("none");
+  });
+
+  it("does not display the previous model's effective reasoning after a new selection", async () => {
+    const { api } = routingHarness();
+    dashboardMock.request.mockImplementation(async (method) => {
+      if (method === "session.create")
+        return {
+          session_id: "live",
+          stored_session_id: "saved",
+          info: {
+            model: "bad-model",
+            provider: "bad-provider",
+            reasoning_effort: "low",
+          },
+        };
+      if (method === "model.options")
+        return { model: "bad-model", provider: "bad-provider", providers: [] };
+      return {};
+    });
+    await act(async () => {
+      await api.send!("first turn");
+    });
+    expect(api.effectiveReasoningEffort).toBe("low");
+    await act(async () => {
+      api.setModel!("next-model");
+    });
+    expect(api.effectiveReasoningEffort).toBeUndefined();
+    await act(async () => {
+      dashboardMock.onEvent?.({
+        type: "session.info",
+        session_id: "live",
+        payload: {
+          model: "bad-model",
+          provider: "bad-provider",
+          reasoning_effort: "low",
+        },
+      });
+    });
+    expect(api.effectiveReasoningEffort).toBeUndefined();
+    await act(async () => {
+      dashboardMock.onEvent?.({
+        type: "session.info",
+        session_id: "live",
+        payload: {
+          model: "next-model",
+          provider: "bad-provider",
+          reasoning_effort: "low",
+          model_switch_pending: true,
+        },
+      });
+    });
+    expect(api.effectiveReasoningEffort).toBeUndefined();
+    await act(async () => {
+      dashboardMock.onEvent?.({
+        type: "session.info",
+        session_id: "live",
+        payload: {
+          model: "next-model",
+          provider: "bad-provider",
+          reasoning_effort: "medium",
+          model_switch_pending: false,
+        },
+      });
+    });
+    expect(api.effectiveReasoningEffort).toBe("medium");
+  });
+
+  it("restores matching effective reasoning when returning to the unchanged runtime route", async () => {
+    const api: HarnessApi = {};
+    dashboardMock.request.mockImplementation(async (method) => {
+      if (method === "session.resume")
+        return { session_id: "live", stored_session_id: "saved",
+          info: { model: "bad-model", provider: "bad-provider", reasoning_effort: "high" } };
+      if (method === "model.options")
+        return { model: "bad-model", provider: "bad-provider", providers: [] };
+      return {};
+    });
+    render(<Harness api={api} hermesSessionId="saved" />);
+    await act(async () => { await api.getConfiguredReasoningEffort!(); });
+    expect(api.effectiveReasoningEffort).toBe("high");
+    await act(async () => { api.setModel!("next-model"); });
+    expect(api.effectiveReasoningEffort).toBeUndefined();
+    await act(async () => { api.setModel!("bad-model"); });
+    await act(async () => { await api.getConfiguredReasoningEffort!(); });
+    expect(api.effectiveReasoningEffort).toBe("high");
+    expect(dashboardMock.request.mock.calls.filter(([method]) => method === "session.resume")).toHaveLength(1);
+  });
+
+  it("accepts lower event sequences after replacing a custom runtime session", async () => {
+    const api: HarnessApi = {};
+    render(<Harness api={api} />);
+    await act(async () => {
+      api.setProvider!("custom");
+    });
+
+    let runtime = 0;
+    dashboardMock.request.mockImplementation(async (method) => {
+      if (method === "session.create" || method === "session.resume")
+        return {
+          session_id: `live-${++runtime}`,
+          stored_session_id: "saved",
+          info: { model: "bad-model", provider: "custom" },
+        };
+      if (method === "model.options")
+        return {
+          model: "bad-model",
+          provider: "custom",
+          providers: [],
+        };
+      return {};
+    });
+
+    await act(async () => {
+      await api.send!("first turn");
+    });
+    const first = `live-${runtime}`;
+
+    await act(async () => {
+      dashboardMock.onEvent?.({
+        type: "message.complete",
+        session_id: first,
+        replay_epoch: "epoch-1",
+        seq: 50,
+        payload: { text: "first answer" },
+      });
+    });
+    expect(api.messages?.some((m) => "content" in m && m.content === "first answer")).toBe(true);
+
+    await act(async () => {
+      api.activeTurnRef!.current = { ...activeRecoveryTurn };
+      api.setMessages?.((prev) => [
+        ...prev,
+        {
+          id: "u-recovery",
+          role: "user",
+          content: "second turn",
+          turnId: "turn-recovery",
+        },
+      ]);
+      expect(await api.send!("second turn")).toBe(true);
+    });
+    const second = `live-${runtime}`;
+    expect(second).not.toBe(first);
+    expect(dashboardMock.request).toHaveBeenCalledWith("prompt.submit", {
+      session_id: second,
+      text: "second turn",
+    });
+
+    await act(async () => {
+      dashboardMock.onEvent?.({
+        type: "message.complete",
+        session_id: second,
+        replay_epoch: "epoch-1",
+        seq: 2,
+        payload: { text: "second answer" },
+      });
+    });
+    expect(api.messages?.some((m) => "content" in m && m.content === "second answer")).toBe(true);
+  });
+
+  it("loads saved effective reasoning during picker initialization without a prompt", async () => {
+    const api: HarnessApi = {};
+    dashboardMock.request.mockImplementation(async (method) => {
+      if (method === "session.resume")
+        return { session_id: "live", stored_session_id: "saved",
+          info: { model: "bad-model", provider: "bad-provider", reasoning_effort: "high" } };
+      if (method === "model.options")
+        return { model: "bad-model", provider: "bad-provider",
+          providers: [{ slug: "bad-provider", models: ["bad-model"],
+            capabilities: { "bad-model": { reasoning: true, configured_effort: "low" } } }] };
+      return {};
+    });
+    render(<Harness api={api} hermesSessionId="saved" />);
+    await act(async () => {
+      expect(await api.getConfiguredReasoningEffort!()).toBe("low");
+    });
+    expect(api.effectiveReasoningEffort).toBe("high");
+    expect(dashboardMock.request.mock.calls.filter(([method]) => method === "session.resume")).toHaveLength(1);
+    expect(dashboardMock.request.mock.calls.some(([method]) => method === "session.create" || method === "prompt.submit")).toBe(false);
+  });
+
+  it.each([true, false])("scopes resumed custom reasoning to the selected endpoint (match=%s)", async (matches) => {
+    const api: HarnessApi = {};
+    const endpoint = "http://127.0.0.1:8080/v1";
+    dashboardMock.request.mockImplementation(async (method) => {
+      if (method === "session.resume")
+        return {
+          session_id: "live",
+          stored_session_id: "saved",
+          info: { model: "bad-model", provider: "custom:basalt", reasoning_effort: "high" },
+        };
+      if (method === "model.options")
+        return {
+          model: "bad-model", provider: "custom:basalt",
+          providers: [
+            { slug: "basalt", aliases: ["basalt", "custom:basalt"], api_url: endpoint, models: ["bad-model"] },
+            { slug: "other", aliases: ["other", "custom:other"], api_url: "http://127.0.0.1:9090/v1", models: ["bad-model"] },
+          ],
+        };
+      return {};
+    });
+    render(<Harness api={api} hermesSessionId="saved" modelBaseUrl={matches ? endpoint : "http://127.0.0.1:9090/v1"} />);
+    await act(async () => { api.setProvider!("custom"); });
+    await act(async () => { await api.subagents!.list(); });
+    expect(api.effectiveReasoningEffort).toBe(matches ? "high" : undefined);
+    await act(async () => {
+      dashboardMock.onEvent?.({
+        type: "session.info", session_id: "live",
+        payload: { model: "bad-model", provider: "custom:basalt", reasoning_effort: "high" },
+      });
+    });
+    expect(api.effectiveReasoningEffort).toBe(matches ? "high" : undefined);
+  });
+
+  it("accepts effective reasoning for the resolved custom provider", async () => {
+    const { api } = routingHarness();
+    await act(async () => {
+      api.setProvider!("custom");
+    });
+    dashboardMock.request.mockImplementation(async (method) => {
+      if (method === "session.create")
+        return {
+          session_id: "live",
+          stored_session_id: "saved",
+          info: {
+            model: "bad-model",
+            provider: "custom:basalt",
+            reasoning_effort: "low",
+          },
+        };
+      if (method === "model.options")
+        return {
+          model: "bad-model",
+          provider: "custom:basalt",
+          providers: [{ slug: "custom:basalt", models: ["bad-model"] }],
+        };
+      return {};
+    });
+    await act(async () => {
+      await api.send!("first turn");
+    });
+    expect(api.effectiveReasoningEffort).toBe("low");
+  });
+
+  it.each(["conversation", "connection"] as const)(
+    "clears effective reasoning when the %s changes",
+    async (boundary) => {
+      dashboardMock.request.mockImplementation(async (method) => {
+        if (method === "session.create")
+          return {
+            session_id: "live",
+            stored_session_id: "saved",
+            info: { reasoning_effort: "high" },
+          };
+        if (method === "model.options")
+          return {
+            model: "bad-model",
+            provider: "bad-provider",
+            providers: [],
+          };
+        return {};
+      });
+
+      const api: HarnessApi = {};
+      const view = render(<Harness api={api} connectionRevision={1} />);
+
+      await act(async () => {
+        await api.send!("initial reasoning");
+      });
+
+      expect(api.effectiveReasoningEffort).toBe("high");
+
+      view.rerender(
+        <Harness
+          api={api}
+          connectionRevision={boundary === "connection" ? 2 : 1}
+          hermesSessionId={boundary === "conversation" ? "another-chat" : null}
+        />,
+      );
+
+      expect(api.effectiveReasoningEffort).toBeUndefined();
+    },
+  );
 
   // @lat: [[chat-routing#First prompt]]
   it("waits for the first local inventory with consent and ignores other sessions", async () => {
@@ -744,19 +1322,69 @@ describe("useDashboardChatTransport recovery", () => {
       ).toMatchObject([{ params: { text: "retry" } }]);
     });
 
-    it("skips reasoning mutations on standalone Dashboard servers", async () => {
+    it("applies explicit reasoning to standalone Dashboard sessions before submitting", async () => {
       ProtocolWebSocket.onRequest = (socket, frame) => {
         if (frame.method === "session.create") {
           socket.reply(frame, { session_id: "standalone" });
         } else replyModelOrCommand(socket, frame);
       };
+
       const api: HarnessApi = {};
-      render(<Harness api={api} reasoningEffort="max" />);
+      const view = render(<Harness api={api} reasoningEffort="high" />);
+
       await act(async () => {
-        await api.send!("hello");
+        await api.send!("high");
       });
+
+      view.rerender(<Harness api={api} reasoningEffort="none" />);
+
+      await act(async () => {
+        await api.send!("off");
+      });
+
+      view.rerender(<Harness api={api} reasoningEffort="auto" />);
+      await act(async () => {
+        await api.send!("inherit");
+      });
+
+      const relevant = ProtocolWebSocket.last.sent.filter(
+        ({ method }) => method === "config.set" || method === "prompt.submit",
+      );
+
+      expect(relevant).toMatchObject([
+        {
+          method: "config.set",
+          params: {
+            key: "reasoning",
+            session_id: "standalone",
+            value: "high",
+            scope: "session",
+          },
+        },
+        { method: "prompt.submit", params: { text: "high" } },
+        {
+          method: "config.set",
+          params: {
+            key: "reasoning",
+            session_id: "standalone",
+            value: "none",
+            scope: "session",
+          },
+        },
+        { method: "prompt.submit", params: { text: "off" } },
+        {
+          method: "config.set",
+          params: {
+            key: "reasoning",
+            session_id: "standalone",
+            value: "auto",
+            scope: "session",
+          },
+        },
+        { method: "prompt.submit", params: { text: "inherit" } },
+      ]);
+
       const methods = ProtocolWebSocket.last.sent.map((frame) => frame.method);
-      expect(methods).toContain("prompt.submit");
       expect(methods).not.toContain("session.mutate");
       expect(methods).not.toContain("session.reasoning");
     });
@@ -785,6 +1413,10 @@ describe("useDashboardChatTransport recovery", () => {
           socket.reply(frame, {
             session_id: "local-runtime",
             stored_session_id: "local-history",
+            info: {
+              reasoning_effort:
+                frame.method === "session.create" ? "low" : "high",
+            },
             running: true,
           });
         } else if (frame.method === "prompt.submit") {
@@ -802,11 +1434,13 @@ describe("useDashboardChatTransport recovery", () => {
       await act(async () => {
         expect(await api.send?.("first prompt")).toBe(true);
       });
+      expect(api.effectiveReasoningEffort).toBe("low");
       const originalSocket = ProtocolWebSocket.last;
       await act(async () => {
         originalSocket.close();
       });
       const rejoined = ProtocolWebSocket.last;
+      await waitFor(() => expect(api.effectiveReasoningEffort).toBe("high"));
       expect(rejoined.sent).toContainEqual(
         expect.objectContaining({
           method: "session.events.since",
@@ -1058,7 +1692,11 @@ describe("useDashboardChatTransport recovery", () => {
               socket.reply(frame, {});
               break;
             case "session.create":
-              socket.reply(frame, { ...snapshot, subscription_id: "initial" });
+              socket.reply(frame, {
+                ...snapshot,
+                subscription_id: "initial",
+                info: { reasoning_effort: "low" },
+              });
               break;
             case "prompt.submit":
               submitted();
@@ -1080,6 +1718,7 @@ describe("useDashboardChatTransport recovery", () => {
               socket.reply(frame, {
                 ...snapshot,
                 subscription_id: "rejoined",
+                info: { reasoning_effort: "high" },
                 last_sequence: 3,
                 pending: [],
                 running: streaming,
@@ -1134,6 +1773,7 @@ describe("useDashboardChatTransport recovery", () => {
             expect.objectContaining({ content: "first" }),
           ),
         );
+        expect(api.effectiveReasoningEffort).toBe("low");
         const unavailable = {
           supported: true,
           running: false,
@@ -1160,6 +1800,9 @@ describe("useDashboardChatTransport recovery", () => {
           expect(start).toHaveBeenCalledTimes(2);
           return;
         }
+        expect(api.effectiveReasoningEffort).toBe(
+          mode === "offline" ? undefined : "high",
+        );
         expect(api.isLoading).toBe(streaming);
         if (mode === "offline") {
           expect(start).toHaveBeenCalledTimes(5);
@@ -1486,10 +2129,12 @@ describe("useDashboardChatTransport recovery", () => {
           socket.reply(frame, {
             session_id: "preflight-runtime",
             stored_session_id: "stored-preflight",
+            info: { reasoning_effort: "low" },
           });
         } else if (frame.method === "session.resume") {
           socket.reply(frame, {
             session_id: "prompt-runtime",
+            info: { reasoning_effort: "high" },
             resumed: "stored-chat",
           });
         } else if (frame.method === "prompt.submit") {
@@ -1508,10 +2153,12 @@ describe("useDashboardChatTransport recovery", () => {
           params: { session_id: "preflight-runtime" },
         }),
       );
+      expect(api.effectiveReasoningEffort).toBe("low");
       view.rerender(<Harness api={api} hermesSessionId="stored-chat" />);
       await act(async () => {
         expect(await api.send?.("first prompt")).toBe(true);
       });
+      expect(api.effectiveReasoningEffort).toBe("high");
       expect(
         api.messages?.find((message) => message.kind === "clarify"),
       ).toMatchObject({
@@ -1552,6 +2199,7 @@ describe("useDashboardChatTransport recovery", () => {
             socket.reply(frame, {
               session_id: "current-runtime",
               stored_session_id: "stored-current",
+              info: { reasoning_effort: "high" },
             });
         } else if (frame.method === "prompt.submit") {
           socket.reply(frame, { status: "running" });
@@ -1576,6 +2224,7 @@ describe("useDashboardChatTransport recovery", () => {
         ProtocolWebSocket.last.reply(oldCreate!, {
           session_id: "obsolete-runtime",
           stored_session_id: "stored-old",
+          info: { reasoning_effort: "low" },
         });
         expect(await oldSend).toBe(true);
         ProtocolWebSocket.last.clarify(
@@ -1611,6 +2260,7 @@ describe("useDashboardChatTransport recovery", () => {
           (frame) => frame.method === "prompt.submit",
         ),
       ).toHaveLength(1);
+      expect(api.effectiveReasoningEffort).toBe("high");
     });
   });
 
@@ -1680,6 +2330,14 @@ describe("useDashboardChatTransport recovery", () => {
   // @lat: [[dashboard-clarify#Disconnect during answer]]
   it("releases the busy turn when the socket closes before clarify RPC rejects", async () => {
     const api = await clarifyHarness();
+    await act(async () => {
+      dashboardMock.onEvent?.({
+        type: "session.info",
+        session_id: "live",
+        payload: { reasoning_effort: "high" },
+      });
+    });
+    expect(api.effectiveReasoningEffort).toBe("high");
     let reject!: (reason: Error) => void;
     dashboardMock.request.mockImplementationOnce(
       () =>
@@ -1697,6 +2355,7 @@ describe("useDashboardChatTransport recovery", () => {
       reject(new Error("socket closed"));
       await answer;
     });
+    expect(api.effectiveReasoningEffort).toBeUndefined();
     expect(api.isLoading).toBe(false);
     expect(api.activeTurnRef?.current).toBeNull();
     expect(api.messages?.find((m) => m.kind === "clarify")).toMatchObject({
@@ -2341,7 +3000,14 @@ describe("useDashboardChatTransport recovery", () => {
     dashboardMock.request.mockImplementation(async (method, params) => {
       requests.push({ method, params });
       if (method === "session.create") {
-        return { session_id: "live-bad", stored_session_id: "stored-chat" };
+        return {
+          session_id: "live-bad",
+          stored_session_id: "stored-chat",
+          info:
+            requests.filter((r) => r.method === "session.create").length === 1
+              ? { reasoning_effort: "high" }
+              : {},
+        };
       }
       if (method === "session.resume") {
         return { session_id: "live-recovery", resumed: "stored-chat" };
@@ -2382,6 +3048,7 @@ describe("useDashboardChatTransport recovery", () => {
       });
     });
 
+    expect(api.effectiveReasoningEffort).toBe("high");
     const badSend = api.send;
     await act(async () => {
       api.setProvider?.("good-provider");
@@ -2402,6 +3069,7 @@ describe("useDashboardChatTransport recovery", () => {
     await act(async () => {
       await api.send?.("recovery turn");
     });
+    expect(api.effectiveReasoningEffort).toBeUndefined();
 
     expect(requests).not.toContainEqual({
       method: "session.resume",
@@ -2977,6 +3645,30 @@ describe("useDashboardChatTransport unavailable fallback (issue #667)", () => {
     });
     return startDashboard;
   }
+
+  it.each(["auto", "low", "none"] as const)(
+    "does not silently fall back with explicit session reasoning %s",
+    async (effort) => {
+      mockStartDashboard();
+      const api: HarnessApi = {};
+      render(
+        <Harness
+          api={api}
+          initialConnectionMode="ssh"
+          fallbackOnUnavailable
+          reasoningEffort={effort}
+        />,
+      );
+
+      let handled: boolean | undefined;
+      await act(async () => {
+        handled = await api.send?.("hello");
+      });
+
+      expect(handled).toBe(true);
+      expect(api.isLoading).toBe(false);
+    },
+  );
 
   it("latches unavailable on SSH and fails fast on later sends, notifying once", async () => {
     const startDashboard = mockStartDashboard();
@@ -3589,7 +4281,10 @@ describe("useDashboardChatTransport subagent roster", () => {
       if (method === "session.resume")
         return {
           session_id: "resumed-parent",
-          info: { usage: { input: 1000, output: 200, total: 1200 } },
+          info: {
+            reasoning_effort: "medium",
+            usage: { input: 1000, output: 200, total: 1200 },
+          },
         };
       if (method === "subagent.list") return { subagents: [] };
       if (method === "model.options")
@@ -3604,6 +4299,7 @@ describe("useDashboardChatTransport subagent roster", () => {
     await act(async () => {
       await api.subagents!.list();
     });
+    expect(api.effectiveReasoningEffort).toBe("medium");
     expect(setUsage).not.toHaveBeenCalled();
     expect(
       dashboardMock.request.mock.calls.some(

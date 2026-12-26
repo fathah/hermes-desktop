@@ -11,12 +11,19 @@ import { ReasoningEffortPicker } from "./ReasoningEffortPicker";
 import { useFastMode } from "./hooks/useFastMode";
 import { useReasoningEffort } from "./hooks/useReasoningEffort";
 
-function Picker(): React.JSX.Element {
-  const { reasoningEffort, setReasoningEffort } = useReasoningEffort("work");
+function Picker({
+  effectiveReasoningEffort,
+}: {
+  effectiveReasoningEffort?: import("../../../../shared/reasoning-effort").ReasoningEffort;
+} = {}): React.JSX.Element {
+  const { reasoningEffort, setReasoningEffort, selectedReasoningEffort } =
+    useReasoningEffort("work");
   const { fastMode, toggle } = useFastMode("work");
   return (
     <ReasoningEffortPicker
-      value={reasoningEffort}
+      value={
+        selectedReasoningEffort ?? effectiveReasoningEffort ?? reasoningEffort
+      }
       onChange={setReasoningEffort}
       fastMode={fastMode}
       onToggleFastMode={toggle}
@@ -243,4 +250,61 @@ it("saves Off at zero, then Auto and each distinct level through Ultra", async (
     "max",
     "ultra",
   ]);
+});
+
+it("reflects backend reasoning without persisting an implicit selection", async () => {
+  const save = vi.fn().mockResolvedValue(undefined);
+
+  vi.stubGlobal("hermesAPI", {
+    getConfig: vi.fn().mockResolvedValue("high"),
+    setConfig: save,
+  });
+
+  const { rerender } = render(<Picker effectiveReasoningEffort="low" />);
+
+  await act(async () => {});
+
+  expect(screen.getByRole("button")).toHaveTextContent("Low");
+
+  rerender(<Picker effectiveReasoningEffort="none" />);
+
+  expect(screen.getByRole("button")).toHaveTextContent("Off");
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("preserves explicit reasoning while backend confirmation is pending", async () => {
+  const save = vi.fn().mockResolvedValue(undefined);
+
+  vi.stubGlobal("hermesAPI", {
+    getConfig: vi.fn().mockResolvedValue("medium"),
+    setConfig: save,
+  });
+
+  const { rerender } = render(<Picker effectiveReasoningEffort="low" />);
+
+  await act(async () => {});
+
+  const trigger = screen.getByRole("button");
+  expect(trigger).toHaveTextContent("Low");
+
+  fireEvent.click(trigger);
+  const track = screen.getByRole("slider");
+
+  await act(async () => {
+    fireEvent.keyDown(track, { key: "ArrowUp" });
+  });
+
+  await act(async () => {
+    fireEvent.keyDown(track, { key: "ArrowUp" });
+  });
+
+  expect(trigger).toHaveTextContent("High");
+
+  rerender(<Picker effectiveReasoningEffort="medium" />);
+  expect(trigger).toHaveTextContent("High");
+
+  rerender(<Picker effectiveReasoningEffort="high" />);
+  expect(trigger).toHaveTextContent("High");
+
+  expect(save.mock.calls.map(([, value]) => value)).toEqual(["medium", "high"]);
 });

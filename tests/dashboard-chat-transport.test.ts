@@ -472,6 +472,71 @@ describe("submitDashboardPromptWithRecovery", () => {
     ]);
   });
 
+  it("preserves shared submission identity and awaits recovery preparation", async () => {
+    const calls: Array<{ method: string; params: unknown }> = [];
+    const client = {
+      usesSessionAuthority: true,
+      async request(method: string, params?: unknown): Promise<unknown> {
+        calls.push({ method, params });
+        if (calls.length === 1) throw new Error("session not found");
+        if (method === "session.resume")
+          return { session_id: "live-recovered" };
+        return {};
+      },
+    };
+
+    const result = await submitDashboardPromptWithRecovery(client, {
+      sessionId: "live-stale",
+      storedSessionId: "stored-1",
+      profile: "work",
+      text: "hello",
+      onRecoveredSessionId: async (sessionId) => {
+        await Promise.resolve();
+        await client.request("session.reasoning", {
+          session_id: sessionId,
+          payload: { effort: "low" },
+        });
+      },
+    });
+
+    expect(result).toBe("live-recovered");
+
+    const first = calls[0].params as Record<string, unknown>;
+
+    expect(first.submission_id).toEqual(expect.any(String));
+    expect(calls).toEqual([
+      {
+        method: "prompt.submit",
+        params: {
+          session_id: "live-stale",
+          text: "hello",
+          profile: "work",
+          submission_id: first.submission_id,
+        },
+      },
+      {
+        method: "session.resume",
+        params: { session_id: "stored-1", profile: "work" },
+      },
+      {
+        method: "session.reasoning",
+        params: {
+          session_id: "live-recovered",
+          payload: { effort: "low" },
+        },
+      },
+      {
+        method: "prompt.submit",
+        params: {
+          session_id: "live-recovered",
+          text: "hello",
+          profile: "work",
+          submission_id: first.submission_id,
+        },
+      },
+    ]);
+  });
+
   it("does not recover unrelated submit errors", async () => {
     const client = {
       async request(): Promise<unknown> {
