@@ -35,7 +35,10 @@ import {
 } from "../subagents";
 import type { AgentCommandsCatalogResponse } from "../slash/types";
 import type { ActiveTurn, Attachment, ChatMessage, UsageState } from "../types";
-import type { ReasoningEffort } from "../../../../../shared/reasoning-effort";
+import {
+  REASONING_LEVELS,
+  type ReasoningEffort,
+} from "../../../../../shared/reasoning-effort";
 import { DashboardRouting } from "../dashboardRouting";
 import type { DesktopSessionContinuationItem } from "../../../../../shared/session-continuation";
 import {
@@ -57,6 +60,11 @@ interface ModelOptionsResponse {
 }
 
 interface ModelOptionProvider {
+  aliases?: string[];
+  capabilities?: Record<
+    string,
+    { reasoning?: boolean; configured_effort?: unknown }
+  >;
   api_url?: string;
   base_url?: string;
   baseUrl?: string;
@@ -88,6 +96,14 @@ interface FileAttachResponse {
   message?: string;
   path?: string;
   ref_text?: string;
+}
+
+function readEffectiveReasoningEffort(
+  info: unknown,
+): ReasoningEffort | undefined {
+  if (!info || typeof info !== "object") return undefined;
+  const effort = (info as Record<string, unknown>).reasoning_effort;
+  return REASONING_LEVELS.find((level) => level === effort);
 }
 
 interface DashboardPromptClient {
@@ -179,6 +195,7 @@ interface UseDashboardChatTransportResult {
     sys: (text: string) => void,
   ) => Promise<SlashExecOutcome>;
   getCommandCatalog: () => Promise<AgentCommandsCatalogResponse>;
+  getConfiguredReasoningEffort: () => Promise<ReasoningEffort | undefined>;
   /**
    * Launch a background (`/btw`, `/bg`, `/background`) prompt via the gateway's
    * `prompt.background` RPC. It runs a separate agent concurrently with the
@@ -193,6 +210,7 @@ interface UseDashboardChatTransportResult {
    * conversation the user has to hunt down in the sidebar.
    */
   subagents: SubagentControls | null;
+  effectiveReasoningEffort: ReasoningEffort | undefined;
   subagentScopeKey: string | null;
 }
 
@@ -263,7 +281,10 @@ export function isDashboardSlashWorkerExitError(err: unknown): boolean {
 export async function submitDashboardPromptWithRecovery(
   client: DashboardPromptClient,
   params: {
-    onRecoveredSessionId?: (sessionId: string, info?: unknown) => void;
+    onRecoveredSessionId?: (
+      sessionId: string,
+      info?: unknown,
+    ) => void | Promise<void>;
     canRecover?: () => boolean;
     sessionId: string;
     storedSessionId?: string | null;
@@ -308,7 +329,7 @@ export async function submitDashboardPromptWithRecovery(
       throw err;
     }
 
-    params.onRecoveredSessionId?.(recoveredSessionId, resumed.info);
+    await params.onRecoveredSessionId?.(recoveredSessionId, resumed.info);
     await client.request("prompt.submit", {
       session_id: recoveredSessionId,
       text: params.text,
@@ -1269,6 +1290,64 @@ export function useDashboardChatTransport({
   const runtimeSessionIdRef = useRef<string | null>(null);
   const cumulativeUsageRef = useRef(new Map<string, Partial<UsageState>>());
   const storedSessionIdRef = useRef<string | null>(hermesSessionId);
+  const [reasoningSnapshot, setReasoningSnapshot] = useState<{
+    effort: ReasoningEffort;
+    model?: string;
+    provider?: string;
+  }>();
+  const selectionKey = JSON.stringify([
+    model,
+    provider,
+    modelBaseUrl,
+    connectionId,
+    connectionMode,
+    connectionRevision,
+    profile,
+  ]);
+  const [reasoningSelection, setReasoningSelection] = useState(selectionKey);
+  if (reasoningSelection !== selectionKey) {
+    setReasoningSelection(selectionKey);
+    // Complete runtime metadata remains authoritative for its own route.
+    // A temporary UI selection must not erase it before the runtime changes.
+    // Unscoped metadata cannot safely survive a selection change.
+    if (!reasoningSnapshot?.model || !reasoningSnapshot.provider ||
+        reasoningSnapshot.provider === "custom") {
+      setReasoningSnapshot(undefined);
+    }
+  }
+  const [resolvedReasoningRoute, setResolvedReasoningRoute] = useState<{
+    selection: string;
+    provider: string | undefined;
+    aliases?: string[];
+  }>();
+  const effectiveReasoningEffort =
+    reasoningSnapshot &&
+    (!reasoningSnapshot.model || reasoningSnapshot.model === model) &&
+    (!reasoningSnapshot.provider ||
+      reasoningSnapshot.provider === provider ||
+      (resolvedReasoningRoute?.selection === selectionKey &&
+        (reasoningSnapshot.provider === resolvedReasoningRoute.provider ||
+          resolvedReasoningRoute.aliases?.includes(reasoningSnapshot.provider))))
+      ? reasoningSnapshot.effort
+      : undefined;
+  const setEffectiveReasoningEffort = useCallback((info: unknown) => {
+    const effort = readEffectiveReasoningEffort(info);
+    const metadata = info as Record<string, unknown> | undefined;
+    setReasoningSnapshot(
+      effort === undefined || metadata?.model_switch_pending === true
+        ? undefined
+        : {
+            effort,
+            model:
+              typeof metadata?.model === "string" ? metadata.model : undefined,
+            provider:
+              typeof metadata?.provider === "string"
+                ? metadata.provider
+                : undefined,
+          },
+    );
+  }, []);
+
   const conversationGenerationRef = useRef(0);
   const subagentResumeRef = useRef<{
     generation: number;
@@ -1439,6 +1518,7 @@ export function useDashboardChatTransport({
     }
     conversationGenerationRef.current += 1;
     appliedReasoningRef.current = null;
+    setEffectiveReasoningEffort(undefined);
     recoveryRef.current = null;
     replayCursorRef.current = null;
     unconfirmedSubmissionRef.current = null;
@@ -1454,7 +1534,7 @@ export function useDashboardChatTransport({
     lastRuntimeSessionWasCreatedRef.current = false;
     expirePendingClarifyRef.current();
     lastSyncedCwdRef.current = null;
-  }, [hermesSessionId]);
+  }, [setEffectiveReasoningEffort, hermesSessionId]);
 
   useEffect(() => {
     appliedModelRef.current = null;
@@ -1463,6 +1543,7 @@ export function useDashboardChatTransport({
   useEffect(() => {
     clientGenerationRef.current += 1;
     appliedReasoningRef.current = null;
+    setEffectiveReasoningEffort(undefined);
     recoveryRef.current = null;
     replayCursorRef.current = null;
     unconfirmedSubmissionRef.current = null;
@@ -1485,7 +1566,13 @@ export function useDashboardChatTransport({
     expirePendingClarifyRef.current();
     pendingRecoveredContinuationRef.current = [];
     lastSyncedCwdRef.current = null;
-  }, [connectionId, connectionMode, connectionRevision, profile]);
+  }, [
+    setEffectiveReasoningEffort,
+    connectionId,
+    connectionMode,
+    connectionRevision,
+    profile,
+  ]);
 
   // Subagent state is keyed by the conversation the user is looking at: the
   // durable session id once it exists, else the runtime id the events carry.
@@ -1546,6 +1633,15 @@ export function useDashboardChatTransport({
         event.payload &&
         typeof event.payload === "object"
       ) {
+        if (runtimeSessionId && event.session_id === runtimeSessionId) {
+          const effort = readEffectiveReasoningEffort(event.payload);
+          if (
+            effort !== undefined ||
+            (event.payload as Record<string, unknown>).model_switch_pending ===
+              true
+          )
+            setEffectiveReasoningEffort(event.payload);
+        }
         const snapshot = event.payload as DashboardSessionSnapshot;
         applyAgentQueue(snapshot);
       }
@@ -1871,6 +1967,7 @@ export function useDashboardChatTransport({
       }
     },
     [
+      setEffectiveReasoningEffort,
       activeTurnRef,
       applyAgentQueue,
       connectionId,
@@ -1999,6 +2096,7 @@ export function useDashboardChatTransport({
                 expirePendingClarifyRef.current(!recover);
                 expirePendingApprovalsRef.current(!recover);
                 runtimeSessionIdRef.current = null;
+                setEffectiveReasoningEffort(undefined);
                 appliedModelRef.current = null;
                 clientRef.current = null;
                 if (recover && disconnectedRuntime)
@@ -2089,6 +2187,7 @@ export function useDashboardChatTransport({
         }
       }
     }, [
+      setEffectiveReasoningEffort,
       handleGatewayEvent,
       getConnectionAuthority,
       profile,
@@ -2110,6 +2209,11 @@ export function useDashboardChatTransport({
       } = {},
     ): Promise<string> => {
       options.assertCurrent?.();
+      const passive = subagentResumeRef.current;
+      if (!options.forceCreate && passive && passive.generation === clientGenerationRef.current) {
+        await passive.promise.catch(() => undefined);
+        options.assertCurrent?.();
+      }
       let targetSessionId = runtimeSessionIdRef.current;
       let justCreated = false;
 
@@ -2157,6 +2261,7 @@ export function useDashboardChatTransport({
             usageFromPayload(response.info) || {},
           );
         runtimeSessionIdRef.current = targetSessionId;
+        setEffectiveReasoningEffort(response.info);
         lastRuntimeSessionWasCreatedRef.current = response.created;
         justCreated = response.created;
         if (justCreated && contextFolder) {
@@ -2207,6 +2312,7 @@ export function useDashboardChatTransport({
       return targetSessionId;
     },
     [
+      setEffectiveReasoningEffort,
       activeTurnRef,
       applyAgentQueue,
       connectionId,
@@ -2410,6 +2516,12 @@ export function useDashboardChatTransport({
           modelBaseUrl,
           before,
         );
+        assertCurrent?.();
+        setResolvedReasoningRoute({
+          selection: selectionKey,
+          provider: selectedProvider,
+          aliases: before.providers?.find((row) => row.slug === selectedProvider)?.aliases,
+        });
         if (!dashboardModelMatches(selectedProvider, model, before)) {
           await client.request("session.info", { session_id: sessionId });
           const selectModel = (
@@ -2455,6 +2567,7 @@ export function useDashboardChatTransport({
         assertCurrent?.();
         runtimeSessionIdRef.current = null;
         replayCursorRef.current = null;
+        setEffectiveReasoningEffort(undefined);
         pendingApprovalsRef.current = [];
         storedSessionIdRef.current = storedSessionId;
         reasoningSegmentClosedRef.current = false;
@@ -2495,6 +2608,11 @@ export function useDashboardChatTransport({
             before,
           );
           if (dashboardModelMatches(dashboardProvider, model, before)) {
+            setResolvedReasoningRoute({
+              selection: selectionKey,
+              provider: dashboardProvider,
+              aliases: before.providers?.find((row) => row.slug === dashboardProvider)?.aliases,
+            });
             appliedModelRef.current = `${targetSessionId}\n${dashboardProvider}\n${model}`;
             return targetSessionId;
           }
@@ -2519,6 +2637,12 @@ export function useDashboardChatTransport({
           }
         }
 
+        assertCurrent?.();
+        setResolvedReasoningRoute({
+          selection: selectionKey,
+          provider: dashboardProvider,
+          aliases: before.providers?.find((row) => row.slug === dashboardProvider)?.aliases,
+        });
         const resolvedCommand = dashboardModelCommand(dashboardProvider, model);
         if (!resolvedCommand) return targetSessionId;
         const key = `${targetSessionId}\n${dashboardProvider}\n${model}`;
@@ -2572,7 +2696,14 @@ export function useDashboardChatTransport({
         return switchAndValidate(freshSessionId);
       }
     },
-    [ensureRuntimeSession, model, modelBaseUrl, provider],
+    [
+      setEffectiveReasoningEffort,
+      ensureRuntimeSession,
+      model,
+      modelBaseUrl,
+      provider,
+      selectionKey,
+    ],
   );
 
   const ensureSelectedReasoning = useCallback(
@@ -2587,8 +2718,9 @@ export function useDashboardChatTransport({
         return;
 
       const owner = clientRef.current;
+
       if (client.usesSessionAuthority) {
-        // Auto releases a previous session pin to the profile default.
+        // Auto releases a shared session pin to the current profile default.
         await client.request("session.reasoning", {
           session_id: sessionId,
           payload: {
@@ -2596,13 +2728,16 @@ export function useDashboardChatTransport({
           },
         });
       } else {
+        // Standalone Dashboard servers expose the legacy session-scoped setter.
+        // Explicit Auto releases the session pin; older servers may reject it.
         await client.request("config.set", {
-          key: "reasoning",
           session_id: sessionId,
+          key: "reasoning",
           value: reasoningEffort,
           scope: "session",
         });
       }
+
       if (
         clientRef.current === owner &&
         runtimeSessionIdRef.current === sessionId
@@ -2898,7 +3033,14 @@ export function useDashboardChatTransport({
         return true;
       };
       if (dashboardText === null) {
-        if (fallbackOnUnavailable) return handoffToLegacy();
+        if (fallbackOnUnavailable) {
+          if (reasoningEffort !== undefined) {
+            return failActiveTurn(
+              "Legacy fallback cannot preserve the selected session reasoning. Retry with Dashboard available.",
+            );
+          }
+          return handoffToLegacy();
+        }
         return failActiveTurn(
           "Dashboard chat supports image attachments only in this build. Use Auto or Legacy for mixed file attachments.",
         );
@@ -2919,6 +3061,11 @@ export function useDashboardChatTransport({
           return failActiveTurn(message);
         }
         if (fallbackOnUnavailable) {
+          if (reasoningEffort !== undefined) {
+            return failActiveTurn(
+              "Legacy fallback cannot preserve the selected session reasoning. Retry with Dashboard available.",
+            );
+          }
           console.warn("Falling back to legacy chat transport.", err);
           return handoffToLegacy();
         }
@@ -2990,6 +3137,7 @@ export function useDashboardChatTransport({
             assertSubmission();
           }
           runtimeSessionIdRef.current = null;
+          setEffectiveReasoningEffort(undefined);
           pendingApprovalsRef.current = [];
           reasoningSegmentClosedRef.current = false;
           appliedModelRef.current = null;
@@ -3026,7 +3174,14 @@ export function useDashboardChatTransport({
         assertSubmission();
         if (!syncedAttachments.handled) {
           if (!ownsSubmission()) return retireSupersededSubmission();
-          if (fallbackOnUnavailable) return handoffToLegacy();
+          if (fallbackOnUnavailable) {
+            if (reasoningEffort !== undefined) {
+              return failActiveTurn(
+                "Legacy fallback cannot preserve the selected session reasoning. Retry with Dashboard available.",
+              );
+            }
+            return handoffToLegacy();
+          }
           return failActiveTurn(
             "Hermes dashboard could not attach the selected file. Use Auto or Legacy to fall back to the legacy attachment path.",
           );
@@ -3060,9 +3215,10 @@ export function useDashboardChatTransport({
           storedSessionId: storedSessionIdRef.current,
           text: submitText,
           profile,
-          onRecoveredSessionId: (recoveredSessionId, info) => {
+          onRecoveredSessionId: async (recoveredSessionId, info) => {
             assertSubmission();
             runtimeSessionIdRef.current = recoveredSessionId;
+            setEffectiveReasoningEffort(info);
             routingRef.current?.update(recoveredSessionId, info);
             client?.activateServerRequests?.(recoveredSessionId);
             if (cumulativeUsagePayload(info))
@@ -3070,6 +3226,9 @@ export function useDashboardChatTransport({
                 recoveredSessionId,
                 usageFromPayload(info) || {},
               );
+            appliedReasoningRef.current = null;
+            await ensureSelectedReasoning(submissionClient, recoveredSessionId);
+            assertSubmission();
           },
         });
         return true;
@@ -3095,6 +3254,7 @@ export function useDashboardChatTransport({
       }
     },
     [
+      setEffectiveReasoningEffort,
       activeTurnRef,
       respondClarify,
       connectionMode,
@@ -3104,6 +3264,7 @@ export function useDashboardChatTransport({
       ensureRuntimeSession,
       ensureSelectedModel,
       ensureSelectedReasoning,
+      reasoningEffort,
       syncDashboardAttachments,
       messagesRef,
       onPetFailure,
@@ -3285,8 +3446,8 @@ export function useDashboardChatTransport({
    * Subagent RPCs are always scoped to THIS conversation's runtime session —
    * a child control must never address whichever session happens to be active.
    */
-  const subagentRequest = useCallback(
-    async <T>(method: string, params: Record<string, unknown>): Promise<T> => {
+  const ensurePassiveSession = useCallback(
+    async () => {
       if (!enabled) throw new Error("dashboard transport disabled");
       const generation = clientGenerationRef.current;
       const conversationGeneration = conversationGenerationRef.current;
@@ -3335,6 +3496,23 @@ export function useDashboardChatTransport({
               );
             if (!resumed?.session_id)
               throw new Error("session.resume returned no runtime session id");
+            // A passive resume must resolve the selected custom route too,
+            // before interpreting the session's effective reasoning metadata.
+            if (provider === "custom" && model && modelBaseUrl) {
+              const options = await client.request<ModelOptionsResponse>("model.options", {
+                session_id: resumed.session_id,
+              }).catch(() => undefined);
+              assertCurrent();
+              if (clientRef.current !== client)
+                throw new Error("The dashboard connection changed. Retry on the current chat.");
+              const resolved = resolveDashboardProviderForModel(provider, model, modelBaseUrl, options);
+              if (resolved !== "custom")
+                setResolvedReasoningRoute({
+                  selection: selectionKey,
+                  provider: resolved,
+                  aliases: options?.providers?.find((row) => row.slug === resolved)?.aliases,
+                });
+            }
             if (!runtimeSessionIdRef.current) {
               if (cumulativeUsagePayload(resumed.info))
                 cumulativeUsageRef.current.set(
@@ -3342,6 +3520,7 @@ export function useDashboardChatTransport({
                   usageFromPayload(resumed.info) || {},
                 );
               runtimeSessionIdRef.current = resumed.session_id;
+              setEffectiveReasoningEffort(resumed.info);
               routingRef.current?.update(resumed.session_id, resumed.info);
               if (client.usesSessionAuthority) applyAgentQueue(resumed);
             }
@@ -3360,13 +3539,60 @@ export function useDashboardChatTransport({
       }
       assertCurrent();
       if (!runtimeSessionId) throw new Error("no active session");
-      return client.request<T>(method, {
-        session_id: runtimeSessionId,
-        ...params,
-      });
+      return { client, runtimeSessionId };
     },
-    [applyAgentQueue, enabled, ensureClient, profile, subagentSessionKey],
+    [
+      setEffectiveReasoningEffort,
+      applyAgentQueue,
+      enabled,
+      ensureClient,
+      profile,
+      subagentSessionKey,
+      model,
+      provider,
+      modelBaseUrl,
+      selectionKey,
+    ],
   );
+
+  const subagentRequest = useCallback(
+    async <T>(method: string, params: Record<string, unknown>): Promise<T> => {
+      const { client, runtimeSessionId } = await ensurePassiveSession();
+      return client.request<T>(method, { session_id: runtimeSessionId, ...params });
+    },
+    [ensurePassiveSession],
+  );
+
+  const getConfiguredReasoningEffort = useCallback(async (): Promise<
+    ReasoningEffort | undefined
+  > => {
+    if (!enabled || !model || !provider) return undefined;
+    const generation = clientGenerationRef.current;
+    const client = await ensureClient();
+    if (storedSessionIdRef.current && !runtimeSessionIdRef.current && !client.usesSessionAuthority) {
+      await ensurePassiveSession().catch(() => undefined);
+    }
+    if (generation !== clientGenerationRef.current) return undefined;
+    const live = await client.request<ModelOptionsResponse>("model.options", {
+      ...(profile && profile !== "default" ? { profile } : {}),
+    });
+    if (generation !== clientGenerationRef.current) return undefined;
+    const slug = resolveDashboardProviderForModel(
+      provider,
+      model,
+      modelBaseUrl,
+      live,
+    );
+    const row = live?.providers?.find(
+      (candidate) =>
+        candidate.slug === slug && modelIsListedByProvider(candidate, model),
+    );
+    const caps = row?.capabilities?.[model];
+    if (caps?.reasoning !== true) return undefined;
+    return REASONING_LEVELS.find(
+      (level) => level !== "auto" && level === caps.configured_effort,
+    );
+  }, [enabled, ensureClient, ensurePassiveSession, model, modelBaseUrl, profile, provider, hermesSessionId]);
 
   const subagents = useMemo<SubagentControls | null>(() => {
     if (!enabled) return null;
@@ -3415,8 +3641,10 @@ export function useDashboardChatTransport({
     sendMessage,
     execSlash,
     getCommandCatalog,
+    getConfiguredReasoningEffort,
     runBackground,
     subagents,
+    effectiveReasoningEffort,
     subagentScopeKey: subagentSessionKey(),
   };
 }

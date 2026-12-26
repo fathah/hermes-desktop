@@ -14,22 +14,32 @@ interface UseReasoningEffortResult {
 
 interface ReasoningEffortLifetime {
   profile: string | undefined;
+  conversationOwner: string | undefined;
   latestRevision: number;
   latestSavePending: boolean;
   savedRevision: number;
   savedEffort: ReasoningEffort;
 }
 
-export function useReasoningEffort(profile?: string): UseReasoningEffortResult {
+export function useReasoningEffort(
+  profile?: string,
+  conversationOwner?: string,
+  scope: "session" | "global" = "global",
+  routeKey = "",
+): UseReasoningEffortResult {
   const [reasoningEffort, setReasoningEffortState] = useState<ReasoningEffort>(
     DEFAULT_REASONING_EFFORT,
   );
   const [selectedReasoningEffort, setSelected] = useState<ReasoningEffort>();
+  const [routeSelections, setRouteSelections] = useState<
+    Map<string, ReasoningEffort>
+  >(() => new Map());
   const lifetimeRef = useRef<ReasoningEffortLifetime | null>(null);
 
   useEffect(() => {
     const lifetime: ReasoningEffortLifetime = {
       profile,
+      conversationOwner,
       latestRevision: 0,
       latestSavePending: false,
       savedRevision: 0,
@@ -37,6 +47,7 @@ export function useReasoningEffort(profile?: string): UseReasoningEffortResult {
     };
     lifetimeRef.current = lifetime;
     setSelected(undefined);
+    setRouteSelections(new Map());
     setReasoningEffortState(DEFAULT_REASONING_EFFORT);
 
     void window.hermesAPI
@@ -53,12 +64,26 @@ export function useReasoningEffort(profile?: string): UseReasoningEffortResult {
     return (): void => {
       lifetimeRef.current = null;
     };
-  }, [profile]);
+  }, [profile, conversationOwner]);
 
   const setReasoningEffort = useCallback(
     async (next: ReasoningEffort): Promise<void> => {
       const lifetime = lifetimeRef.current;
-      if (!lifetime || lifetime.profile !== profile) return;
+      if (
+        !lifetime ||
+        lifetime.profile !== profile ||
+        lifetime.conversationOwner !== conversationOwner
+      )
+        return;
+
+      if (scope === "session") {
+        setRouteSelections((previous) => {
+          const updated = new Map(previous);
+          updated.set(routeKey, next);
+          return updated;
+        });
+        return;
+      }
 
       const revision = ++lifetime.latestRevision;
       lifetime.latestSavePending = true;
@@ -101,8 +126,15 @@ export function useReasoningEffort(profile?: string): UseReasoningEffortResult {
         setSelected(next);
       }
     },
-    [profile],
+    [profile, conversationOwner, scope, routeKey],
   );
 
-  return { reasoningEffort, setReasoningEffort, selectedReasoningEffort };
+  return {
+    reasoningEffort,
+    setReasoningEffort,
+    selectedReasoningEffort:
+      scope === "session"
+        ? routeSelections.get(routeKey)
+        : selectedReasoningEffort,
+  };
 }

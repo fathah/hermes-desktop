@@ -280,3 +280,100 @@ it("keeps the newest acknowledged effort after an older save and the initial rea
   });
   expect(result.current.reasoningEffort).toBe("high");
 });
+
+it("does not carry an explicit reasoning selection into another conversation", async () => {
+  Object.defineProperty(window, "hermesAPI", {
+    configurable: true,
+    value: {
+      getConfig: vi.fn().mockResolvedValue("low"),
+      setConfig: vi.fn().mockResolvedValue(undefined),
+    },
+  });
+
+  const { result, rerender } = renderHook(
+    ({ owner }) => useReasoningEffort("work", owner),
+    { initialProps: { owner: "chat-a" } },
+  );
+
+  await act(async () => {});
+
+  await act(async () => {
+    await result.current.setReasoningEffort("high");
+  });
+
+  expect(result.current.selectedReasoningEffort).toBe("high");
+
+  rerender({ owner: "chat-b" });
+
+  await act(async () => {});
+
+  expect(result.current.selectedReasoningEffort).toBeUndefined();
+});
+
+it.each(["auto", "low", "none"] as const)(
+  "does not persist conversation %s as a global reasoning preference",
+  async (effort) => {
+    const setConfig = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(window, "hermesAPI", {
+      configurable: true,
+      value: {
+        getConfig: vi.fn().mockResolvedValue("high"),
+        setConfig,
+      },
+    });
+
+    const { result } = renderHook(() =>
+      useReasoningEffort("work", "chat-a", "session"),
+    );
+
+    await act(async () => {});
+    await act(async () => {
+      await result.current.setReasoningEffort(effort);
+    });
+
+    expect(result.current.selectedReasoningEffort).toBe(effort);
+    expect(result.current.reasoningEffort).toBe("high");
+    expect(setConfig).not.toHaveBeenCalled();
+  },
+);
+
+it("isolates explicit reasoning choices by model route", async () => {
+  const setConfig = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(window, "hermesAPI", {
+    configurable: true,
+    value: {
+      getConfig: vi.fn().mockResolvedValue("high"),
+      setConfig,
+    },
+  });
+
+  const qwen = JSON.stringify(["custom", "Qwen4", "http://127.0.0.1:8080/v1"]);
+  const glimmer = JSON.stringify(["custom", "Glimmer1.5", "http://127.0.0.1:8080/v1"]);
+
+  const { result, rerender } = renderHook(
+    ({ route }) => useReasoningEffort("work", "chat-a", "session", route),
+    { initialProps: { route: qwen } },
+  );
+
+  await act(async () => {});
+  expect(result.current.selectedReasoningEffort).toBeUndefined();
+
+  await act(async () => {
+    await result.current.setReasoningEffort("high");
+  });
+  expect(result.current.selectedReasoningEffort).toBe("high");
+
+  rerender({ route: glimmer });
+  expect(result.current.selectedReasoningEffort).toBeUndefined();
+
+  await act(async () => {
+    await result.current.setReasoningEffort("medium");
+  });
+
+  rerender({ route: qwen });
+  expect(result.current.selectedReasoningEffort).toBe("high");
+
+  rerender({ route: glimmer });
+  expect(result.current.selectedReasoningEffort).toBe("medium");
+  expect(setConfig).not.toHaveBeenCalled();
+});

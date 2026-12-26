@@ -28,6 +28,7 @@ import {
 } from "./hooks/useModelConfig";
 import { useFastMode } from "./hooks/useFastMode";
 import { useReasoningEffort } from "./hooks/useReasoningEffort";
+import { useConfiguredReasoningEffort } from "./hooks/useConfiguredReasoningEffort";
 import { useLocalCommands } from "./hooks/useLocalCommands";
 import {
   dashboardChatEnabledForConnection,
@@ -554,7 +555,16 @@ function Chat({
     set: setFastTier,
   } = useFastMode(profile);
   const { reasoningEffort, setReasoningEffort, selectedReasoningEffort } =
-    useReasoningEffort(profile);
+    useReasoningEffort(
+      profile,
+      queueOwner,
+      dashboardChatEnabled ? "session" : "global",
+      JSON.stringify([
+        chatCurrentProvider,
+        chatCurrentModel,
+        chatCurrentBaseUrl,
+      ]),
+    );
 
   // Pre-send readiness — fail-open check that disables Send + shows
   // an inline banner when the desktop can predict that the gateway
@@ -906,6 +916,11 @@ function Chat({
     cancelAgentInput,
     resumeAgentQueue,
   } = dashboardTransport;
+
+  const configuredReasoningEffort = useConfiguredReasoningEffort(
+    active && dashboardTransport.enabled,
+    dashboardTransport.getConfiguredReasoningEffort,
+  );
 
   const respondDashboardClarify = dashboardTransport.respondClarify;
   const handleClarifyRespond = useCallback(
@@ -1620,7 +1635,12 @@ function Chat({
               />
               <ReasoningEffortPicker
                 key={queueOwner}
-                value={reasoningEffort}
+                value={
+                  selectedReasoningEffort ??
+                  dashboardTransport.effectiveReasoningEffort ??
+                  configuredReasoningEffort ??
+                  reasoningEffort
+                }
                 onChange={setReasoningEffort}
                 fastMode={fastMode}
                 onToggleFastMode={toggleFastMode}
