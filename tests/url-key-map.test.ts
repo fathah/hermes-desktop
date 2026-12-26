@@ -140,6 +140,26 @@ describe("URL_KEY_MAP", () => {
       );
     },
   );
+  // @lat: [[provider-setup#Flatkey provider preset#Credential host boundary]]
+  it.each([
+    ["https://router.flatkey.ai/v1", true],
+    ["https://ROUTER.FLATKEY.AI:443/v1", true],
+    ["router.flatkey.ai/v1", true],
+    ["https://router.flatkey.ai.:443/v1", true],
+    ["https://openai.com:password@router.flatkey.ai/v1", true],
+    ["https://router.flatkey.ai/v1/api.openai.com", true],
+    ["https://router.flatkey.ai:443@evil.example/v1", false],
+    ["https://router.flatkey.ai.attacker.example/v1", false],
+    ["https://evil.example/router.flatkey.ai/v1", false],
+    ["https://flatkey.ai/v1", false],
+    ["ftp://router.flatkey.ai/v1", false],
+  ])("resolves Flatkey credentials only for its HTTP host %s", (url, known) => {
+    expect(expectedEnvKeyForUrl(url)).toBe(
+      known ? "FLATKEY_API_KEY" : CUSTOM_API_KEY_ENV,
+    );
+    expect(isKnownProviderUrl(url)).toBe(known);
+    expect(hostDerivedEnvKeyForUrl(url)).toBe(known ? "FLATKEY_API_KEY" : null);
+  });
   // @lat: [[provider-setup#Cheaper Inference provider preset#Credential host boundary]]
   it.each([
     ["https://user:pass@api.cheaperinference.com:443/v1", true],
@@ -241,6 +261,7 @@ describe("URL_KEY_MAP", () => {
       "https://api.cheaperinference.com/v1": "CHEAPERINFERENCE_API_KEY",
       "https://api.opper.ai/v3/compat": "OPPER_API_KEY",
       "https://aistupidlevel.info/v1": "AISTUPIDLEVEL_API_KEY",
+      "https://router.flatkey.ai/v1": "FLATKEY_API_KEY",
     };
     for (const [url, envKey] of Object.entries(expected)) {
       expect(expectedEnvKeyForUrl(url)).toBe(envKey);
