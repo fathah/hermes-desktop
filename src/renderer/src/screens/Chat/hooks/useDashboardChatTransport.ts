@@ -2578,21 +2578,30 @@ export function useDashboardChatTransport({
     async (client: DashboardPromptClient, sessionId: string): Promise<void> => {
       const applied = appliedReasoningRef.current;
       if (
-        !client.usesSessionAuthority ||
         reasoningEffort === undefined ||
-        (applied?.sessionId === sessionId && applied.effort === reasoningEffort)
+        (client.usesSessionAuthority &&
+          applied?.sessionId === sessionId &&
+          applied.effort === reasoningEffort)
       )
         return;
 
-      // The shared gateway freezes policy when a session is created. Auto
-      // releases a previous session pin back to the current profile default.
       const owner = clientRef.current;
-      await client.request("session.reasoning", {
-        session_id: sessionId,
-        payload: {
-          effort: reasoningEffort === "auto" ? null : reasoningEffort,
-        },
-      });
+      if (client.usesSessionAuthority) {
+        // Auto releases a previous session pin to the profile default.
+        await client.request("session.reasoning", {
+          session_id: sessionId,
+          payload: {
+            effort: reasoningEffort === "auto" ? null : reasoningEffort,
+          },
+        });
+      } else {
+        await client.request("config.set", {
+          key: "reasoning",
+          session_id: sessionId,
+          value: reasoningEffort,
+          scope: "session",
+        });
+      }
       if (
         clientRef.current === owner &&
         runtimeSessionIdRef.current === sessionId
