@@ -744,19 +744,54 @@ describe("useDashboardChatTransport recovery", () => {
       ).toMatchObject([{ params: { text: "retry" } }]);
     });
 
-    it("skips reasoning mutations on standalone Dashboard servers", async () => {
+    it("applies explicit reasoning to standalone Dashboard sessions before submitting", async () => {
       ProtocolWebSocket.onRequest = (socket, frame) => {
         if (frame.method === "session.create") {
           socket.reply(frame, { session_id: "standalone" });
         } else replyModelOrCommand(socket, frame);
       };
+
       const api: HarnessApi = {};
-      render(<Harness api={api} reasoningEffort="max" />);
+      const view = render(<Harness api={api} reasoningEffort="high" />);
+
       await act(async () => {
-        await api.send!("hello");
+        await api.send!("high");
       });
+
+      view.rerender(<Harness api={api} reasoningEffort="none" />);
+
+      await act(async () => {
+        await api.send!("off");
+      });
+
+      const relevant = ProtocolWebSocket.last.sent.filter(
+        ({ method }) => method === "config.set" || method === "prompt.submit",
+      );
+
+      expect(relevant).toMatchObject([
+        {
+          method: "config.set",
+          params: {
+            key: "reasoning",
+            session_id: "standalone",
+            value: "high",
+            scope: "session",
+          },
+        },
+        { method: "prompt.submit", params: { text: "high" } },
+        {
+          method: "config.set",
+          params: {
+            key: "reasoning",
+            session_id: "standalone",
+            value: "none",
+            scope: "session",
+          },
+        },
+        { method: "prompt.submit", params: { text: "off" } },
+      ]);
+
       const methods = ProtocolWebSocket.last.sent.map((frame) => frame.method);
-      expect(methods).toContain("prompt.submit");
       expect(methods).not.toContain("session.mutate");
       expect(methods).not.toContain("session.reasoning");
     });
