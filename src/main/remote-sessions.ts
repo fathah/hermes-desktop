@@ -162,21 +162,27 @@ function remoteImageName(filePath: string): string {
   return filePath.split(/[\\/]/).filter(Boolean).pop() || "image";
 }
 
-function highlightTextMatch(text: string, query: string): string {
-  if (!text) return "";
+const SEARCH_SNIPPET_LIMIT = 500;
+
+function buildSearchSnippet(text: string, query: string): string {
   const terms = [query.trim(), ...query.trim().split(/\s+/)]
     .filter(Boolean)
     .sort((a, b) => b.length - a.length);
   for (const term of terms) {
     const index = text.toLocaleLowerCase().indexOf(term.toLocaleLowerCase());
     if (index >= 0) {
-      return `${text.slice(0, index)}<<${text.slice(
-        index,
-        index + term.length,
-      )}>>${text.slice(index + term.length)}`;
+      const start = Math.max(0, index - 32);
+      const prefix = `${start > 0 ? "…" : ""}${text.slice(start, index)}`;
+      const end =
+        index + Math.min(term.length, SEARCH_SNIPPET_LIMIT - prefix.length - 4);
+      const highlighted = `${prefix}<<${text.slice(index, end)}>>`;
+      return (
+        highlighted +
+        text.slice(end, end + SEARCH_SNIPPET_LIMIT - highlighted.length)
+      );
     }
   }
-  return text;
+  return text.slice(0, SEARCH_SNIPPET_LIMIT);
 }
 
 function historyItemSearchText(item: HistoryItem): string {
@@ -369,7 +375,7 @@ async function remoteSearchRecentSessionMessages(
             source: session.source,
             messageCount: session.messageCount,
             model: session.model,
-            snippet: highlightTextMatch(match, query).slice(0, 500),
+            snippet: buildSearchSnippet(match, query),
           } satisfies SearchResult;
         } catch {
           return null;

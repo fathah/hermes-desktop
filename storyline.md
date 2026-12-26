@@ -383,6 +383,8 @@ Use `QA-ORBIT-27` as the retained chat. Create separate copies for deletion. Tes
 - [ ] **HIST-16** Choose Delete selected. Compare count to intended distinct IDs, try every dismiss route, then confirm once. Check busy state, retained unselected rows and absence of deleted records after reopen. Simulate failed single and bulk deletes, retry and check no stale confirmation after switching targets.
 - [ ] **HIST-17** With Sessions open, add a fixture chat externally. Wait for the 30-second refresh, then test refresh on window focus. Confirm the list updates quietly, temporary network failure does not clear good rows and a late search or refresh cannot replace another profile's list.
 
+- [ ] **HIST-18** With a Remote fixture whose search endpoint returns no hits, open Chat → Search Sessions. Search for a term that first appears after 500 characters in a recent chat message. Confirm the result shows the highlighted term with nearby text and opens the matching chat.
+
 ## Memory and Persona
 
 Open the **Memory** footer button. Perform the writable cases on Local and supported SSH targets. Use copies of the test profile with known memory limits.
