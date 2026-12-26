@@ -287,6 +287,79 @@ function Harness({
 }
 
 describe("useDashboardChatTransport recovery", () => {
+  it("accepts lower event sequences after replacing a custom runtime session", async () => {
+    const api: HarnessApi = {};
+    render(<Harness api={api} />);
+    await act(async () => {
+      api.setProvider!("custom");
+    });
+
+    let runtime = 0;
+    dashboardMock.request.mockImplementation(async (method) => {
+      if (method === "session.create" || method === "session.resume")
+        return {
+          session_id: `live-${++runtime}`,
+          stored_session_id: "saved",
+          info: { model: "bad-model", provider: "custom" },
+        };
+      if (method === "model.options")
+        return {
+          model: "bad-model",
+          provider: "custom",
+          providers: [],
+        };
+      return {};
+    });
+
+    await act(async () => {
+      await api.send!("first turn");
+    });
+    const first = `live-${runtime}`;
+
+    await act(async () => {
+      dashboardMock.onEvent?.({
+        type: "message.complete",
+        session_id: first,
+        replay_epoch: "epoch-1",
+        seq: 50,
+        payload: { text: "first answer" },
+      });
+    });
+    expect(api.messages?.some((m) => "content" in m && m.content === "first answer")).toBe(true);
+
+    await act(async () => {
+      api.activeTurnRef!.current = { ...activeRecoveryTurn };
+      api.setMessages?.((prev) => [
+        ...prev,
+        {
+          id: "u-recovery",
+          role: "user",
+          content: "second turn",
+          turnId: "turn-recovery",
+        },
+      ]);
+      expect(await api.send!("second turn")).toBe(true);
+    });
+    const second = `live-${runtime}`;
+    expect(second).not.toBe(first);
+    expect(dashboardMock.request).toHaveBeenCalledWith("prompt.submit", {
+      session_id: second,
+      text: "second turn",
+    });
+
+    await act(async () => {
+      dashboardMock.onEvent?.({
+        type: "message.complete",
+        session_id: second,
+        replay_epoch: "epoch-1",
+        seq: 2,
+        payload: { text: "second answer" },
+      });
+    });
+    expect(api.messages?.some((m) => "content" in m && m.content === "second answer")).toBe(true);
+  });
+
+
   beforeEach(() => {
     dashboardMock.activateServerRequests.mockClear();
     dashboardMock.close.mockClear();
