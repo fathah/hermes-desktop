@@ -2454,6 +2454,7 @@ export function useDashboardChatTransport({
           .catch(() => undefined);
         assertCurrent?.();
         runtimeSessionIdRef.current = null;
+        replayCursorRef.current = null;
         pendingApprovalsRef.current = [];
         storedSessionIdRef.current = storedSessionId;
         reasoningSegmentClosedRef.current = false;
