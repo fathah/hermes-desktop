@@ -22,16 +22,19 @@ import { readEnv, getModelContextLengthOverride } from "./config";
 import { profileHome } from "./utils";
 import {
   expectedEnvKeyForModel,
+  HERMES_HOME,
   HERMES_PYTHON,
   HERMES_REPO,
   getEnhancedPath,
   hermesPythonArgs,
 } from "./installer";
+import { resolvedSecretMap } from "./secrets";
 // PROVIDER_BASE_URLS lives in its own module so `config.ts` can use the
 // same lookup without pulling in this whole file (and triggering a
 // circular import via `model-discovery → config → ...`).
 import { PROVIDER_BASE_URLS } from "./provider-registry";
 import { normalizeModelEndpointUrl } from "../shared/model-endpoint";
+import { customProviderEnvKey } from "../shared/url-key-map";
 import {
   currentMiniMaxChoices,
   MINIMAX_OAUTH_MODELS,
@@ -261,6 +264,7 @@ interface CacheEntry {
   ts: number;
 }
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const MAX_DISCOVERY_CACHE_ENTRIES = 64;
 const _cache = new Map<string, CacheEntry>();
 // Parallel cache of free-model ids, keyed by provider and profile home. Cleared together
 // with the main cache via `_clearCache` for test isolation.
@@ -295,6 +299,20 @@ function cacheKey(provider: string, baseUrl: string, scope = ""): string {
   return `${provider.toLowerCase()}|${normalizeModelEndpointUrl(baseUrl)}`;
 }
 
+function pruneDiscoveryCaches(now = Date.now()): void {
+  for (const [k, entry] of _cache) {
+    if (now - entry.ts > CACHE_TTL_MS) {
+      _cache.delete(k);
+      _ctxCache.delete(k);
+    }
+  }
+  for (const k of _ctxCache.keys()) {
+    if (!_cache.has(k)) {
+      _ctxCache.delete(k);
+    }
+  }
+}
+
 function fromCache(
   provider: string,
   baseUrl: string,
@@ -305,6 +323,7 @@ function fromCache(
   if (!entry) return null;
   if (Date.now() - entry.ts > CACHE_TTL_MS) {
     _cache.delete(key);
+    _ctxCache.delete(key);
     return null;
   }
   return entry.models;
@@ -316,7 +335,20 @@ function setCache(
   models: string[],
   scope = "",
 ): void {
-  _cache.set(cacheKey(provider, baseUrl, scope), { models, ts: Date.now() });
+  const now = Date.now();
+  pruneDiscoveryCaches(now);
+  const key = cacheKey(provider, baseUrl, scope);
+  if (_cache.has(key)) {
+    _cache.delete(key);
+  } else {
+    while (_cache.size >= MAX_DISCOVERY_CACHE_ENTRIES) {
+      const oldest = _cache.keys().next().value;
+      if (oldest === undefined) break;
+      _cache.delete(oldest);
+      _ctxCache.delete(oldest);
+    }
+  }
+  _cache.set(key, { models, ts: now });
 }
 
 /** Resolve the canonical base URL for a provider name, or null if we
@@ -326,16 +358,131 @@ function canonicalBaseUrl(provider: string): string | null {
   return direct || null;
 }
 
-/** Resolve the API key from the user's .env for a given provider. */
+function cleanSecretValue(raw: string | undefined): string {
+  return (raw || "").trim().replace(/^["']|["']$/g, "");
+}
+
+function customProviderCandidateEnvKeys(
+  baseUrl: string,
+  profile: string | undefined,
+  modelId?: string,
+): string[] {
+  const endpoint = normalizeModelEndpointUrl(baseUrl);
+  if (!endpoint) return [];
+  const keys: string[] = [];
+  const push = (label: string | undefined): void => {
+    const trimmed = (label || "").trim();
+    if (!trimmed) return;
+    const k = customProviderEnvKey(trimmed);
+    if (!keys.includes(k)) keys.push(k);
+  };
+
+  try {
+    const modelsPath = join(HERMES_HOME, "models.json");
+    if (existsSync(modelsPath)) {
+      const parsed: unknown = JSON.parse(readFileSync(modelsPath, "utf-8"));
+      if (Array.isArray(parsed)) {
+        const matching = parsed.filter(
+          (row): row is Record<string, unknown> =>
+            !!row &&
+            typeof row === "object" &&
+            row.provider === "custom" &&
+            typeof row.baseUrl === "string" &&
+            normalizeModelEndpointUrl(row.baseUrl) === endpoint,
+        );
+        if (modelId) {
+          matching.sort(
+            (a, b) => Number(b.model === modelId) - Number(a.model === modelId),
+          );
+        }
+        for (const row of matching) {
+          const label =
+            typeof row.providerLabel === "string" && row.providerLabel.trim()
+              ? row.providerLabel
+              : typeof row.name === "string"
+                ? row.name
+                : "";
+          push(label);
+        }
+      }
+    }
+  } catch {
+    /* ignore unreadable models.json */
+  }
+
+  try {
+    const providersFile = join(profileHome(profile), "providers.json");
+    if (existsSync(providersFile)) {
+      const parsed = JSON.parse(readFileSync(providersFile, "utf-8")) as {
+        providers?: Array<{ name?: string; baseUrl?: string }>;
+      };
+      if (Array.isArray(parsed?.providers)) {
+        for (const rec of parsed.providers) {
+          if (
+            rec &&
+            typeof rec.baseUrl === "string" &&
+            normalizeModelEndpointUrl(rec.baseUrl) === endpoint
+          ) {
+            push(rec.name);
+          }
+        }
+      }
+    }
+  } catch {
+    /* ignore unreadable providers.json */
+  }
+
+  return keys;
+}
+
+/** Resolve the API key from the user's .env (or configured secret vault) for a
+ *  given provider, including named custom providers (`CUSTOM_PROVIDER_<NAME>_KEY`). */
 function envApiKeyFor(
   provider: string,
   baseUrl: string,
   profile: string | undefined,
+  modelId?: string,
 ): string {
-  const envKey = expectedEnvKeyForModel(provider, baseUrl);
-  if (!envKey) return "";
+  const lower = provider.trim().toLowerCase();
+  const directKey = expectedEnvKeyForModel(lower, baseUrl);
+  const candidates: string[] = [];
+  const addCandidate = (k: string | null | undefined): void => {
+    if (k && !candidates.includes(k)) candidates.push(k);
+  };
+
+  if (lower === "custom") {
+    if (directKey && directKey !== "CUSTOM_API_KEY") {
+      addCandidate(directKey);
+    }
+    for (const customKey of customProviderCandidateEnvKeys(
+      baseUrl,
+      profile,
+      modelId,
+    )) {
+      addCandidate(customKey);
+    }
+    addCandidate(directKey || "CUSTOM_API_KEY");
+  } else {
+    addCandidate(directKey);
+  }
+
+  if (candidates.length === 0) return "";
+
   const env = readEnv(profile);
-  return (env[envKey] || "").trim().replace(/^["']|["']$/g, "");
+  for (const k of candidates) {
+    const val = cleanSecretValue(env[k]);
+    if (val) return val;
+  }
+  try {
+    const secrets = resolvedSecretMap(profile);
+    for (const k of candidates) {
+      const val = cleanSecretValue(secrets[k]);
+      if (val) return val;
+    }
+  } catch {
+    /* secrets fallback is best-effort */
+  }
+  return "";
 }
 
 interface DiscoveryRawResponse {
@@ -735,7 +882,7 @@ export async function getModelContextWindow(
 
   const apiKey =
     (apiKeyOverride || "").trim() ||
-    envApiKeyFor(lowerProvider, baseUrl, profile);
+    envApiKeyFor(lowerProvider, baseUrl, profile, modelId);
   const canDiscoverWithoutKey =
     LOCAL_NO_KEY_PROVIDERS.has(lowerProvider) ||
     (lowerProvider === "custom" && isLoopbackBaseUrl(baseUrl));

@@ -947,4 +947,99 @@ describe("model-discovery", () => {
     ).toBe(131072);
     expect(calls).toBe(4);
   });
+
+  it("resolves named custom provider CUSTOM_PROVIDER_<NAME>_KEY for warm context-window lookups and caps cache size", async () => {
+    let calls = 0;
+    server = http.createServer((req, res) => {
+      calls++;
+      const auth = String(req.headers["authorization"] || "");
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          data: [
+            {
+              id: "relay-pro",
+              context_length: auth === "Bearer sk-named-relay" ? 262144 : 65536,
+            },
+          ],
+        }),
+      );
+    });
+    await listen();
+    // Use an non-loopback hostname override mapped via a second server URL? No, test with
+    // explicit non-loopback URL vs loopback URL: on loopback, verify the exact credential scope
+    // warmed during explicit-key discovery is reused when getModelContextWindow omits apiKeyOverride!
+    writeFileSync(
+      join(testHome, ".env"),
+      "CUSTOM_PROVIDER_MY_RELAY_KEY=sk-named-relay\n",
+    );
+    writeFileSync(
+      join(testHome, "models.json"),
+      JSON.stringify([
+        {
+          id: "m1",
+          name: "Relay Pro",
+          provider: "custom",
+          providerLabel: "My Relay",
+          model: "relay-pro",
+          baseUrl,
+          createdAt: 1,
+        },
+      ]),
+    );
+
+    const { discoverProviderModels, getModelContextWindow } =
+      await loadDiscovery();
+
+    // Setup/Add-Provider passes the key explicitly during discovery:
+    const discovered = await discoverProviderModels(
+      "custom",
+      baseUrl,
+      "sk-named-relay",
+      undefined,
+    );
+    expect(discovered.models).toEqual(["relay-pro"]);
+    expect(calls).toBe(1);
+
+    // Chat context gauge passes apiKeyOverride=undefined; it must resolve CUSTOM_PROVIDER_MY_RELAY_KEY
+    // and hit the warm credential-scoped cache without making a second unauthenticated request.
+    const ctx = await getModelContextWindow(
+      "custom",
+      "relay-pro",
+      baseUrl,
+      undefined,
+      undefined,
+    );
+    expect(ctx).toBe(262144);
+    expect(calls).toBe(1);
+
+    // Rotating past MAX_DISCOVERY_CACHE_ENTRIES (64) evicts the oldest credential scope.
+    for (let i = 0; i < 65; i++) {
+      await discoverProviderModels(
+        "openrouter",
+        baseUrl,
+        `sk-rotated-${i}`,
+        undefined,
+      );
+    }
+    const callsAfterRotation = calls;
+    // Key 0 was evicted, so querying it re-fetches, whereas key 64 remains warm.
+    const warmLatest = await discoverProviderModels(
+      "openrouter",
+      baseUrl,
+      "sk-rotated-64",
+      undefined,
+    );
+    expect(warmLatest.cached).toBe(true);
+    expect(calls).toBe(callsAfterRotation);
+
+    const evictedOldest = await discoverProviderModels(
+      "openrouter",
+      baseUrl,
+      "sk-rotated-0",
+      undefined,
+    );
+    expect(evictedOldest.cached).toBe(false);
+    expect(calls).toBe(callsAfterRotation + 1);
+  });
 });
