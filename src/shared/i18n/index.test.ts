@@ -64,8 +64,12 @@ describe("shared i18n", () => {
     );
   });
 
-  it("returns zh-TW text when available", () => {
-    expect(t("welcome.title", "zh-TW")).toBe("歡迎使用 Hermes");
+  // @lat: [[localization#Traditional Chinese locale]]
+  it("uses Traditional Chinese for onboarding, bot groups and diagnostics", () => {
+    expect(t("welcome.title", "zh-TW")).toBe("歡迎使用 Hermes One");
+    expect(t("botGroups.title", "zh-TW")).toBe("機器人群組");
+    expect(t("diagnose.banner.errors", "zh-TW", { count: 2 })).toBe("2 個錯誤");
+    expect(sharedI18n.t("constants.openrouterTag", { lng: "zh-TW" })).toBe("");
   });
 
   it("returns es text when available", () => {

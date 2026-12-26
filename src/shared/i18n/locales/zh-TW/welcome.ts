@@ -1,10 +1,10 @@
 export default {
-  title: "歡迎使用 Hermes",
-  subtitle: "你的自我進化 AI 助理，在本機執行，兼顧隱私、能力與持續學習。",
+  title: "歡迎使用 Hermes One",
+  subtitle: "自我進化的 AI 助理，在本機執行，兼顧隱私、能力與持續學習。",
   installIssueTitle: "安裝問題",
   getStarted: "開始使用",
   retryInstall: "重新安裝",
-  terminalInstallHint: "也可以先透過終端機安裝，然後再回來：",
+  terminalInstallHint: "請先透過終端機安裝，再回到這裡：",
   recheck: "我已完成安裝，重新檢查",
   switchToLocal: "切換到本機模式",
   installSizeHint: "這將安裝所需元件（約 2 GB）",
@@ -15,9 +15,13 @@ export default {
   connectRemoteSubtitle: "輸入執行中的 Hermes API 伺服器的 URL。",
   remoteServerUrl: "伺服器 URL",
   remoteApiKey: "API 金鑰（選填）",
-  remoteApiKeyPlaceholder: "Bearer token (API_SERVER_KEY)",
-  testingConnection: "測試連線中...",
+  remoteApiKeyPlaceholder: "Bearer 權杖（API_SERVER_KEY）",
+  testingConnection: "測試連線中…",
   connect: "連線",
   remoteHint:
-    "如果伺服器接受未驗證的請求（如透過 SSH 隧道到 localhost），請留空金鑰。",
+    "系統會自動偵測驗證方式。純 API 伺服器使用遠端主機上 ~/.hermes/.env 中的 API_SERVER_KEY。儀表板伺服器則會開啟瀏覽器讓您安全登入。",
+  graphnosisTitle: "與 Graphnosis 配對",
+  graphnosisBody:
+    "可透過 Graphnosis 應用程式和外部 Hermes 外掛程式使用本機記憶。請先安裝並解鎖 Graphnosis，為設定檔安裝記憶外掛程式，再到 [記憶] 設定中選取 Graphnosis。",
+  graphnosisDownload: "下載 Graphnosis",
 } as const;
