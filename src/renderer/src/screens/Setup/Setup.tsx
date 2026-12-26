@@ -34,6 +34,9 @@ function Setup({
   const provider = PROVIDERS.setup.find((p) => p.id === selectedProvider)!;
   const isLocal = selectedProvider === "local";
   const isDashScope = selectedProvider === "alibaba";
+  const activeLocalPreset = isLocal
+    ? LOCAL_PRESETS.find((p) => p.baseUrl === baseUrl.trim())
+    : undefined;
 
   function applyLocalPreset(presetBaseUrl: string): void {
     setBaseUrl(presetBaseUrl);
@@ -224,6 +227,19 @@ function Setup({
               <div className="setup-field-hint">
                 {t("setup.customApiKeyHint")}
               </div>
+              {activeLocalPreset?.url && (
+                <button
+                  type="button"
+                  className="setup-link"
+                  style={{ marginTop: 10, marginBottom: 0 }}
+                  onClick={() =>
+                    window.hermesAPI.openExternal(activeLocalPreset.url!)
+                  }
+                >
+                  {t("setup.noKeyHint")}
+                  <ExternalLink size={12} />
+                </button>
+              )}
 
               <label className="setup-label" style={{ marginTop: 16 }}>
                 {t("setup.modelName")}{" "}

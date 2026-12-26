@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ExternalLink,
   Globe,
   KeyRound,
   Loader2,
@@ -12,6 +13,7 @@ import {
 import type { FieldDef } from "../constants";
 import {
   providerKeyRank,
+  providerKeyUrlForEnvKey,
   providerNameForEnvKey,
   providerRouteForEnvKey,
 } from "../constants";
@@ -848,6 +850,7 @@ export function ProviderKeysSection({
           const key = env[editing.key] || "";
           const hasKey = !!key.trim();
           const keyVisible = visibleKeys.has(editing.key);
+          const keyUrl = providerKeyUrlForEnvKey(editing.key);
           // Show the editable input when replacing or when there's no key yet;
           // otherwise a masked preview with Show / Replace actions.
           const showInput = replacingKey || !hasKey;
@@ -952,6 +955,23 @@ export function ProviderKeysSection({
                       </div>
                     </div>
                     <p className="provider-field-meta">{usedByText}</p>
+                    {keyUrl && (
+                      <div>
+                        <button
+                          type="button"
+                          className="provider-link-btn"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                          }}
+                          onClick={() => window.hermesAPI.openExternal(keyUrl)}
+                        >
+                          {t("setup.noKeyHint")}
+                          <ExternalLink size={12} aria-hidden />
+                        </button>
+                      </div>
+                    )}
                   </section>
 
                   <ProviderModelsManager

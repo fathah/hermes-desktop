@@ -40,6 +40,7 @@ export default {
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
   aistupidlevel: "AI Stupid Level",
+  xindu: "Xindu",
   mistral: "Mistral",
   // Theme
   themeSystem: "跟隨系統",
@@ -104,6 +105,8 @@ export default {
   opperHint: "相容 OpenAI 的多模型閘道",
   aistupidlevelApiKey: "AI Stupid Level API Key",
   aistupidlevelHint: "相容 OpenAI 的多模型閘道",
+  xinduApiKey: "Xindu API Key",
+  xinduHint: "相容 OpenAI 的多模型閘道",
   mistralApiKey: "Mistral API Key",
   mistralHint: "Mistral 與 Codestral 模型",
   perplexityApiKey: "Perplexity API Key",

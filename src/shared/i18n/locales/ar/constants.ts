@@ -48,6 +48,7 @@ export default {
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
   aistupidlevel: "AI Stupid Level",
+  xindu: "Xindu",
   mistral: "Mistral",
   // Theme
   themeSystem: "النظام",
@@ -119,6 +120,8 @@ export default {
   opperHint: "بوابة نماذج متعددة متوافقة مع OpenAI",
   aistupidlevelApiKey: "مفتاح AI Stupid Level API",
   aistupidlevelHint: "بوابة نماذج متعددة متوافقة مع OpenAI",
+  xinduApiKey: "مفتاح Xindu API",
+  xinduHint: "بوابة نماذج متعددة متوافقة مع OpenAI",
   mistralApiKey: "مفتاح Mistral API",
   mistralHint: "نماذج Mistral و Codestral",
   perplexityApiKey: "مفتاح Perplexity API",

@@ -13,6 +13,7 @@
  */
 import http from "http";
 import https from "https";
+import { createHash } from "crypto";
 import { URL } from "url";
 import { execFile } from "child_process";
 import { existsSync, readFileSync } from "fs";
@@ -21,16 +22,19 @@ import { readEnv, getModelContextLengthOverride } from "./config";
 import { profileHome } from "./utils";
 import {
   expectedEnvKeyForModel,
+  HERMES_HOME,
   HERMES_PYTHON,
   HERMES_REPO,
   getEnhancedPath,
   hermesPythonArgs,
 } from "./installer";
+import { resolvedSecretMap } from "./secrets";
 // PROVIDER_BASE_URLS lives in its own module so `config.ts` can use the
 // same lookup without pulling in this whole file (and triggering a
 // circular import via `model-discovery → config → ...`).
 import { PROVIDER_BASE_URLS } from "./provider-registry";
 import { normalizeModelEndpointUrl } from "../shared/model-endpoint";
+import { customProviderEnvKey } from "../shared/url-key-map";
 import {
   currentMiniMaxChoices,
   MINIMAX_OAUTH_MODELS,
@@ -260,6 +264,7 @@ interface CacheEntry {
   ts: number;
 }
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const MAX_DISCOVERY_CACHE_ENTRIES = 64;
 const _cache = new Map<string, CacheEntry>();
 // Parallel cache of free-model ids, keyed by provider and profile home. Cleared together
 // with the main cache via `_clearCache` for test isolation.
@@ -279,6 +284,11 @@ const LOCAL_NO_KEY_PROVIDERS = new Set([
   "llamacpp",
 ]);
 
+function credentialScope(apiKey: string): string {
+  if (!apiKey) return "";
+  return createHash("sha256").update(apiKey).digest("hex").slice(0, 16);
+}
+
 function cacheKey(provider: string, baseUrl: string, scope = ""): string {
   if (scope)
     return JSON.stringify([
@@ -287,6 +297,20 @@ function cacheKey(provider: string, baseUrl: string, scope = ""): string {
       scope,
     ]);
   return `${provider.toLowerCase()}|${normalizeModelEndpointUrl(baseUrl)}`;
+}
+
+function pruneDiscoveryCaches(now = Date.now()): void {
+  for (const [k, entry] of _cache) {
+    if (now - entry.ts > CACHE_TTL_MS) {
+      _cache.delete(k);
+      _ctxCache.delete(k);
+    }
+  }
+  for (const k of _ctxCache.keys()) {
+    if (!_cache.has(k)) {
+      _ctxCache.delete(k);
+    }
+  }
 }
 
 function fromCache(
@@ -299,6 +323,7 @@ function fromCache(
   if (!entry) return null;
   if (Date.now() - entry.ts > CACHE_TTL_MS) {
     _cache.delete(key);
+    _ctxCache.delete(key);
     return null;
   }
   return entry.models;
@@ -310,7 +335,20 @@ function setCache(
   models: string[],
   scope = "",
 ): void {
-  _cache.set(cacheKey(provider, baseUrl, scope), { models, ts: Date.now() });
+  const now = Date.now();
+  pruneDiscoveryCaches(now);
+  const key = cacheKey(provider, baseUrl, scope);
+  if (_cache.has(key)) {
+    _cache.delete(key);
+  } else {
+    while (_cache.size >= MAX_DISCOVERY_CACHE_ENTRIES) {
+      const oldest = _cache.keys().next().value;
+      if (oldest === undefined) break;
+      _cache.delete(oldest);
+      _ctxCache.delete(oldest);
+    }
+  }
+  _cache.set(key, { models, ts: now });
 }
 
 /** Resolve the canonical base URL for a provider name, or null if we
@@ -320,16 +358,131 @@ function canonicalBaseUrl(provider: string): string | null {
   return direct || null;
 }
 
-/** Resolve the API key from the user's .env for a given provider. */
+function cleanSecretValue(raw: string | undefined): string {
+  return (raw || "").trim().replace(/^["']|["']$/g, "");
+}
+
+function customProviderCandidateEnvKeys(
+  baseUrl: string,
+  profile: string | undefined,
+  modelId?: string,
+): string[] {
+  const endpoint = normalizeModelEndpointUrl(baseUrl);
+  if (!endpoint) return [];
+  const keys: string[] = [];
+  const push = (label: string | undefined): void => {
+    const trimmed = (label || "").trim();
+    if (!trimmed) return;
+    const k = customProviderEnvKey(trimmed);
+    if (!keys.includes(k)) keys.push(k);
+  };
+
+  try {
+    const modelsPath = join(HERMES_HOME, "models.json");
+    if (existsSync(modelsPath)) {
+      const parsed: unknown = JSON.parse(readFileSync(modelsPath, "utf-8"));
+      if (Array.isArray(parsed)) {
+        const matching = parsed.filter(
+          (row): row is Record<string, unknown> =>
+            !!row &&
+            typeof row === "object" &&
+            row.provider === "custom" &&
+            typeof row.baseUrl === "string" &&
+            normalizeModelEndpointUrl(row.baseUrl) === endpoint,
+        );
+        if (modelId) {
+          matching.sort(
+            (a, b) => Number(b.model === modelId) - Number(a.model === modelId),
+          );
+        }
+        for (const row of matching) {
+          const label =
+            typeof row.providerLabel === "string" && row.providerLabel.trim()
+              ? row.providerLabel
+              : typeof row.name === "string"
+                ? row.name
+                : "";
+          push(label);
+        }
+      }
+    }
+  } catch {
+    /* ignore unreadable models.json */
+  }
+
+  try {
+    const providersFile = join(profileHome(profile), "providers.json");
+    if (existsSync(providersFile)) {
+      const parsed = JSON.parse(readFileSync(providersFile, "utf-8")) as {
+        providers?: Array<{ name?: string; baseUrl?: string }>;
+      };
+      if (Array.isArray(parsed?.providers)) {
+        for (const rec of parsed.providers) {
+          if (
+            rec &&
+            typeof rec.baseUrl === "string" &&
+            normalizeModelEndpointUrl(rec.baseUrl) === endpoint
+          ) {
+            push(rec.name);
+          }
+        }
+      }
+    }
+  } catch {
+    /* ignore unreadable providers.json */
+  }
+
+  return keys;
+}
+
+/** Resolve the API key from the user's .env (or configured secret vault) for a
+ *  given provider, including named custom providers (`CUSTOM_PROVIDER_<NAME>_KEY`). */
 function envApiKeyFor(
   provider: string,
   baseUrl: string,
   profile: string | undefined,
+  modelId?: string,
 ): string {
-  const envKey = expectedEnvKeyForModel(provider, baseUrl);
-  if (!envKey) return "";
+  const lower = provider.trim().toLowerCase();
+  const directKey = expectedEnvKeyForModel(lower, baseUrl);
+  const candidates: string[] = [];
+  const addCandidate = (k: string | null | undefined): void => {
+    if (k && !candidates.includes(k)) candidates.push(k);
+  };
+
+  if (lower === "custom") {
+    if (directKey && directKey !== "CUSTOM_API_KEY") {
+      addCandidate(directKey);
+    }
+    for (const customKey of customProviderCandidateEnvKeys(
+      baseUrl,
+      profile,
+      modelId,
+    )) {
+      addCandidate(customKey);
+    }
+    addCandidate(directKey || "CUSTOM_API_KEY");
+  } else {
+    addCandidate(directKey);
+  }
+
+  if (candidates.length === 0) return "";
+
   const env = readEnv(profile);
-  return (env[envKey] || "").trim().replace(/^["']|["']$/g, "");
+  for (const k of candidates) {
+    const val = cleanSecretValue(env[k]);
+    if (val) return val;
+  }
+  try {
+    const secrets = resolvedSecretMap(profile);
+    for (const k of candidates) {
+      const val = cleanSecretValue(secrets[k]);
+      if (val) return val;
+    }
+  } catch {
+    /* secrets fallback is best-effort */
+  }
+  return "";
 }
 
 interface DiscoveryRawResponse {
@@ -440,9 +593,23 @@ function buildUrl(base: string): string {
   return `${trimmed}/models`;
 }
 
+function hasCatalogShape(body: string): boolean {
+  let json: unknown;
+  try {
+    json = JSON.parse(body);
+  } catch {
+    return false;
+  }
+  if (!json || typeof json !== "object") return false;
+  const j = json as DiscoveryRawResponse;
+  return Array.isArray(j.data) || Array.isArray(j.models);
+}
+
 interface FetchModelsResult {
   models: string[];
   reachable: boolean;
+  /** True only when upstream returned HTTP 2xx with a valid models/data array. */
+  cacheable: boolean;
   /** Per-model context-window sizes parsed from the response, when present. */
   contextLengths?: Record<string, number>;
 }
@@ -479,7 +646,7 @@ function fetchModelsHttp(
     try {
       u = new URL(url);
     } catch {
-      resolve({ models: [], reachable: false });
+      resolve({ models: [], reachable: false, cacheable: false });
       return;
     }
     const mod = u.protocol === "https:" ? https : http;
@@ -494,9 +661,9 @@ function fetchModelsHttp(
         timeout: timeoutMs,
       },
       (res) => {
-        if (!res.statusCode || res.statusCode >= 400) {
+        if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
           res.resume();
-          resolve({ models: [], reachable: true });
+          resolve({ models: [], reachable: true, cacheable: false });
           return;
         }
         let body = "";
@@ -508,16 +675,21 @@ function fetchModelsHttp(
           resolve({
             models: parseModelIds(body),
             reachable: true,
+            cacheable: hasCatalogShape(body),
             contextLengths: parseModelContextLengths(body),
           }),
         );
-        res.on("error", () => resolve({ models: [], reachable: false }));
+        res.on("error", () =>
+          resolve({ models: [], reachable: false, cacheable: false }),
+        );
       },
     );
-    req.on("error", () => resolve({ models: [], reachable: false }));
+    req.on("error", () =>
+      resolve({ models: [], reachable: false, cacheable: false }),
+    );
     req.on("timeout", () => {
       req.destroy();
-      resolve({ models: [], reachable: false });
+      resolve({ models: [], reachable: false, cacheable: false });
     });
     req.end();
   });
@@ -619,8 +791,11 @@ export async function discoverProviderModels(
     return { models: [], status: "no-key", cached: false };
   }
 
-  // A warm catalog can outlive a removed provider key.
-  const cached = fromCache(lowerProvider, baseUrl);
+  // Scope the HTTP catalog cache by a fingerprint of the active API key so
+  // rotating credentials or switching profiles with different keys never
+  // serves a stale model list, and a removed key falls out immediately.
+  const scope = credentialScope(apiKey);
+  const cached = fromCache(lowerProvider, baseUrl, scope);
   if (cached) return { models: cached, status: "ok", cached: true };
 
   const result = await fetchAndCacheModels(lowerProvider, baseUrl, apiKey);
@@ -633,12 +808,11 @@ export async function discoverProviderModels(
 /**
  * Fetch a provider's `/models` over HTTP and populate BOTH caches together.
  *
- * `_ctxCache` is always written when the endpoint is reachable — even when no
- * model advertises a `context_length` (OpenAI, DeepSeek) — so an empty map
- * doubles as a "already fetched, none advertised" marker. That lets
- * `getModelContextWindow` tell a genuine miss (don't re-fetch) from a
- * never-fetched key, which is what was broken when the model picker had
- * already populated `_cache` but not `_ctxCache` (issue #597 PR review).
+ * `_ctxCache` is written whenever the endpoint returns a valid 2xx catalog —
+ * even when no model advertises a `context_length` (OpenAI, DeepSeek) — so an
+ * empty map doubles as an "already fetched, none advertised" marker. Non-2xx
+ * HTTP errors, redirects, and malformed bodies are not cached so transient
+ * failures or key fixes recover immediately instead of waiting out the TTL.
  */
 async function fetchAndCacheModels(
   lowerProvider: string,
@@ -647,11 +821,12 @@ async function fetchAndCacheModels(
 ): Promise<FetchModelsResult> {
   const url = buildUrl(baseUrl);
   const headers = authHeaders(lowerProvider, apiKey);
+  const scope = credentialScope(apiKey);
   const result = await fetchModelsHttp(url, headers, 10_000);
-  if (result.reachable) {
-    setCache(lowerProvider, baseUrl, result.models);
+  if (result.cacheable) {
+    setCache(lowerProvider, baseUrl, result.models, scope);
     _ctxCache.set(
-      cacheKey(lowerProvider, baseUrl),
+      cacheKey(lowerProvider, baseUrl, scope),
       result.contextLengths ?? {},
     );
   }
@@ -704,13 +879,23 @@ export async function getModelContextWindow(
   const explicitBase = (baseUrlOverride || "").trim().replace(/\/+$/, "");
   const baseUrl = explicitBase || canonicalBaseUrl(lowerProvider) || "";
   if (!baseUrl) return null;
-  const key = cacheKey(lowerProvider, baseUrl);
+
+  const apiKey =
+    (apiKeyOverride || "").trim() ||
+    envApiKeyFor(lowerProvider, baseUrl, profile, modelId);
+  const canDiscoverWithoutKey =
+    LOCAL_NO_KEY_PROVIDERS.has(lowerProvider) ||
+    (lowerProvider === "custom" && isLoopbackBaseUrl(baseUrl));
+  if (!apiKey && !canDiscoverWithoutKey) return null;
+
+  const scope = credentialScope(apiKey);
+  const key = cacheKey(lowerProvider, baseUrl, scope);
 
   const readCtx = (): number | null => _ctxCache.get(key)?.[modelId] ?? null;
 
   // Context metadata and negative lookups belong to the same catalogue
   // generation as the model IDs. Neither can outlive its five-minute TTL.
-  if (fromCache(lowerProvider, baseUrl) !== null && _ctxCache.has(key)) {
+  if (fromCache(lowerProvider, baseUrl, scope) !== null && _ctxCache.has(key)) {
     return readCtx();
   }
   _ctxCache.delete(key);
@@ -718,14 +903,6 @@ export async function getModelContextWindow(
   // Not fetched yet (e.g. the model picker primed `_cache` but never the ctx
   // map). Fetch directly here rather than via `discoverProviderModels`, whose
   // `_cache`-hit early-return would skip the ctx fetch entirely.
-  const apiKey =
-    (apiKeyOverride || "").trim() ||
-    envApiKeyFor(lowerProvider, baseUrl, profile);
-  const canDiscoverWithoutKey =
-    LOCAL_NO_KEY_PROVIDERS.has(lowerProvider) ||
-    (lowerProvider === "custom" && isLoopbackBaseUrl(baseUrl));
-  if (!apiKey && !canDiscoverWithoutKey) return null;
-
   await fetchAndCacheModels(lowerProvider, baseUrl, apiKey);
   return readCtx();
 }

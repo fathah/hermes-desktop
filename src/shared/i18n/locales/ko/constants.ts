@@ -45,6 +45,7 @@ export default {
   requesty: "Requesty",
   api_route: "API Route",
   cheaperinference: "Cheaper Inference",
+  xindu: "Xindu",
   mistral: "Mistral",
   // Theme
   themeSystem: "시스템",
@@ -109,6 +110,8 @@ export default {
   requestyApiKey: "Requesty API 키",
   apiRouteApiKey: "API Route API 키",
   apiRouteHint: "OpenAI 호환 멀티 모델 게이트웨이",
+  xinduApiKey: "Xindu API 키",
+  xinduHint: "OpenAI 호환 멀티 모델 게이트웨이",
   requestyHint: "OpenAI 호환 멀티 모델 게이트웨이",
   cheaperinferenceApiKey: "Cheaper Inference API 키",
   cheaperinferenceHint:

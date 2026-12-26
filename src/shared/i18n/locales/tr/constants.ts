@@ -44,6 +44,7 @@ export default {
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
   aistupidlevel: "AI Stupid Level",
+  xindu: "Xindu",
   mistral: "Mistral",
   // Theme
   themeSystem: "Sistem",
@@ -111,6 +112,8 @@ export default {
   opperHint: "OpenAI uyumlu çok modelli ağ geçidi",
   aistupidlevelApiKey: "AI Stupid Level API Anahtarı",
   aistupidlevelHint: "OpenAI uyumlu çok modelli ağ geçidi",
+  xinduApiKey: "Xindu API Anahtarı",
+  xinduHint: "OpenAI uyumlu çok modelli ağ geçidi",
   mistralApiKey: "Mistral API Anahtarı",
   mistralHint: "Mistral ve Codestral modelleri",
   perplexityApiKey: "Perplexity API Anahtarı",
