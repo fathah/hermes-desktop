@@ -44,6 +44,7 @@ export default {
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
   aistupidlevel: "AI Stupid Level",
+  droprouter: "DropRouter",
   mistral: "Mistral",
   // Theme
   themeSystem: "Systemowy",
@@ -110,7 +111,9 @@ export default {
   opperApiKey: "Klucz API Opper",
   opperHint: "Wielomodelowa brama zgodna z OpenAI",
   aistupidlevelApiKey: "Klucz API AI Stupid Level",
+  droprouterApiKey: "Klucz API DropRouter",
   aistupidlevelHint: "Wielomodelowa brama zgodna z OpenAI",
+  droprouterHint: "Wielomodelowa brama zgodna z OpenAI",
   mistralApiKey: "Klucz API Mistral",
   mistralHint: "Modele Mistral i Codestral",
   perplexityApiKey: "Klucz API Perplexity",

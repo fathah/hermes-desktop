@@ -571,6 +571,44 @@ The real Setup form saves AI Stupid Level credentials and the chosen custom mode
 
 An isolated fixture selects the preset and enters `auto-tooling` and a fake key. Actual config writers persist `custom`, the unchanged model ID, the endpoint and `AISTUPIDLEVEL_API_KEY`; fresh readers recover them and reverse branding remains AI Stupid Level.
 
+## DropRouter provider preset
+
+DropRouter is an optional paid OpenAI-compatible gateway preset, with a dedicated API-key field and model discovery. Requests go to third-party suppliers that run the models.
+
+Select **Local / OpenAI-Compatible** during setup, then **DropRouter** under remote APIs. Create a key at https://droprouter.com/#api-keys, paste it and enter a chat model ID such as `deepseek-v4.1-flash`. To fetch the catalog, finish setup and open the model picker under Providers. The preset uses https://droprouter.com/v1 and stores models as `custom` with that base URL. Model IDs are preserved. The catalog is public and also lists image, video and embedding models, so a loaded list does not prove the key works. Models and prices are at https://droprouter.com/models and setup is at https://droprouter.com/docs.
+
+The key is stored as `DROPROUTER_API_KEY`, matching Hermes Agent's hostname-derived variable for `droprouter.com`. The existing CLI path forwards the selected endpoint's resolved key to this variable and the legacy `OPENAI_API_KEY` slot; no native agent provider id is required.
+
+### Credential host boundary
+
+DropRouter key lookup uses the parsed HTTP(S) hostname and accepts only droprouter.com. URL credentials, paths, lookalike hosts and subdomains cannot identify the provider.
+
+[[src/shared/url-key-map.ts#matchesProviderUrl]] applies this boundary to shared key lookup and runtime hydration. Tests preserve valid ports, credentials and trailing DNS dots while rejecting userinfo spoofs and misleading paths.
+
+### Installer readiness
+
+DropRouter configurations stored as custom or auto resolve to their dedicated key at the configured endpoint, so a saved key is recognized on restart.
+
+[[src/main/installer.ts#expectedEnvKeyForModel]] uses the same strict hostname boundary. Tests cover the supported endpoint and reject misleading paths and lookalike hosts.
+
+### Setup persistence
+
+The DropRouter preset keeps its endpoint, credential field, discovery URL and display identity consistent after a model is saved as custom.
+
+Registry tests verify the preset against both endpoint registries, the compatible runtime provider set, the dedicated settings field and reverse branding.
+
+### Vault credentials reach CLI
+
+DropRouter CLI fallback forwards the selected profile's resolved key from its vault, profile or process environment using the existing compatible-provider path.
+
+[[src/main/hermes.ts#sendMessageViaCli]] supplies DROPROUTER_API_KEY and the legacy OPENAI_API_KEY slot. Tests verify credential precedence, URL credentials and paths, and a single vault enumeration.
+
+### Rendered setup save and reload
+
+The real Setup form saves DropRouter credentials and the chosen custom model to its selected profile, then real config readers reopen the files without changing another profile.
+
+An isolated fixture selects the preset and enters a model ID and fake key. Actual config writers persist `custom`, the unchanged model ID, the endpoint and `DROPROUTER_API_KEY`; fresh readers recover them and reverse branding remains DropRouter.
+
 ## OAuth plan cards
 
 Subscription cards and the default model picker share the same boolean credential status. A confirmed plan shows Signed in with a secondary Reconnect action. Signing in leaves the selected model unchanged.
