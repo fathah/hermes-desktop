@@ -39,6 +39,7 @@ export default {
   martllm: "MartLLM",
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
+  voight: "Voight",
   aistupidlevel: "AI Stupid Level",
   mistral: "Mistral",
   // Theme
@@ -99,6 +100,8 @@ export default {
   standardcomputeHint: "相容 OpenAI 的多模型閘道",
   runcrateApiKey: "Runcrate API Key",
   runcrateHint: "透過相容 OpenAI 的 API 使用開源模型",
+  voightApiKey: "Voight API Key",
+  voightHint: "透過相容 OpenAI 的 API 使用開源和商業模型",
   requestyHint: "相容 OpenAI 的多模型閘道",
   opperApiKey: "Opper API Key",
   opperHint: "相容 OpenAI 的多模型閘道",

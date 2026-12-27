@@ -40,6 +40,7 @@ export default {
   martllm: "MartLLM",
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
+  voight: "Voight",
   aistupidlevel: "AI Stupid Level",
   mistral: "Mistral",
   // Theme
@@ -100,6 +101,8 @@ export default {
   standardcomputeHint: "OpenAI 互換のマルチモデルゲートウェイ",
   runcrateApiKey: "Runcrate API キー",
   runcrateHint: "OpenAI 互換 API で使えるオープンモデル",
+  voightApiKey: "Voight API キー",
+  voightHint: "OpenAI 互換 API で使えるオープンモデルと商用モデル",
   requestyHint: "OpenAI 互換のマルチモデルゲートウェイ",
   opperApiKey: "Opper API キー",
   opperHint: "OpenAI 互換のマルチモデルゲートウェイ",

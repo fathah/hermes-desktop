@@ -47,6 +47,7 @@ export default {
   martllm: "MartLLM",
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
+  voight: "Voight",
   aistupidlevel: "AI Stupid Level",
   mistral: "Mistral",
   // Theme
@@ -114,6 +115,8 @@ export default {
   standardcomputeHint: "بوابة نماذج متعددة متوافقة مع OpenAI",
   runcrateApiKey: "مفتاح Runcrate API",
   runcrateHint: "نماذج مفتوحة عبر واجهة API متوافقة مع OpenAI",
+  voightApiKey: "مفتاح Voight API",
+  voightHint: "نماذج مفتوحة وتجارية عبر واجهة API متوافقة مع OpenAI",
   requestyHint: "بوابة نماذج متعددة متوافقة مع OpenAI",
   opperApiKey: "مفتاح Opper API",
   opperHint: "بوابة نماذج متعددة متوافقة مع OpenAI",
