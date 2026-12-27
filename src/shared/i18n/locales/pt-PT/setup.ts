@@ -32,6 +32,7 @@ export default {
     martllm: "MartLLM",
     standardcompute: "Standard Compute",
     runcrate: "Runcrate",
+    voight: "Voight",
     aistupidlevel: "AI Stupid Level",
     mistral: "Mistral",
   },

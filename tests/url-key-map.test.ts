@@ -115,6 +115,26 @@ describe("URL_KEY_MAP", () => {
       );
     },
   );
+  // @lat: [[provider-setup#Voight provider preset#Credential host boundary]]
+  it.each([
+    ["https://gateway.voight.xyz/v1", true],
+    ["https://GATEWAY.VOIGHT.XYZ:443/v1", true],
+    ["gateway.voight.xyz/v1", true],
+    ["https://gateway.voight.xyz.:443/v1", true],
+    ["https://openai.com:password@gateway.voight.xyz/v1", true],
+    ["https://gateway.voight.xyz/v1/api.openai.com", true],
+    ["https://gateway.voight.xyz:443@evil.example/v1", false],
+    ["https://gateway.voight.xyz.attacker.example/v1", false],
+    ["https://evil.example/gateway.voight.xyz/v1", false],
+    ["https://www.voight.xyz/v1", false],
+    ["ftp://gateway.voight.xyz/v1", false],
+  ])("resolves Voight credentials only for its HTTP host %s", (url, known) => {
+    expect(expectedEnvKeyForUrl(url)).toBe(
+      known ? "VOIGHT_API_KEY" : CUSTOM_API_KEY_ENV,
+    );
+    expect(isKnownProviderUrl(url)).toBe(known);
+    expect(hostDerivedEnvKeyForUrl(url)).toBe(known ? "VOIGHT_API_KEY" : null);
+  });
   // @lat: [[provider-setup#AI Stupid Level provider preset#Credential host boundary]]
   it.each([
     ["https://aistupidlevel.info/v1", true],
@@ -237,6 +257,7 @@ describe("URL_KEY_MAP", () => {
       "https://api.martllm.com/v1": "MARTLLM_API_KEY",
       "https://api.stdcmpt.com/v1": "STDCMPT_API_KEY",
       "https://api.runcrate.ai/v1": "RUNCRATE_API_KEY",
+      "https://gateway.voight.xyz/v1": "VOIGHT_API_KEY",
       "https://router.eu.requesty.ai/v1": "REQUESTY_API_KEY",
       "https://api.cheaperinference.com/v1": "CHEAPERINFERENCE_API_KEY",
       "https://api.opper.ai/v3/compat": "OPPER_API_KEY",

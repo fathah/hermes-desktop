@@ -110,6 +110,18 @@ describe("expectedEnvKeyForModel — URL fallback for custom/auto providers", ()
     expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
     expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
   });
+  // @lat: [[provider-setup#Voight provider preset#Installer readiness]]
+  it.each([
+    ["https://gateway.voight.xyz/v1", "VOIGHT_API_KEY"],
+    ["https://openai.com:password@gateway.voight.xyz:443/v1", "VOIGHT_API_KEY"],
+    ["https://GATEWAY.VOIGHT.XYZ/v1", "VOIGHT_API_KEY"],
+    ["https://gateway.voight.xyz.attacker.example/v1", null],
+    ["https://gateway.voight.xyz@evil.example/v1", null],
+    ["https://evil.example/gateway.voight.xyz/v1", null],
+  ])("resolves Voight installer credentials for %s", (url, expected) => {
+    expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
+    expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
+  });
   // @lat: [[provider-setup#AI Stupid Level provider preset#Installer readiness]]
   it.each([
     ["https://aistupidlevel.info/v1", "AISTUPIDLEVEL_API_KEY"],
