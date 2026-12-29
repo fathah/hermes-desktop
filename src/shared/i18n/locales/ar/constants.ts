@@ -121,7 +121,7 @@ export default {
   aistupidlevelApiKey: "مفتاح AI Stupid Level API",
   aistupidlevelHint: "بوابة نماذج متعددة متوافقة مع OpenAI",
   flatkeyApiKey: "مفتاح Flatkey API",
-  flatkeyHint: "بوابة نماذج متعددة متوافقة مع OpenAI",
+  flatkeyHint: "منصة بنية تحتية للذكاء الاصطناعي متوافقة مع OpenAI",
   mistralApiKey: "مفتاح Mistral API",
   mistralHint: "نماذج Mistral و Codestral",
   perplexityApiKey: "مفتاح Perplexity API",

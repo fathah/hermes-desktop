@@ -130,7 +130,7 @@ export default {
   aistupidlevelApiKey: "AI Stupid Level API Key",
   aistupidlevelHint: "OpenAI-compatible multi-model gateway",
   flatkeyApiKey: "Flatkey API Key",
-  flatkeyHint: "OpenAI-compatible multi-model gateway",
+  flatkeyHint: "AI infrastructure platform with an OpenAI-compatible API",
   mistralApiKey: "Mistral API Key",
   mistralHint: "Mistral and Codestral models",
   perplexityApiKey: "Perplexity API Key",

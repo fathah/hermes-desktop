@@ -106,7 +106,7 @@ export default {
   aistupidlevelApiKey: "AI Stupid Level API Key",
   aistupidlevelHint: "相容 OpenAI 的多模型閘道",
   flatkeyApiKey: "Flatkey API Key",
-  flatkeyHint: "相容 OpenAI 的多模型閘道",
+  flatkeyHint: "相容 OpenAI 的 AI 基礎設施平台",
   mistralApiKey: "Mistral API Key",
   mistralHint: "Mistral 與 Codestral 模型",
   perplexityApiKey: "Perplexity API Key",

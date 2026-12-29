@@ -107,7 +107,7 @@ export default {
   aistupidlevelApiKey: "AI Stupid Level API キー",
   aistupidlevelHint: "OpenAI 互換のマルチモデルゲートウェイ",
   flatkeyApiKey: "Flatkey API キー",
-  flatkeyHint: "OpenAI 互換のマルチモデルゲートウェイ",
+  flatkeyHint: "OpenAI 互換の AI インフラプラットフォーム",
   mistralApiKey: "Mistral API キー",
   mistralHint: "Mistral と Codestral モデル",
   perplexityApiKey: "Perplexity API キー",

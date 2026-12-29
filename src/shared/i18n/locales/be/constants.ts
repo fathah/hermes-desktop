@@ -130,7 +130,7 @@ export default {
   aistupidlevelApiKey: "API-ключ AI Stupid Level",
   aistupidlevelHint: "Мультымадэльны шлюз, сумяшчальны з OpenAI",
   flatkeyApiKey: "API-ключ Flatkey",
-  flatkeyHint: "Мультымадэльны шлюз, сумяшчальны з OpenAI",
+  flatkeyHint: "Платформа інфраструктуры ШІ, сумяшчальная з OpenAI",
   mistralApiKey: "API-ключ Mistral",
   mistralHint: "Мадэлі Mistral і Codestral",
   perplexityApiKey: "API-ключ Perplexity",

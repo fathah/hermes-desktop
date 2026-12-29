@@ -113,7 +113,7 @@ export default {
   aistupidlevelApiKey: "מפתח API של AI Stupid Level",
   aistupidlevelHint: "שער רב-מודלים תואם OpenAI",
   flatkeyApiKey: "מפתח API של Flatkey",
-  flatkeyHint: "שער רב-מודלים תואם OpenAI",
+  flatkeyHint: "פלטפורמת תשתית AI תואמת OpenAI",
   mistralApiKey: "מפתח API של Mistral",
   mistralHint: "מודלים של Mistral ו-Codestral",
   perplexityApiKey: "מפתח API של Perplexity",

@@ -113,7 +113,7 @@ export default {
   aistupidlevelApiKey: "AI Stupid Level API Anahtarı",
   aistupidlevelHint: "OpenAI uyumlu çok modelli ağ geçidi",
   flatkeyApiKey: "Flatkey API Anahtarı",
-  flatkeyHint: "OpenAI uyumlu çok modelli ağ geçidi",
+  flatkeyHint: "OpenAI uyumlu yapay zeka altyapı platformu",
   mistralApiKey: "Mistral API Anahtarı",
   mistralHint: "Mistral ve Codestral modelleri",
   perplexityApiKey: "Perplexity API Anahtarı",

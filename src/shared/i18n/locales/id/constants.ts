@@ -107,7 +107,7 @@ export default {
   aistupidlevelApiKey: "AI Stupid Level API Key",
   aistupidlevelHint: "Gateway multi-model yang kompatibel dengan OpenAI",
   flatkeyApiKey: "Flatkey API Key",
-  flatkeyHint: "Gateway multi-model yang kompatibel dengan OpenAI",
+  flatkeyHint: "Platform infrastruktur AI yang kompatibel dengan OpenAI",
   mistralApiKey: "Mistral API Key",
   mistralHint: "Model Mistral dan Codestral",
   perplexityApiKey: "Perplexity API Key",
