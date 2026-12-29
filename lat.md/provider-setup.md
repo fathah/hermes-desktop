@@ -573,7 +573,7 @@ An isolated fixture selects the preset and enters `auto-tooling` and a fake key.
 
 ## Flatkey provider preset
 
-Flatkey is an optional paid OpenAI-compatible gateway preset, with a dedicated API-key field and authenticated model discovery. One prepaid key reaches chat, image and video models.
+Flatkey is an AI infrastructure platform: one prepaid key reaches image, video and chat models. Its optional paid preset is OpenAI-compatible, with a dedicated API-key field and authenticated model discovery.
 
 Select **Local / OpenAI-Compatible** during setup, then **Flatkey** under remote APIs. Create a key at https://console.flatkey.ai/keys, paste it and enter a chat model ID such as `deepseek-v4-1-flash-1214`. To fetch the catalog, finish setup and open the model picker under Providers. The preset uses https://router.flatkey.ai/v1 and stores models as `custom` with that base URL. Model IDs are preserved. Setup is described at https://docs.flatkey.ai/guides/hermes-agent.
 
