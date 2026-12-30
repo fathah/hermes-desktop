@@ -154,6 +154,27 @@ describe("expectedEnvKeyForModel — URL fallback for custom/auto providers", ()
       expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
     },
   );
+  // @lat: [[provider-setup#Anubis Router provider preset#Installer readiness]]
+  it.each([
+    ["https://user:pass@api.anubisrouter.com:443/v1", "ANUBIS_ROUTER_API_KEY"],
+    ["https://API.ANUBISROUTER.COM:443/v1", "ANUBIS_ROUTER_API_KEY"],
+    [
+      "https://openai.com:password@api.anubisrouter.com/v1",
+      "ANUBIS_ROUTER_API_KEY",
+    ],
+    ["https://api.anubisrouter.com/v1/api.openai.com", "ANUBIS_ROUTER_API_KEY"],
+    [
+      "https://api.anubisrouter.com/api.deepseek.com/v1",
+      "ANUBIS_ROUTER_API_KEY",
+    ],
+    ["https://api.anubisrouter.com:443@evil.example/v1", null],
+    ["https://user:pass@api.anubisrouter.com.attacker.example/v1", null],
+  ])(
+    "uses the parsed Anubis Router hostname for installer readiness %s",
+    (url, expected) => {
+      expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
+    },
+  );
   it.each([
     ["https://user:pass@api.opper.ai:443/v3/compat", "OPPER_API_KEY"],
     ["https://API.OPPER.AI:443/v3/compat", "OPPER_API_KEY"],
