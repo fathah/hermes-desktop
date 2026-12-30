@@ -82,6 +82,8 @@ Changing the About profile invalidates deferred update phases and results, so ol
 
 A same-ID connection reload clears the old phase and refuses its delayed callbacks and failure result without borrowing another target's progress.
 
+The test settles initial render effects, waits for the update request and progress listener, and pins the emitted phase to that request before triggering the connection reload.
+
 ### Unmount releases the progress listener
 
 Closing About releases an active update listener immediately. A later subprocess result cannot register or release that listener a second time.

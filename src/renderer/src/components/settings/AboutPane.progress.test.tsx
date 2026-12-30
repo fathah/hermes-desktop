@@ -322,11 +322,20 @@ it.each([{ success: true }, { success: false, error: "Old update failure" }])(
 
 // @lat: [[desktop-updates#Agent phases#Changed connection rejects old progress]]
 it("clears an old phase and rejects its late result after same-ID connection reload", async () => {
-  render(<Harness />);
+  await act(async () => {
+    render(<Harness />);
+  });
   await ready();
   fireEvent.click(screen.getByRole("button", { name: "Update Engine" }));
+  await waitFor(() => {
+    expect(window.hermesAPI.runHermesUpdate).toHaveBeenCalledOnce();
+    expect(window.hermesAPI.onInstallProgress).toHaveBeenCalledOnce();
+  });
+  const requestId = vi.mocked(window.hermesAPI.runHermesUpdate).mock
+    .calls[0][0];
   const oldPhase = {
     operation: "update" as const,
+    requestId,
     step: 0,
     totalSteps: 0,
     title: "Old target phase",
