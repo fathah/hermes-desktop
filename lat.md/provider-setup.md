@@ -577,6 +577,12 @@ Subscription cards and the default model picker share the same boolean credentia
 
 [[src/renderer/src/components/OAuthLoginModal.tsx#OAuthLoginModal]] requests a fresh status read on successful CLI completion. [[src/renderer/src/screens/Providers/Providers.tsx#ProvidersScreen]] takes the result from the active profile and connection. The indicator reflects stored credentials and does not make a live subscription or billing check.
 
+### Cancelled sign-in ignores late results
+
+Closing or cancelling a sign-in stops the dismissed modal from refreshing provider status if the original CLI finishes afterward. An active successful login continues to refresh once.
+
+Separate regression cases exercise cancellation while the modal stays mounted and navigation that unmounts the modal without clicking Cancel.
+
 ### Plan refresh and target changes
 
 Reopening Providers or the model picker refreshes the cards. Only the latest response for the current target can update the grid, including after a profile change or a connection edit.

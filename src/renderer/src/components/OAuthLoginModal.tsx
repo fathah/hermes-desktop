@@ -34,8 +34,11 @@ function OAuthLoginModal({
   // StrictMode (dev) double-invokes effects, so guard against firing a
   // second `oauthLogin` that would just bounce off that guard.
   const startedRef = useRef(false);
+  const attached = useRef(false);
+  const cancelled = useRef(false);
 
   useEffect(() => {
+    attached.current = true;
     const cleanup = window.hermesAPI.onOAuthLoginProgress((chunk) => {
       setLog((prev) => prev + chunk);
     });
@@ -44,6 +47,7 @@ function OAuthLoginModal({
       window.hermesAPI
         .oauthLogin(provider, profile)
         .then((res) => {
+          if (!attached.current || cancelled.current) return;
           if (res.success) {
             setStatus("success");
             onSignedIn();
@@ -53,11 +57,15 @@ function OAuthLoginModal({
           }
         })
         .catch((err: unknown) => {
+          if (!attached.current || cancelled.current) return;
           setStatus("error");
           setError((err as Error)?.message || t("providers.oauth.failed"));
         });
     }
-    return cleanup;
+    return () => {
+      attached.current = false;
+      cleanup();
+    };
   }, [provider, profile, t, onSignedIn]);
 
   // Keep the streamed log scrolled to the newest line.
@@ -71,7 +79,8 @@ function OAuthLoginModal({
     // Abandoning a flow mid-OAuth: tell main to kill the CLI subprocess
     // so its loopback redirect server doesn't linger.
     if (status === "running") {
-      void window.hermesAPI.cancelOAuthLogin();
+      cancelled.current = true;
+      void window.hermesAPI.cancelOAuthLogin().catch(() => {});
     }
     onClose();
   }
