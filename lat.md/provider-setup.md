@@ -313,6 +313,38 @@ Opper CLI fallback accepts the selected profile's enumerated vault key without w
 
 [[src/main/hermes.ts#sendMessageViaCli]] reuses the single secret-provider enumeration for the host-derived key, then supplies both `OPPER_API_KEY` and the legacy `OPENAI_API_KEY` to the child. Spawn regressions cover URL credentials, default ports and credential precedence.
 
+## Anubis Router provider preset
+
+Anubis Router is an optional OpenAI-compatible gateway preset, with a dedicated API-key field and authenticated model discovery.
+
+Select **Local / OpenAI-Compatible** during setup, then **Anubis Router** under remote APIs. Create a key at https://anubisrouter.com/console/keys and enter a model ID in the `provider/model` form, such as `anthropic/claude-sonnet-5.5`. The preset uses https://api.anubisrouter.com/v1 and stores models as `custom` with that base URL. It has no bundled logo, so it shows the fallback icon.
+
+### Credential host boundary
+
+Anubis Router key lookup matches the parsed HTTP(S) hostname exactly. URL credentials, ports and paths do not identify the provider, so unrelated hosts cannot select its saved key through userinfo or lookalike names.
+
+Strict hostname entries precede legacy URL-substring mappings, so credentials or paths naming another vendor cannot shadow the Anubis Router host.
+
+[[src/shared/url-key-map.ts#matchesProviderUrl]] applies this boundary to shared lookup, runtime environment hydration and installer readiness. Tests cover valid credentials and default ports, DNS trailing dots, lookalikes and userinfo spoofs.
+
+### Installer readiness
+
+Anubis Router configurations stored as custom or auto resolve to their dedicated key at the configured endpoint, so a saved key is recognized on restart.
+
+[[src/main/installer.ts#expectedEnvKeyForModel]] uses the same strict hostname boundary. Tests cover the supported endpoint and reject misleading paths and lookalike hosts.
+
+### Vault credentials reach CLI
+
+Anubis Router CLI fallback accepts the selected profile's enumerated vault key without writing it to plaintext. Profile-file and process values retain precedence over the vault.
+
+[[src/main/hermes.ts#sendMessageViaCli]] reuses the single secret-provider enumeration for the host-derived key, then supplies both `ANUBIS_ROUTER_API_KEY` and the legacy `OPENAI_API_KEY` to the child. Spawn regressions cover URL credentials, default ports and credential precedence.
+
+### Setup persistence
+
+Setup, saved model branding, discovery and credentials use the same `custom` route at `https://api.anubisrouter.com/v1` with `ANUBIS_ROUTER_API_KEY`.
+
+[[src/renderer/src/constants.ts#PROVIDERS]] and [[src/main/provider-registry.ts#PROVIDER_BASE_URLS]] keep the preset on one endpoint, with the dedicated settings field and reverse branding. Tests verify the preset against the endpoint registries and the compatible runtime provider set.
+
 ## Auxiliary credential ownership
 
 Auxiliary credentials belong to the selected provider and endpoint. Switching either clears stale task-level secrets and pointers; model-only changes preserve them.

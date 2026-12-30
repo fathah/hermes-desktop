@@ -191,6 +191,33 @@ describe("URL_KEY_MAP", () => {
     },
   );
 
+  // @lat: [[provider-setup#Anubis Router provider preset#Credential host boundary]]
+  it.each([
+    ["https://api.anubisrouter.com/v1", true],
+    ["https://API.ANUBISROUTER.COM:443/v1", true],
+    ["api.anubisrouter.com/v1", true],
+    ["https://api.anubisrouter.com.:443/v1", true],
+    ["https://openai.com:password@api.anubisrouter.com/v1", true],
+    ["https://api.anubisrouter.com/v1/api.openai.com", true],
+    ["https://api.anubisrouter.com/api.deepseek.com/v1", true],
+    ["https://api.anubisrouter.com:443@evil.example/v1", false],
+    ["https://user:pass@api.anubisrouter.com.attacker.example/v1", false],
+    ["https://evil.example/api.anubisrouter.com/v1", false],
+    ["https://www.anubisrouter.com/v1", false],
+    ["ftp://api.anubisrouter.com/v1", false],
+  ])(
+    "resolves Anubis Router credentials only for the parsed HTTP host %s",
+    (url, known) => {
+      expect(expectedEnvKeyForUrl(url)).toBe(
+        known ? "ANUBIS_ROUTER_API_KEY" : CUSTOM_API_KEY_ENV,
+      );
+      expect(isKnownProviderUrl(url)).toBe(known);
+      expect(hostDerivedEnvKeyForUrl(url)).toBe(
+        known ? "ANUBIS_ROUTER_API_KEY" : null,
+      );
+    },
+  );
+
   // @lat: [[provider-setup#Requesty provider preset#Credential host boundary]]
   it.each([
     ["https://user:pass@router.requesty.ai:443/v1", true],
@@ -240,6 +267,7 @@ describe("URL_KEY_MAP", () => {
       "https://router.eu.requesty.ai/v1": "REQUESTY_API_KEY",
       "https://api.cheaperinference.com/v1": "CHEAPERINFERENCE_API_KEY",
       "https://api.opper.ai/v3/compat": "OPPER_API_KEY",
+      "https://api.anubisrouter.com/v1": "ANUBIS_ROUTER_API_KEY",
       "https://aistupidlevel.info/v1": "AISTUPIDLEVEL_API_KEY",
     };
     for (const [url, envKey] of Object.entries(expected)) {

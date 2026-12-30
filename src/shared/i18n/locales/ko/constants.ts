@@ -43,6 +43,7 @@ export default {
   atlascloud: "AtlasCloud",
   novita: "NovitaAI",
   requesty: "Requesty",
+  anubisRouter: "Anubis Router",
   api_route: "API Route",
   cheaperinference: "Cheaper Inference",
   mistral: "Mistral",
@@ -110,6 +111,8 @@ export default {
   apiRouteApiKey: "API Route API 키",
   apiRouteHint: "OpenAI 호환 멀티 모델 게이트웨이",
   requestyHint: "OpenAI 호환 멀티 모델 게이트웨이",
+  anubisRouterApiKey: "Anubis Router API 키",
+  anubisRouterHint: "OpenAI 호환 멀티 모델 게이트웨이",
   cheaperinferenceApiKey: "Cheaper Inference API 키",
   cheaperinferenceHint:
     "Cheaper Inference를 통한 GPT, Claude, Gemini 및 오픈 모델. 모든 모델을 각 개발사 정가보다 15~60% 저렴하게 사용할 수 있습니다.",

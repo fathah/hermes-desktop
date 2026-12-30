@@ -44,6 +44,7 @@ export default {
   novita: "NovitaAI",
   requesty: "Requesty",
   opper: "Opper",
+  anubisRouter: "Anubis Router",
   api_route: "API Route",
   martllm: "MartLLM",
   standardcompute: "Standard Compute",
@@ -123,6 +124,8 @@ export default {
   requestyHint: "Мультымадэльны шлюз, сумяшчальны з OpenAI",
   opperApiKey: "API-ключ Opper",
   opperHint: "Мультымадэльны шлюз, сумяшчальны з OpenAI",
+  anubisRouterApiKey: "API-ключ Anubis Router",
+  anubisRouterHint: "Мультымадэльны шлюз, сумяшчальны з OpenAI",
   cheaperinferenceApiKey: "API-ключ Cheaper Inference",
   cheaperinferenceHint:
     "GPT, Claude, Gemini і адкрытыя мадэлі праз Cheaper Inference. Кожная мадэль каштуе на 15–60 % менш за каталожны кошт яе распрацоўшчыка.",

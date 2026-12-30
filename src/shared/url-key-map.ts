@@ -79,6 +79,11 @@ export const URL_KEY_MAP: ReadonlyArray<UrlKeyMapping> = [
     matchHostname: true,
   },
   {
+    pattern: /^api\.anubisrouter\.com$/i,
+    envKey: "ANUBIS_ROUTER_API_KEY",
+    matchHostname: true,
+  },
+  {
     pattern: /^aistupidlevel\.info$/i,
     envKey: "AISTUPIDLEVEL_API_KEY",
     matchHostname: true,
@@ -198,6 +203,7 @@ export const OPENAI_COMPAT_PROVIDERS: ReadonlySet<string> = new Set([
   "runcrate",
   "cheaperinference",
   "opper",
+  "anubis-router",
   "aistupidlevel",
   "mistral",
 ]);
