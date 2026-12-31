@@ -1,4 +1,9 @@
 import type {
+  ChatRoutingConsent,
+  ChatRoutingQuota,
+  ChatRouteInput,
+} from "../shared/chat-routing";
+import type {
   DownloadProgress,
   InstallProgress,
 } from "../shared/update-progress";
@@ -8,6 +13,11 @@ import type {
   SpeechConfigSetting,
   SynthesizedSpeech,
 } from "../shared/minimax-speech";
+import type {
+  CronJob,
+  CronRunOutputResult,
+  CronRunsResult,
+} from "../shared/cronjobs";
 import type { ProfileEditorTarget } from "../shared/profile-editor-target";
 import type { ProviderRequestTarget } from "../shared/provider-target";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
@@ -19,7 +29,10 @@ import type {
   RemoteGatewayActionResult,
   RemoteGatewayCommandStatus,
 } from "../shared/gateway";
-import type { SessionModelOverride } from "../shared/model-override";
+import type {
+  ChatModelView,
+  SessionModelOverride,
+} from "../shared/model-override";
 import type { DesktopSessionContinuationItem } from "../shared/session-continuation";
 import type { DesktopSessionLocalError } from "../shared/session-continuation";
 import type {
@@ -49,6 +62,24 @@ import type {
   HermesAccountUser,
   HermesOneCreditsResult,
 } from "../shared/account";
+import type {
+  WorldAccess,
+  WorldConnectionAction,
+  WorldConnectionResult,
+  WorldConnectionsPage,
+  WorldConnectionsQuery,
+  WorldCoordinates,
+  WorldDensityCell,
+  WorldDensityQuery,
+  WorldOwnAgent,
+  WorldPetId,
+  WorldPetLibraryPage,
+  WorldPetLibraryQuery,
+  WorldPin,
+  WorldProfileSettings,
+  WorldSettingsUpdate,
+  WorldViewport,
+} from "../shared/world";
 import type { AgentSyncResult, AgentSyncStatus } from "../shared/agent-sync";
 import type { GpuPreferenceMode, GpuStatus } from "../shared/gpu";
 import type { AgentCapabilitySnapshot } from "../shared/agent-capabilities";
@@ -88,6 +119,7 @@ interface GatewayStartResult {
 }
 
 interface DashboardConnection {
+  routingId?: string;
   baseUrl: string;
   wsUrl: string;
   token: string;
@@ -286,6 +318,19 @@ const hermesAPI = {
     return () =>
       ipcRenderer.removeListener("hermes-account-login-progress", handler);
   },
+  getChatRoutingConsent: (): Promise<ChatRoutingConsent | null> =>
+    ipcRenderer.invoke("hermes-chat-routing-get"),
+  getChatRoutingQuota: (accountId: string): Promise<ChatRoutingQuota | null> =>
+    ipcRenderer.invoke("hermes-chat-routing-quota", accountId),
+  setChatRoutingConsent: (
+    enabled: boolean,
+    accountId: string,
+  ): Promise<boolean> =>
+    ipcRenderer.invoke("hermes-chat-routing-set", enabled, accountId),
+  prepareChatRoute: (input: ChatRouteInput): Promise<string | null> =>
+    ipcRenderer.invoke("hermes-chat-routing-prepare", input),
+  cancelChatRoute: (ticket: string): Promise<void> =>
+    ipcRenderer.invoke("hermes-chat-routing-cancel", ticket),
   getAccount: (profile?: string): Promise<HermesAccount | null> =>
     ipcRenderer.invoke("hermes-account-get", profile),
   accountLogout: (profile?: string): Promise<{ success: boolean }> =>
@@ -297,6 +342,44 @@ const hermesAPI = {
     ipcRenderer.invoke("hermesone-ensure-key", profile),
   getHermesOneCredits: (): Promise<HermesOneCreditsResult> =>
     ipcRenderer.invoke("hermesone-credits"),
+
+  worldAccess: (): Promise<WorldAccess> => ipcRenderer.invoke("world-access"),
+  onWorldSessionRequired: (callback: () => void): (() => void) => {
+    const handler = (): void => callback();
+    ipcRenderer.on("world-session-required", handler);
+    return () => ipcRenderer.removeListener("world-session-required", handler);
+  },
+  worldProfileSettings: (
+    target: ProfileEditorTarget,
+    update?: WorldSettingsUpdate,
+  ): Promise<WorldProfileSettings> =>
+    ipcRenderer.invoke("world-profile-settings", target, update),
+  worldOwnAgents: (): Promise<WorldOwnAgent[]> =>
+    ipcRenderer.invoke("world-own-agents"),
+  worldPetLibrary: (
+    query: WorldPetLibraryQuery,
+  ): Promise<WorldPetLibraryPage> =>
+    ipcRenderer.invoke("world-pet-library", query),
+  worldSetPet: (agentId: string, petId: WorldPetId): Promise<void> =>
+    ipcRenderer.invoke("world-set-pet", agentId, petId),
+  worldPins: (viewport: WorldViewport): Promise<WorldPin[]> =>
+    ipcRenderer.invoke("world-pins", viewport),
+  worldDensity: (query: WorldDensityQuery): Promise<WorldDensityCell[]> =>
+    ipcRenderer.invoke("world-density", query),
+  worldConnections: (
+    query: WorldConnectionsQuery,
+  ): Promise<WorldConnectionsPage> =>
+    ipcRenderer.invoke("world-connections", query),
+  updateWorldConnection: (
+    agentId: string,
+    peerId: string,
+    action: WorldConnectionAction,
+  ): Promise<WorldConnectionResult> =>
+    ipcRenderer.invoke("world-update-connection", agentId, peerId, action),
+  worldShare: (
+    agentId: string,
+    location: WorldCoordinates | null,
+  ): Promise<void> => ipcRenderer.invoke("world-share", agentId, location),
 
   // Cloud agent sync (profiles ↔ signed-in Hermes One account)
   syncAgents: (target?: ProfileEditorTarget): Promise<AgentSyncResult> =>
@@ -785,6 +868,13 @@ const hermesAPI = {
     return () => ipcRenderer.removeListener("context-menu-copy-chat", handler);
   },
 
+  onContextMenuCopyMessage: (callback: () => void): (() => void) => {
+    const handler = (): void => callback();
+    ipcRenderer.on("context-menu-copy-message", handler);
+    return () =>
+      ipcRenderer.removeListener("context-menu-copy-message", handler);
+  },
+
   onContextMenuSelectBubble: (
     callback: (point: { x: number; y: number }) => void,
   ): (() => void) => {
@@ -964,8 +1054,14 @@ const hermesAPI = {
   freshDashboardWsUrl: (
     profile?: string,
     connectionId?: string,
+    existingOnly?: boolean,
   ): Promise<string> =>
-    ipcRenderer.invoke("fresh-dashboard-ws-url", profile, connectionId),
+    ipcRenderer.invoke(
+      "fresh-dashboard-ws-url",
+      profile,
+      connectionId,
+      existingOnly,
+    ),
   startDashboard: (
     profile?: string,
     connectionId?: string,
@@ -973,6 +1069,11 @@ const hermesAPI = {
     ipcRenderer.invoke("start-dashboard", profile, connectionId),
   stopDashboard: (profile?: string): Promise<boolean> =>
     ipcRenderer.invoke("stop-dashboard", profile),
+  delegationAutoResume: (
+    target: ProfileEditorTarget,
+    enabled?: boolean,
+  ): Promise<boolean> =>
+    ipcRenderer.invoke("delegation-auto-resume", target, enabled),
 
   // Platform toggles
   getPlatformEnabled: (profile?: string): Promise<Record<string, boolean>> =>
@@ -1435,7 +1536,9 @@ const hermesAPI = {
     ),
 
   // Models
-  listModels: (): Promise<
+  listModels: (
+    options?: ChatModelView,
+  ): Promise<
     Array<{
       id: string;
       name: string;
@@ -1448,7 +1551,7 @@ const hermesAPI = {
       modalities?: { input?: string[]; output?: string[] };
       createdAt: number;
     }>
-  > => ipcRenderer.invoke("list-models"),
+  > => ipcRenderer.invoke("list-models", options),
 
   addModel: (
     name: string,
@@ -1675,24 +1778,8 @@ const hermesAPI = {
   listCronJobs: (
     includeDisabled?: boolean,
     profile?: string,
-  ): Promise<
-    Array<{
-      id: string;
-      name: string;
-      schedule: string;
-      prompt: string;
-      state: "active" | "paused" | "completed";
-      enabled: boolean;
-      next_run_at: string | null;
-      last_run_at: string | null;
-      last_status: string | null;
-      last_error: string | null;
-      repeat: { times: number | null; completed: number } | null;
-      deliver: string[];
-      skills: string[];
-      script: string | null;
-    }>
-  > => ipcRenderer.invoke("list-cron-jobs", includeDisabled, profile),
+  ): Promise<CronJob[]> =>
+    ipcRenderer.invoke("list-cron-jobs", includeDisabled, profile),
 
   createCronJob: (
     schedule: string,
@@ -1733,36 +1820,14 @@ const hermesAPI = {
     limit?: number,
     profile?: string,
     target?: ProfileEditorTarget,
-  ): Promise<{
-    success: boolean;
-    runs: Array<{
-      id: string;
-      source: string;
-      started_at: number | string | null;
-      ended_at: number | string | null;
-      title: string;
-      preview: string;
-      message_count: number;
-      input_tokens: number | null;
-      output_tokens: number | null;
-      is_active: boolean;
-    }>;
-    error?: string;
-    unsupported?: boolean;
-  }> => ipcRenderer.invoke("list-cron-runs", jobId, limit, profile, target),
+  ): Promise<CronRunsResult> =>
+    ipcRenderer.invoke("list-cron-runs", jobId, limit, profile, target),
   getCronRunOutput: (
     jobId: string,
     runId: string,
     profile?: string,
     target?: ProfileEditorTarget,
-  ): Promise<{
-    success: boolean;
-    output: string;
-    partial?: boolean;
-    truncated?: boolean;
-    error?: string;
-    unsupported?: boolean;
-  }> =>
+  ): Promise<CronRunOutputResult> =>
     ipcRenderer.invoke("get-cron-run-output", jobId, runId, profile, target),
 
   triggerCronJob: (
@@ -1914,6 +1979,7 @@ const hermesAPI = {
       env: Record<string, string>;
       auth?: string;
       tools?: unknown;
+      plugin?: string;
     }>
   > => ipcRenderer.invoke("list-mcp-servers", profile),
   addMcpServer: (

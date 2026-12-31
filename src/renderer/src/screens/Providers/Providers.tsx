@@ -181,7 +181,26 @@ function ProvidersScreen({
   // Boolean-only auth state from main. OAuth tokens remain in auth.json and
   // never cross the context-isolated preload boundary.
   const [oauthProviderStatuses, setOauthProviderStatuses] =
-    useState<OAuthProviderStatuses>({});
+    useState<OAuthProviderStatuses | null>();
+  const oauthRequest = useRef(0);
+  const refreshOAuthStatuses = useCallback(async (): Promise<void> => {
+    if (!mounted.current || connectionChanged.current) return;
+    const request = ++oauthRequest.current;
+    const statuses = await window.hermesAPI
+      .getOAuthProviderStatuses(profile)
+      .catch(() => null);
+    // A slow read from a previous visit must not undo a successful login.
+    if (
+      mounted.current &&
+      !connectionChanged.current &&
+      request === oauthRequest.current
+    ) {
+      setOauthProviderStatuses(statuses);
+    }
+  }, [profile]);
+  useEffect(() => {
+    if (visible !== false) void refreshOAuthStatuses();
+  }, [visible, refreshOAuthStatuses]);
   const [pickGroupKey, setPickGroupKey] = useState("");
   const [pickModel, setPickModel] = useState("");
   const modelLoaded = useRef(false);
@@ -577,7 +596,7 @@ function ProvidersScreen({
     // 2) OAuth plans with usable credentials in auth.json. The main process
     //    returns booleans only; no access or refresh token enters renderer state.
     for (const oauthProvider of buildAuthenticatedOAuthPickerProviders(
-      oauthProviderStatuses,
+      oauthProviderStatuses ?? {},
       byBrand,
       seen,
     )) {
@@ -668,14 +687,14 @@ function ProvidersScreen({
   }, [modelPickerOpen, pickModelOptions, modelName]);
 
   async function openModelPicker(): Promise<void> {
-    const [all, customs, oauthStatuses] = await Promise.all([
+    const [all, customs] = await Promise.all([
       window.hermesAPI.listModels() as Promise<LibModel[]>,
       window.hermesAPI.listCustomProviders(profile).catch(() => []),
-      window.hermesAPI.getOAuthProviderStatuses(profile).catch(() => ({})),
+      refreshOAuthStatuses(),
     ]);
+    if (!mounted.current || connectionChanged.current) return;
     setLibModels(all);
     setCustomProviders(customs);
-    setOauthProviderStatuses(oauthStatuses);
     setModelPickerOpen(true);
   }
 
@@ -1136,27 +1155,70 @@ function ProvidersScreen({
               {t("providers.oauth.sectionTitle")}
             </div>
             <div className="settings-field-hint" style={{ marginBottom: 10 }}>
-              {t("providers.oauth.sectionHint")}
+              {poolAvailable === "ssh"
+                ? t("providers.oauth.sshHint")
+                : t("providers.oauth.sectionHint")}
             </div>
-            <div className="provider-keys-grid">
-              {OAUTH_PROVIDERS.map((p) => (
-                <div key={p.id} className="provider-key-card">
-                  <div className="provider-key-card-head">
-                    <BrandLogo provider={p.id} size={22} />
-                    <span className="provider-key-card-title">{p.name}</span>
-                  </div>
-                  <div className="settings-field-hint">{t(p.desc)}</div>
-                  <button
-                    className="btn btn-secondary btn-sm oauth-signin-btn"
-                    aria-label={`${t("providers.oauth.signIn")} — ${p.name}`}
-                    onClick={() => setOauthModal(p)}
-                  >
-                    <KeyRound size={14} />
-                    {t("providers.oauth.signIn")}
-                  </button>
-                </div>
-              ))}
-            </div>
+            {oauthProviderStatuses === null ? (
+              <div role="alert" className="provider-key-actions">
+                {t("providers.oauth.statusUnavailable")}
+                <button
+                  className="provider-link-btn"
+                  onClick={refreshOAuthStatuses}
+                >
+                  {t("common.retry")}
+                </button>
+              </div>
+            ) : !oauthProviderStatuses || poolAvailable === "loading" ? (
+              <div role="status" className="settings-field-hint">
+                {t("common.loading")}
+              </div>
+            ) : (
+              <div className="provider-keys-grid">
+                {OAUTH_PROVIDERS.map((p) => {
+                  const signedIn = oauthProviderStatuses[p.id] === true;
+                  const action = signedIn
+                    ? t("providers.oauth.reconnect")
+                    : t("providers.oauth.signIn");
+                  return (
+                    <div key={p.id} className="provider-key-card">
+                      <div className="provider-key-card-head">
+                        <BrandLogo provider={p.id} size={22} />
+                        <span className="provider-key-card-title">
+                          {p.name}
+                        </span>
+                      </div>
+                      <div className="settings-field-hint">{t(p.desc)}</div>
+                      <div
+                        className="provider-key-actions"
+                        style={{ flexWrap: "wrap" }}
+                      >
+                        {signedIn && (
+                          <span className="provider-status-pill provider-status-pill-ok">
+                            <span className="provider-status-pill-dot" />
+                            {t("providers.oauth.signedIn")}
+                          </span>
+                        )}
+                        {poolAvailable === "local" && (
+                          <button
+                            className={
+                              signedIn
+                                ? "provider-link-btn"
+                                : "btn btn-secondary btn-sm oauth-signin-btn"
+                            }
+                            aria-label={`${action} — ${p.name}`}
+                            onClick={() => setOauthModal(p)}
+                          >
+                            {!signedIn && <KeyRound size={14} />}
+                            {action}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {oauthModal && (
@@ -1164,6 +1226,7 @@ function ProvidersScreen({
               provider={oauthModal.id}
               providerLabel={oauthModal.name}
               profile={profile}
+              onSignedIn={refreshOAuthStatuses}
               onClose={() => setOauthModal(null)}
             />
           )}

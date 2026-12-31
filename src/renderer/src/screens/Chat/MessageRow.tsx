@@ -263,6 +263,7 @@ export const MessageRow = memo(function MessageRow({
         <HermesAvatar active={isLoading && isLast} agent={agent} />
       )}
       <div
+        data-chat-message-id={msg.id}
         className={`chat-bubble chat-bubble-${msg.role}${
           msg.error ? " chat-bubble-error" : ""
         }`}

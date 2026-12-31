@@ -6,8 +6,15 @@ import {
   useEffect,
   memo,
 } from "react";
-import Markdown, { type Components, type ExtraProps } from "react-markdown";
+import Markdown, {
+  type Components,
+  type ExtraProps,
+  type Options,
+} from "react-markdown";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import rehypeKatex from "rehype-katex";
+import "katex/dist/katex.min.css";
 import { Copy } from "lucide-react";
 import { useI18n } from "./useI18n";
 import { MediaImage, DownloadChip } from "./MediaImage";
@@ -130,6 +137,7 @@ function CodeBlock({
   const boxDiagram = !isDiff && isBoxDiagram(code);
 
   const linesCount = code.split("\n").length;
+  const showLineNumbers = linesCount > 1;
   const isLong = linesCount > 15 || code.length > 800;
 
   // Trigger lazy load when code block mounts. Box diagrams and diffs never
@@ -155,6 +163,9 @@ function CodeBlock({
       style={_oneDark}
       language={language || "text"}
       PreTag="div"
+      showLineNumbers={showLineNumbers}
+      wrapLines={showLineNumbers}
+      lineNumberStyle={{ color: "var(--text-muted)" }}
       customStyle={{
         margin: 0,
         borderRadius: 0,
@@ -283,6 +294,12 @@ const DIRECTION_COMPONENTS: Components = {
   pre: ({ node: _node, ...props }) => <pre {...props} dir="ltr" />,
 };
 
+// A single `$` never opens a formula: only `$$` delimiters are maths, so price
+// prose and `$VARS` are never reinterpreted as TeX.
+const MATH_REMARK_PLUGINS: NonNullable<Options["remarkPlugins"]> = [
+  [remarkMath, { singleDollarTextMath: false }],
+];
+
 // Shared Markdown renderer that opens links externally
 const AgentMarkdown = memo(function AgentMarkdown({
   children,
@@ -292,7 +309,8 @@ const AgentMarkdown = memo(function AgentMarkdown({
   return (
     <div className="chat-markdown">
       <Markdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, ...MATH_REMARK_PLUGINS]}
+        rehypePlugins={[[rehypeKatex, { errorColor: "var(--error)" }]]}
         components={{
           ...DIRECTION_COMPONENTS,
           a: ({ href, children, node: _node, ...props }) => (

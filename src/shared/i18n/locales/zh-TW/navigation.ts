@@ -9,6 +9,12 @@ export default {
   pinned: "已釘選",
   agents: "檔案",
   office: "工作區",
+  worldMap: {
+    density: "智能體密度",
+    densityScale: "藍色表示智能體較少，紅色表示智能體較多。",
+    densityEmpty: "此區域沒有分享位置的智能體",
+    pinsUnavailable: "無法載入此區域的智能體。",
+  },
   models: "模型",
   providers: "供應商",
   skills: "技能",

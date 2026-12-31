@@ -9,6 +9,12 @@ export default {
   pinned: "已固定",
   agents: "档案",
   office: "工作区",
+  worldMap: {
+    density: "智能体密度",
+    densityScale: "蓝色表示智能体较少，红色表示智能体较多。",
+    densityEmpty: "此区域没有共享位置的智能体",
+    pinsUnavailable: "无法加载此区域的智能体。",
+  },
   models: "模型",
   providers: "提供商",
   skills: "技能",

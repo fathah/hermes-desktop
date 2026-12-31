@@ -20,6 +20,12 @@ The context gauge resolves its window size as: connection-owned config override 
 
 For local connections, [[src/main/model-discovery.ts#getModelContextWindow]] consults [[src/main/config.ts#getModelContextLengthOverride]]. For SSH and Remote connections, the IPC route reads the active model config from that connection and [[src/main/model-context.ts#resolveActiveModelContextWindow]] applies its override only when the requested model still matches, so a delayed response cannot leak the previous model's context window. Missing or invalid overrides fall through to the existing `/models` lookup and finally the renderer heuristic. DeepSeek V4 identifiers have a 1M static fallback; older DeepSeek aliases retain their 128K fallback.
 
+## Context popover
+
+Hovering or keyboard-focusing the context ring shows remaining capacity, a usage bar and the used and total token counts. The ring and bar use the same rounded percentage, clamped between 0 and 100.
+
+[[src/renderer/src/screens/Chat/ContextGauge.tsx#ContextGauge]] switches from blue to violet at 80% of the window using the unrounded ratio, matching the [[model-context#Status bar session usage|status bar]] warning threshold. The ring's accessible label includes both percentages and links to the tooltip for details. Estimated counts carry a `~` and a transcript note. Cache hit rate and read and write counts appear when reported.
+
 ## Dashboard default profile isolation
 
 An explicit `default` query reads both the root model library and root config, even when the Dashboard process runs from a named profile. Omitted or `current` queries retain that process's profile.
@@ -78,6 +84,8 @@ Configuration changes discard pending saved metadata. Connection/profile switche
 
 A pending authority check may refuse a prompt before dispatch. The actual composer retains the unsent text, no user turn or transport request is added, and confirmed session totals remain unchanged.
 
+The fixture waits for the resumed chat to request its command catalogue before seeding a confirmed turn. The later connection notification holds every authority read so another mounted chat cannot consume the refusal.
+
 ### Native cumulative counters and legacy deltas
 
 Native usage snapshots produce per-runtime increments, deduplicate repeats and accept reset counters. Context stays exact and legacy OpenAI turn deltas retain their additive behavior.
@@ -113,3 +121,9 @@ A missing requested profile cannot borrow another active profile's model or gate
 ### Current profile removal clears metadata
 
 A current successful profile poll that no longer contains the requested profile clears old model and gateway chips. Session usage remains visible while profile metadata is unavailable.
+
+## Catalogue metadata expiry
+
+Advertised context lengths and negative lookups share the model catalogue's five-minute lifetime. A later lookup re-fetches expired metadata instead of retaining a stale length until restart.
+
+[[src/main/model-discovery.ts#getModelContextWindow]] checks catalogue freshness before returning cached metadata. [[tests/model-discovery.test.ts]] advances the clock with real loopback HTTP and verifies both a changed length and a previously absent length refresh, while fresh reads avoid extra requests.

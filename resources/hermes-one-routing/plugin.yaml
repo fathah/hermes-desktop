@@ -1,0 +1,7 @@
+name: hermes-one-routing
+version: "1.0.0"
+description: Restrict provider catalogs to the locally validated selection for a single Hermes One turn.
+author: Hermes One
+hooks:
+  - pre_llm_call
+  - on_session_end

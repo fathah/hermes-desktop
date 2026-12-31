@@ -44,6 +44,20 @@ Actual About and Settings state retain byte totals and speed, show fractional pr
 
 Unknown downloads omit fake zero-percent values. An inactive measurement triggers one waiting deadline, hides stale speed, retains bytes and recovers after progress resumes without persistent polling.
 
+## Manual update check
+
+The About pane's manual check reports a version only when electron-updater says the feed is newer than the running app.
+
+[[src/main/app/updater.ts#setupUpdater]] answers `check-for-updates` from `isUpdateAvailable`. electron-updater fills `updateInfo` with the latest release even when it is not newer, so its version alone cannot signal an update.
+
+### Latest release is not an update
+
+When electron-updater does not offer the feed's release to this install (for example, it equals the installed version), the handler returns null so About shows up to date instead of offering a download electron-updater would reject.
+
+### Newer release is reported
+
+When electron-updater marks the feed as newer, the handler returns that release version so About can offer the download.
+
 ## Agent phases
 
 Agent install and update steps describe subprocess phases, not measured work percentages. Running work stays indeterminate; successful IPC completion alone presents a completed result.
@@ -128,6 +142,14 @@ Linux AppImage names include `${arch}` between version and extension, so x64 and
 
 The isolation is structural: the updater ([[src/main/app/updater.ts#setupUpdater]]) leaves `allowPrerelease` off, so electron-updater's GitHub provider only ever resolves the latest **non-prerelease** release's `latest.yml`. A beta prerelease is therefore invisible to stable clients — testers download the beta installer manually from the prerelease. The beta workflow skips winget + the landing-page rebuild and uses a separate `beta-release` concurrency group so it never cancels a stable release. Cutting a beta for the _next_ version requires bumping `package.json` first (a beta of an already-released version sorts lower than its stable tag).
 
+### Stable version and tag identity
+
+Stable releases require matching manifest and lockfile versions and a previously unused version tag; published tags retain their original commits.
+
+The stable workflow checks for `v<version>` before building and skips an existing tag. Its publish job creates a new tag only after all five platform builds and winget generation succeed. A manually created tag would preempt those checks, so version preparation commits the metadata and lets the workflow create the tag.
+
+Synchronizing the release branch with already published main does not create another release of the same version. A new publication uses a fresh stable version, with the package manifest and both lockfile version fields updated together. The [v0.7.9 notes](../docs/releases/v0.7.9.md) distinguish this metadata promotion from the earlier application's acceptance evidence.
+
 ### Architecture-specific Linux feeds
 
 Both release channels must attach the arm64 Linux updater feed to the GitHub release, in addition to preserving it between build jobs.
@@ -141,6 +163,8 @@ Pull requests and main-branch pushes must have no lint warnings and no high-seve
 The CI workflow installs the locked dependency tree, runs `npm run audit:prod`, type-checks, tests, and treats lint as blocking. The audit wrapper retries only transient registry/network failures; a reported high-severity vulnerability still fails immediately. The install step fetches the pinned Electron runtime once before tests, and the suite uses four workers so parallel imports never race a lazy binary download or starve short tests. [[tests/audit-production-dependencies.test.ts]] covers retry classification, while [[tests/release-artifacts.test.ts]] protects these controls, the audit threshold, and the zero-warning lint policy from accidental removal.
 
 The v0.7.8 candidate keeps the existing Electron major, raises its security floor to 44.9.1, and scopes an exact `undici` 7.30.2 override to the unchanged `@electron/get` 5.1.0 downloader. [Package metadata](../package.json) and the [lockfile](../package-lock.json) keep this limited patch reproducible; unrelated dependencies and the independent Agent update channel are unchanged.
+
+The dependency lockfile uses a patched `cross-spawn` from the existing 7.x range and i18next 27 with its compatible React binding. The `ethers` override shares the app's patched 8.x `ws` dependency until ethers updates its own pin.
 
 #### Transient audit outages
 

@@ -1,7 +1,6 @@
 export default {
   title: "Profiller",
-  subtitle:
-    "Her profil, kendi yapılandırması, belleği ve yetenekleriyle izole bir Hermes çalışma alanıdır",
+  subtitle: "Her ajanın kendi çalışma alanı vardır.",
   newAgent: "Yeni Ajan",
   namePlaceholder: "Ajan adı (örn. kodcu)",
   createTitle: "Yeni profil",

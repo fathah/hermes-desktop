@@ -39,12 +39,16 @@ export function startMainProcess(): void {
     console.error("[MAIN UNHANDLED REJECTION]", reason);
   });
 
+  const refreshMenu = (): void =>
+    buildMenu({ getMainWindow: () => mainWindow, openExternalUrl });
+
   registerIpcHandlers({
     activeRuns,
     getMainWindow: () => mainWindow,
     notifyConnectionConfigChanged,
     notifyModelLibraryChanged,
     notifyCustomProvidersChanged,
+    notifyLocaleChanged: refreshMenu,
     openExternalUrl,
   });
 
@@ -54,7 +58,7 @@ export function startMainProcess(): void {
     electronApp.setAppUserModelId("com.hermes.desktop");
 
     app.on("browser-window-created", (_, window) => {
-      optimizer.watchWindowShortcuts(window);
+      optimizer.watchWindowShortcuts(window, { zoom: true });
     });
 
     app.on("web-contents-created", (_event, contents) => {
@@ -77,6 +81,7 @@ export function startMainProcess(): void {
         "Content-Security-Policy": [
           "default-src 'self'; " +
             "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; " +
+            "worker-src 'self' blob:; " +
             "style-src 'self' 'unsafe-inline'; " +
             "img-src 'self' data: blob: file: https:; " +
             "media-src 'self' data: blob: file: https:; " +
@@ -106,7 +111,7 @@ export function startMainProcess(): void {
     });
 
     createWindow();
-    buildMenu({ getMainWindow: () => mainWindow, openExternalUrl });
+    refreshMenu();
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();

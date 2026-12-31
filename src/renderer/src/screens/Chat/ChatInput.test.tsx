@@ -1,7 +1,17 @@
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import {
+  act,
+  render,
+  screen,
+  fireEvent,
+  cleanup,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HTMLAttributes, PropsWithChildren } from "react";
+import type { AppLocale } from "../../../../shared/i18n";
 
+const { locale } = vi.hoisted(() => ({
+  locale: { current: "en" as AppLocale },
+}));
 vi.mock("border-beam", () => ({
   BorderBeam: ({
     children,
@@ -39,23 +49,28 @@ vi.mock("border-beam", () => ({
 vi.mock("../../components/useI18n", () => ({
   useI18n: () => ({
     t: (key: string) => key,
-    locale: "en",
+    locale: locale.current,
     setLocale: vi.fn(),
   }),
 }));
 
 import { ChatInput } from "./ChatInput";
+import { ReasoningEffortPicker } from "./ReasoningEffortPicker";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  locale.current = "en";
+});
 
 function renderInput(
   slashCommands?: React.ComponentProps<typeof ChatInput>["slashCommands"],
 ): {
   onSubmit: ReturnType<typeof vi.fn>;
   textarea: HTMLTextAreaElement;
+  rerender: () => void;
 } {
   const onSubmit = vi.fn();
-  render(
+  const input = (): React.JSX.Element => (
     <ChatInput
       isLoading={false}
       hasSession={true}
@@ -63,13 +78,34 @@ function renderInput(
       onQuickAsk={vi.fn()}
       onAbort={vi.fn()}
       slashCommands={slashCommands}
-    />,
+    />
   );
+  const { rerender } = render(input());
   const textarea = screen.getByPlaceholderText(
     "chat.typeMessage",
   ) as HTMLTextAreaElement;
-  return { onSubmit, textarea };
+  return { onSubmit, textarea, rerender: () => rerender(input()) };
 }
+
+// @lat: [[chat-input#Prompt direction]]
+it("uses automatic direction and submits the original mixed-direction prompt", async () => {
+  const { onSubmit, textarea } = renderInput();
+  const prompt = "مرحبا Hermes (123)\nEnglish starts here — שלום";
+
+  fireEvent.change(textarea, { target: { value: prompt } });
+
+  expect(textarea).toHaveAttribute("dir", "auto");
+  expect(textarea).toHaveValue(prompt);
+
+  await act(async () => {
+    fireEvent.keyDown(textarea, { key: "Enter" });
+  });
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(
+    prompt,
+    [],
+    expect.any(Function),
+  );
+});
 
 describe("ChatInput — border beam", () => {
   // @lat: [[chat-input#Animated composer border#Uses the requested beam preset]]
@@ -88,6 +124,26 @@ describe("ChatInput — border beam", () => {
     expect(shell).toContainElement(textarea);
     expect(shell?.querySelector(".chat-input-toolbar")).not.toBeNull();
   });
+});
+
+// @lat: [[chat-performance#Textarea auto-resize avoids per-keystroke reflow#Composer growth cap]]
+it("grows the composer past its former limit and caps tall drafts at 200px", () => {
+  const { textarea } = renderInput();
+  let contentHeight = 160;
+  Object.defineProperty(textarea, "scrollHeight", {
+    get: () => contentHeight,
+  });
+
+  fireEvent.change(textarea, { target: { value: "A multiline draft" } });
+  expect(textarea.style.height).toBe("160px");
+
+  contentHeight = 280;
+  fireEvent.change(textarea, { target: { value: "A taller multiline draft" } });
+  expect(textarea.style.height).toBe("200px");
+
+  contentHeight = 48;
+  fireEvent.change(textarea, { target: { value: "A shorter draft" } });
+  expect(textarea.style.height).toBe("48px");
 });
 
 describe("ChatInput — CJK IME Enter handling", () => {
@@ -120,11 +176,38 @@ describe("ChatInput — CJK IME Enter handling", () => {
     fireEvent.keyDown(textarea, { key: "Enter" }); // now a real submit
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
-    expect(onSubmit).toHaveBeenCalledWith("안녕하세요", []);
+    expect(onSubmit).toHaveBeenCalledWith(
+      "안녕하세요",
+      [],
+      expect.any(Function),
+    );
   });
 });
 
 describe("ChatInput — slash command palette", () => {
+  // @lat: [[chat-performance#Slash command palette uses fixed-row virtualization#Localized command search]]
+  it("finds settings by localized description, English description, and command name", () => {
+    const { textarea, rerender } = renderInput([
+      {
+        name: "/settings",
+        description: "Open Desktop settings",
+        category: "info",
+      },
+    ]);
+
+    fireEvent.change(textarea, { target: { value: "/налады" } });
+    expect(screen.queryByRole("option")).toBeNull();
+
+    locale.current = "be";
+    rerender();
+    expect(screen.getByText("Адкрыць налады праграмы")).toBeInTheDocument();
+
+    for (const query of ["/desktop", "/sett"]) {
+      fireEvent.change(textarea, { target: { value: query } });
+      expect(screen.getByRole("option")).toHaveTextContent("settings");
+    }
+  });
+
   it("opens on slash and filters commands while typing", () => {
     const { textarea } = renderInput();
 
@@ -172,3 +255,60 @@ describe("ChatInput — slash command palette", () => {
     expect(screen.queryByText("command-0")).toBeNull();
   });
 });
+
+// @lat: [[chat-performance#In-session search#Focus during streaming]]
+it("keeps typing in Find when the agent finishes streaming", () => {
+  const view = (loading: boolean): React.JSX.Element => (
+    <>
+      <div className="chat-search-bar">
+        <input aria-label="Find" />
+      </div>
+      <ChatInput
+        isLoading={loading}
+        hasSession={true}
+        onSubmit={vi.fn()}
+        onQuickAsk={vi.fn()}
+        onAbort={vi.fn()}
+      />
+    </>
+  );
+  const { rerender } = render(view(true));
+  const find = screen.getByLabelText("Find");
+  find.focus();
+  rerender(view(false));
+  expect(find).toHaveFocus();
+});
+
+// @lat: [[reasoning-effort#Composer focus during a reply]]
+it.each(["slider", "img", "button"] as const)(
+  "keeps focus on the composer %s when a reply finishes",
+  (role) => {
+    const view = (loading: boolean): React.JSX.Element => (
+      <ChatInput
+        isLoading={loading}
+        hasSession
+        onSubmit={vi.fn()}
+        onQuickAsk={vi.fn()}
+        onAbort={vi.fn()}
+        contextUsage={{ used: 12000, window: 128000 }}
+        toolbarExtras={
+          <ReasoningEffortPicker
+            value="medium"
+            onChange={vi.fn()}
+            fastMode={false}
+            onToggleFastMode={vi.fn()}
+          />
+        }
+      />
+    );
+    const { rerender } = render(view(true));
+    if (role !== "img")
+      fireEvent.click(screen.getByTitle("chat.reasoningEffort.title"));
+    const control = screen.getByRole(role, {
+      name: role === "button" ? "chat.fastMode" : undefined,
+    });
+    control.focus();
+    rerender(view(false));
+    expect(control).toHaveFocus();
+  },
+);

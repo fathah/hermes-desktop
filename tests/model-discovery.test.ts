@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync } from "fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import http from "http";
@@ -46,6 +46,7 @@ describe("model-discovery", () => {
 
   afterEach(async () => {
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
     if (server && server.listening) await close();
     rmSync(testHome, { recursive: true, force: true });
   });
@@ -80,6 +81,47 @@ describe("model-discovery", () => {
     // Sorted alphabetically
     expect(result.models).toEqual(["alpha", "beta", "gamma"]);
   });
+
+  it.each([4096, undefined])(
+    "refreshes expired context metadata initially %s",
+    async (initial) => {
+      let requests = 0;
+      let now = 1_000_000;
+      vi.spyOn(Date, "now").mockImplementation(() => now);
+      server = http.createServer((_req, res) => {
+        requests++;
+        res.end(
+          JSON.stringify({
+            data: [
+              {
+                id: "resizable",
+                context_length: requests === 1 ? initial : 16384,
+              },
+            ],
+          }),
+        );
+      });
+      await listen();
+      const { getModelContextWindow } = await loadDiscovery();
+      const read = (): Promise<number | null> =>
+        getModelContextWindow(
+          "custom",
+          "resizable",
+          baseUrl,
+          undefined,
+          undefined,
+        );
+      expect(await read()).toBe(initial ?? null);
+      now += 60_000;
+      expect(await read()).toBe(initial ?? null);
+      expect(requests).toBe(1);
+      now += 5 * 60_000;
+      expect(await read()).toBe(16384);
+      expect(requests).toBe(2);
+      expect(await read()).toBe(16384);
+      expect(requests).toBe(2);
+    },
+  );
 
   it.each([
     "?api-version=2026-01",
@@ -117,6 +159,23 @@ describe("model-discovery", () => {
     );
     expect(result.status).toBe("no-key");
     expect(result.models).toEqual([]);
+  });
+
+  // @lat: [[model-selection#Removing a provider from Chat#Cached live models]]
+  it("stops returning a warm Ollama Cloud catalog after removing its key", async () => {
+    server = http.createServer((_req, res) => {
+      res.end(JSON.stringify({ data: [{ id: "cloud" }] }));
+    });
+    await listen();
+    const { discoverProviderModels } = await loadDiscovery();
+    const { setEnvValue } = await import("../src/main/config");
+    const read = (): ReturnType<typeof discoverProviderModels> =>
+      discoverProviderModels("ollama-cloud", baseUrl, undefined, "default");
+    setEnvValue("OLLAMA_API_KEY", "test");
+    expect((await read()).models).toEqual(["cloud"]);
+    expect((await read()).cached).toBe(true);
+    setEnvValue("OLLAMA_API_KEY", "");
+    expect(await read()).toMatchObject({ status: "no-key", models: [] });
   });
 
   it("discovers loopback custom models without an API key", async () => {
@@ -192,6 +251,68 @@ describe("model-discovery", () => {
     expect(result.status).toBe("ok");
     expect(result.models).toEqual(["mimo-v2.5-pro"]);
   });
+
+  // @lat: [[provider-setup#Provider setup#MiniMax text model choices]]
+  it.each(["minimax", "minimax-cn"])(
+    "offers current %s models without claiming key verification",
+    async (provider) => {
+      const { discoverProviderModels } = await loadDiscovery();
+      expect(
+        await discoverProviderModels(
+          provider,
+          undefined,
+          "dummy-key",
+          undefined,
+        ),
+      ).toEqual({
+        models: ["MiniMax-M3.1-Flash", "MiniMax-M4", "MiniMax-M3"],
+        status: "unsupported",
+        cached: false,
+      });
+    },
+  );
+
+  it.each(["openrouter", "custom"])(
+    "preserves %s route identities at the HTTP discovery boundary",
+    async (provider) => {
+      const ids = [
+        "minimax/minimax-m3",
+        "minimax/minimax-01",
+        "minimax/minimax-m2.7",
+        "minimax/minimax-m3.1-flash:free",
+        "minimax/minimax-m3.1-flash-preview",
+        "speech-2.6-hd",
+        "other/model",
+      ];
+      let receivedAuth = "";
+      server = http.createServer((req, res) => {
+        receivedAuth = String(req.headers.authorization);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: ids.map((id) => ({ id })) }));
+      });
+      await listen();
+      const { discoverProviderModels } = await loadDiscovery();
+      const result = await discoverProviderModels(
+        provider,
+        baseUrl,
+        "dummy-key",
+        undefined,
+      );
+      expect(receivedAuth).toBe("Bearer dummy-key");
+      expect(result.status).toBe("ok");
+      expect(result.models).toEqual([...ids].sort());
+      expect(
+        (
+          await discoverProviderModels(
+            provider,
+            baseUrl,
+            "dummy-key",
+            undefined,
+          )
+        ).models,
+      ).toEqual(result.models);
+    },
+  );
 
   it("returns status=unsupported for known no-discovery providers", async () => {
     const { discoverProviderModels } = await loadDiscovery();
@@ -404,6 +525,51 @@ describe("model-discovery", () => {
   // at `inference_base_url`. The Python call can be unreachable in
   // tests, but the live /v1/models fetch using the auth.json token
   // is testable end-to-end against the loopback server.
+
+  it("keeps Nous free-model annotations scoped to the requested profile", async () => {
+    let requests = 0;
+    server = http.createServer((req, res) => {
+      requests++;
+      const id =
+        req.headers.authorization === "Bearer work-token"
+          ? "work-free"
+          : "personal-free";
+      res.end(
+        JSON.stringify({
+          data: [{ id, pricing: { prompt: "0", completion: "0" } }],
+        }),
+      );
+    });
+    await listen();
+    mkdirSync(join(testHome, "profiles", "work"), { recursive: true });
+    for (const [home, token] of [
+      [testHome, "personal-token"],
+      [join(testHome, "profiles", "work"), "work-token"],
+    ]) {
+      writeFileSync(
+        join(home, "auth.json"),
+        JSON.stringify({
+          providers: {
+            nous: { access_token: token, inference_base_url: baseUrl },
+          },
+        }),
+      );
+    }
+    const { discoverProviderModels } = await loadDiscovery();
+    expect(
+      (await discoverProviderModels("nous", undefined, undefined, undefined))
+        .freeModels,
+    ).toEqual(["personal-free"]);
+    expect(
+      (await discoverProviderModels("nous", undefined, undefined, "work"))
+        .freeModels,
+    ).toEqual(["work-free"]);
+    expect(
+      (await discoverProviderModels("nous", undefined, undefined, "default"))
+        .freeModels,
+    ).toEqual(["personal-free"]);
+    expect(requests).toBe(2);
+  });
 
   it("nous discovery flags free models from the live /v1/models pricing data (#367)", async () => {
     let receivedAuth = "";

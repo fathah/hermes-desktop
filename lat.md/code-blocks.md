@@ -22,6 +22,12 @@ Two precedence rules: `diff` blocks always keep the colored `DiffView` (it never
 
 [[src/renderer/src/components/AgentMarkdown.test.tsx]] verifies the plain-tree, incidental-glyph, diff, and language-label cases after the lazy Prism import is actually ready; its bounded async wait accommodates a cold highlighter import without weakening the assertions.
 
+## Line numbers in highlighted fences
+
+Multiline highlighted fences display a nonselectable line-number gutter. Long lines stay preformatted inside the inner Prism scroll area, keeping the language and copy controls in place.
+
+The gutter starts at one and counts blank source lines. Single-line fences, plain box diagrams and diff blocks keep their existing renderers. [[src/renderer/src/components/AgentMarkdown.test.tsx]] verifies numbered lines, inner scroll styling, LTR controls and exact source copying.
+
 ## Table cells wrap long unbreakable text
 
 Agent markdown table cells set `overflow-wrap: anywhere` so a long token with no spaces (a Windows path, a URL, a hash) wraps inside its column instead of forcing the table wider than the chat bubble.

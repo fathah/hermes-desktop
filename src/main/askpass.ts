@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, chmodSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import * as net from "net";
-import { ASKPASS_SUBMIT_CHANNEL } from "../shared/askpass";
+import { ASKPASS_SUBMIT_CHANNEL, escapeAskpassHtml } from "../shared/askpass";
 
 export interface AskpassHandle {
   env: Record<string, string>;
@@ -204,14 +204,8 @@ export async function showPasswordDialog(
 }
 
 function buildDialogHtml(prompt: string, heading: string): string {
-  const esc = (s: string): string =>
-    s
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  const safePrompt = esc(prompt);
-  const safeHeading = esc(heading);
+  const safePrompt = escapeAskpassHtml(prompt);
+  const safeHeading = escapeAskpassHtml(heading);
   return `<!doctype html>
 <html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src 'none'; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">

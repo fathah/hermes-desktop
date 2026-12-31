@@ -22,9 +22,27 @@ The blur is treated as pure enhancement, not a load-bearing layer. On the transp
 
 ### Fast-mode icon alignment
 
-The Fast Mode status badge keeps its Zap glyph optically centered without allowing shared popover typography to override the icon's flex alignment.
+The Fast Mode popover centers its lightning bolt between two sets of trails. The description's text styling must leave the icon's flex alignment intact.
 
 In `src/renderer/src/assets/main.css`, `.chat-fast-popover-icon` owns flex centering while the description typography selector targets only the popover's direct child `span`. [[tests/chat-fast-popover-css.test.ts]] protects that cascade boundary.
+
+## Fast Mode tooltip
+
+Hover or keyboard focus shows the localized On or Off state and a brief explanation. The centered bolt fills with amber and the trails widen when enabled. Reduced motion applies the new appearance immediately.
+
+[[src/renderer/src/screens/Chat/FastModeButton.tsx#FastModeButton]] sits in the [[reasoning-effort#Fast Mode in the header|reasoning popover header]] and handles clicks, Space and Enter. Its accessible name stays stable as the pressed state and tooltip description change. The tooltip sits above the whole dialog and shares its 97% opaque surface with the [[model-context#Context popover|context popover]].
+
+## Fast Mode save recovery
+
+[[src/renderer/src/screens/Chat/hooks/useFastMode.ts#useFastMode]] updates the displayed tier immediately. A refused save restores the profile's last confirmed tier, and the button shows an error so the user can retry.
+
+The lightning button and `/fast` share the profile's service tier. Earlier acknowledgements can supply the fallback while a newer save is pending. Late responses from another profile cannot change the active profile.
+
+## Chat fallback notice
+
+Remote or SSH Auto connections can fall back to basic chat when the Dashboard is absent. A single amber notice explains limited profile switching and history. Authentication failures and temporary socket drops follow their own recovery paths.
+
+[[src/renderer/src/components/AppToaster.tsx#showDashboardFallback]] shares a stable ID across tabs and an eight-second timeout. [[src/renderer/src/components/AppToaster.tsx#AppToaster]] places dismissible feedback below the tabs, away from the composer. Errors use a red icon and successes use a green check. Notices preserve focus, wrap long messages and respect reduced motion.
 
 ## Bottom status strip
 

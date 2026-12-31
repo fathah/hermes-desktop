@@ -20,3 +20,39 @@ The add and edit flows share one modal: `editingMcpName` in `Tools.tsx` (null wh
 The `McpLogo` component shows a logo, source first: the community registry's icon (matched to a server by name → registry id; [[src/main/registry.ts#toItem]] resolves the entry's repo-relative `icon` to the registry service's icon URL, `https://registry.hermesone.org/registry-icon/<path>`), then the HTTP server's own-domain favicon, then a generic server glyph.
 
 Registry icons are Iconify-style SVGs — many monochrome (`fill="currentColor"`). Rather than fetch + inline them to theme the colour, `McpLogo` follows the registry's own web UI (`EntryIcon`): render a plain `<img>` on a **white tile in both themes**, so black single-colour glyphs stay legible (they'd vanish on a dark tile) and colour logos keep their colours. This needs no main-process fetch — `<img>` loads directly under CSP `img-src https:`; the generic glyph fallback keeps the normal dark tile. Since the icons are immutable content-addressed assets, [[src/main/app/start.ts#startMainProcess]]'s `onHeadersReceived` rewrites their `Cache-Control` to `max-age=31536000, immutable`, so each is fetched at most once and served from the on-disk HTTP cache across restarts.
+
+## SSH profile routing
+
+MCP reads and writes through a machine-wide SSH dashboard carry the selected profile as an explicit query parameter. Sending `profile=default` explicitly prevents an unqualified request from inheriting a different active profile.
+
+## Dashboard MCP editing
+
+The Agent's MCP POST creates a server. Edits use its scoped map replacement, which validates all entries before writing and supports renaming without an intermediate deletion.
+
+[[src/main/mcp-servers.ts#updateDashboardMcpServer]] reads the current exact config at save time and replaces only the selected entry. Unchanged values from the separately redacted inventory keep their real config values in the main process. Header authentication requires an existing Authorization header. Plugin-managed rows remain editable through Agent's enable control and plugin lifecycle.
+
+### Scoped atomic edits
+
+A Remote rename uses one named-profile PUT, preserving the untouched sibling entries, redacted credentials, and disabled state.
+
+### Changed targets refuse the write
+
+A target change during the initial dashboard reads prevents the write, so a draft from one machine cannot reach another.
+
+### Queued profile mutations
+
+Desktop serializes Dashboard MCP writes per connection and profile. A concurrent enable change runs after an edit's read and replacement, preventing the replacement from erasing that change.
+
+## Agent plugin lifecycle
+
+The Agent Plugins tab uses the selected connection's Dashboard WebSocket to list, inspect, install, enable, disable, and remove Agent plugins by their canonical keys.
+
+[[src/renderer/src/screens/Tools/AgentPlugins.tsx#AgentPlugins]] displays the inspected commit and declared capabilities. The user can grant the displayed set, optionally enable the install, and approve only that inspected source. Consent binds to the commit SHA and capability hash. Plugin installation uses the Agent's backend, including its source-move and consent checks. A package's Desktop UI assets are outside this flow. Agent-reported restart and missing configuration messages appear in the pane.
+
+With a running dashboard and a compatible Agent, the MCP tab reads the cached `mcp.servers.status` result to display connectivity, tool counts, and sign-in requirements. Panels still show their configured rows if the status method is unavailable.
+
+### Consent binds to review
+
+The plugin install carries the SHA and approved capability hash displayed for the selected connection and profile. Installation is unavailable until that source has been inspected.
+
+[[src/renderer/src/screens/Tools/capabilityGateway.ts#requestCapabilityGateway]] uses a fresh dashboard WebSocket URL for the requested connection and sends the explicit profile with each request. A connection-settings change closes the request socket.

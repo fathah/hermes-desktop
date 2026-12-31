@@ -15,3 +15,9 @@ export interface SessionModelOverride {
   model: string;
   baseUrl: string;
 }
+
+/** Request the model catalog visible to one chat's profile. */
+export interface ChatModelView {
+  view: "chat";
+  profile?: string;
+}

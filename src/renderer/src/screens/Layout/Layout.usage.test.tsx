@@ -33,17 +33,22 @@ vi.mock("../Providers/Providers", () => ({ default: () => null }));
 vi.mock("../Providers/RemoteProviders", () => ({ default: () => null }));
 vi.mock("../Schedules/Schedules", () => ({ default: () => null }));
 vi.mock("../Kanban/Kanban", () => ({ default: () => null }));
+interface GatewayFixtureClient {
+  onEvent?: (event: unknown) => void;
+  closed: boolean;
+  methods: Set<string>;
+}
 const gateway = vi.hoisted(() => ({
-  clients: [] as Array<{ onEvent?: (event: unknown) => void; closed: boolean }>,
+  clients: [] as GatewayFixtureClient[],
   request: vi.fn(),
 }));
 vi.mock("../Chat/dashboardGatewayClient", () => ({
   DashboardGatewayClient: class {
     activateServerRequests = vi.fn();
     connected = true;
-    owner: { onEvent?: (event: unknown) => void; closed: boolean };
+    owner: GatewayFixtureClient;
     constructor(options: { onEvent?: (event: unknown) => void }) {
-      this.owner = { ...options, closed: false };
+      this.owner = { ...options, closed: false, methods: new Set() };
       gateway.clients.push(this.owner);
     }
     async connect(): Promise<void> {
@@ -52,7 +57,12 @@ vi.mock("../Chat/dashboardGatewayClient", () => ({
     close(): void {
       this.owner.closed = true;
     }
-    request = gateway.request;
+    request(
+      ...args: [method: string, params?: Record<string, unknown>]
+    ): Promise<unknown> {
+      this.owner.methods.add(args[0]);
+      return gateway.request(...args);
+    }
   },
 }));
 const editorStore = vi.hoisted(() => ({
@@ -276,21 +286,48 @@ async function resume(): Promise<void> {
   );
   await screen.findAllByText("saved conversation");
 }
+async function resumeForSend(): Promise<void> {
+  // History can render before the resumed Chat confirms its own authority.
+  await waitFor(() =>
+    expect(gateway.request).toHaveBeenCalledWith("commands.catalog", {}),
+  );
+  const previousClients = new Set(gateway.clients);
+  await resume();
+  await waitFor(() =>
+    expect(
+      gateway.clients.some(
+        (client) =>
+          !previousClients.has(client) &&
+          !client.closed &&
+          client.methods.has("commands.catalog"),
+      ),
+    ).toBe(true),
+  );
+}
+
 async function send(): Promise<void> {
+  const previousRequests = gateway.request.mock.calls.length;
   const boxes = screen.getAllByRole("textbox");
   const box = boxes.find((el) => el.tagName === "TEXTAREA")!;
   fireEvent.change(box, { target: { value: "new turn" } });
   fireEvent.click(screen.getByRole("button", { name: "chat.send" }));
   await waitFor(() =>
-    expect(gateway.request).toHaveBeenCalledWith(
+    expect(gateway.request.mock.calls.slice(previousRequests)).toContainEqual([
       "prompt.submit",
-      expect.anything(),
-    ),
+      expect.objectContaining({
+        session_id: "runtime-saved-a",
+        text: "new turn",
+      }),
+    ]),
   );
 }
 async function complete(input: number, output: number): Promise<void> {
+  const sender = gateway.clients.find(
+    (client) => !client.closed && client.methods.has("prompt.submit"),
+  );
+  expect(sender).toBeDefined();
   await act(async () =>
-    gateway.clients.at(-1)?.onEvent?.({
+    sender?.onEvent?.({
       type: "message.complete",
       session_id: "runtime-saved-a",
       payload: {
@@ -321,7 +358,7 @@ it("actual Chat to Layout to StatusBar retains saved totals when a live reply ov
     totalTokens: 1550,
   });
   render(<Layout connectionId="a" />);
-  await resume();
+  await resumeForSend();
   await waitFor(() =>
     expect(api.getSessionUsage).toHaveBeenCalledWith("saved-a", "a", "default"),
   );
@@ -468,7 +505,7 @@ it("retains confirmed totals and the composer when a pending authority check ref
     totalTokens: 1550,
   });
   render(<Layout connectionId="a" />);
-  await resume();
+  await resumeForSend();
   await send();
   await complete(1300, 250);
   await waitFor(() =>
@@ -478,12 +515,13 @@ it("retains confirmed totals and the composer when a pending authority check ref
   );
   const messages = document.querySelectorAll(".chat-message-user").length;
   const authority = deferred<null>();
-  api.getProviderRequestTarget.mockReturnValueOnce(authority.promise);
+  api.getProviderRequestTarget.mockReturnValue(authority.promise);
   await act(async () => change("a"));
   gateway.request.mockClear();
   const box = screen.getByPlaceholderText("chat.typeMessage");
   fireEvent.change(box, { target: { value: "keep this unsent prompt" } });
   fireEvent.click(screen.getByRole("button", { name: "chat.send" }));
+  expect(screen.queryByRole("alert")).toBeNull();
   expect(box).toHaveValue("keep this unsent prompt");
   expect(gateway.request).not.toHaveBeenCalledWith(
     "prompt.submit",

@@ -79,7 +79,7 @@ vi.mock("../Chat/hooks/useFastMode", () => ({
 }));
 vi.mock("../Chat/hooks/useReasoningEffort", () => ({
   useReasoningEffort: () => ({
-    reasoningEffort: "",
+    reasoningEffort: "auto",
     setReasoningEffort: vi.fn(),
   }),
 }));
@@ -90,7 +90,7 @@ vi.mock("../Chat/hooks/useDashboardChatTransport", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("../Chat/hooks/useDashboardChatTransport")
   >()),
-  useDashboardChatTransport: () => ({ enabled: false }),
+  useDashboardChatTransport: () => ({ enabled: false, agentQueue: [] }),
   dashboardChatEnabledForConnection: () => false,
 }));
 vi.mock("./ProfileSwitcher", () => ({
@@ -183,6 +183,7 @@ beforeEach(() => {
       setSessionContextFolder: vi.fn().mockResolvedValue(true),
       setSessionModelOverride: vi.fn().mockResolvedValue(true),
       onContextMenuCopyChat: listeners,
+      onContextMenuCopyMessage: listeners,
       onContextMenuSelectBubble: listeners,
       onUpdateAvailable: listeners,
       onUpdateDownloadProgress: listeners,
