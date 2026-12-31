@@ -209,6 +209,39 @@ describe("config-health audit - vault awareness", () => {
     });
   });
 
+  // @lat: [[provider-setup#AI API (aiapi.network) provider preset#Health check asks for its own key]]
+  describe("AI API (aiapi.network) - asks for its own key", () => {
+    it.each(["CUSTOM_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"])(
+      "does not offer to copy %s into AIAPI_API_KEY",
+      (otherKey) => {
+        mockedGetModelConfig.mockReturnValue({
+          provider: "custom",
+          model: "deepseek-v4.1-flash",
+          baseUrl: "https://api.aiapi.network/v1",
+        });
+        mockedReadEnv.mockReturnValue({ [otherKey]: "another-services-key" });
+        const { issues } = runConfigHealthCheck("default");
+        expect(issues.map((i) => i.code)).not.toContain(
+          "UI_RUNTIME_ENVKEY_MISMATCH",
+        );
+        const missing = issues.find((i) => i.code === "MODEL_KEY_MISSING");
+        expect(missing?.context?.expectedKey).toBe("AIAPI_API_KEY");
+        expect(missing?.autoFixable).toBe(false);
+      },
+    );
+
+    it("still offers the copy for other providers", () => {
+      mockedGetModelConfig.mockReturnValue({
+        provider: "custom",
+        model: "any-model",
+        baseUrl: "https://api.groq.com/openai/v1",
+      });
+      mockedReadEnv.mockReturnValue({ OPENROUTER_API_KEY: "saved-elsewhere" });
+      const { issues } = runConfigHealthCheck("default");
+      expect(issues.map((i) => i.code)).toContain("UI_RUNTIME_ENVKEY_MISMATCH");
+    });
+  });
+
   describe("process.env (vault-style env injection) - works the same way", () => {
     it("does NOT fire EMPTY_API_SERVER_KEY when process.env has the key", () => {
       process.env.API_SERVER_KEY = "from-process-env";

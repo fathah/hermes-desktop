@@ -334,6 +334,9 @@ function checkRuntimeEnvKeyMismatch(profile?: string): ConfigHealthIssue[] {
 
   const expectedKey = expectedEnvKeyForUrl(mc.baseUrl);
   if (expectedKey === "CUSTOM_API_KEY") return [];
+  // Another service's key must not be copied to AI API (aiapi.network).
+  // MODEL_KEY_MISSING asks for its own key instead.
+  if (expectedKey === "AIAPI_API_KEY") return [];
 
   const env = readEnv(profile);
   const expectedValue = (env[expectedKey] ?? "").trim();

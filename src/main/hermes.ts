@@ -3240,7 +3240,8 @@ function sendMessageViaCli(
       } catch {
         /* ignore */
       }
-      if (!resolvedKey) {
+      // AI API (aiapi.network) uses only its own key, never another service's.
+      if (!resolvedKey && hostDerivedEnvKey !== "AIAPI_API_KEY") {
         resolvedKey =
           profileEnv.CUSTOM_API_KEY ||
           env.CUSTOM_API_KEY ||

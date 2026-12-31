@@ -29,6 +29,7 @@ export default {
     standardcompute: "Standard Compute",
     runcrate: "Runcrate",
     aistupidlevel: "AI Stupid Level",
+    "aiapi-network": "AI API (aiapi.network)",
     mistral: "Mistral",
   },
   serverPreset: "תבנית שרת",

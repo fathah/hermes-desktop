@@ -140,6 +140,26 @@ describe("URL_KEY_MAP", () => {
       );
     },
   );
+  // @lat: [[provider-setup#AI API (aiapi.network) provider preset#Credential host boundary]]
+  it.each([
+    ["https://api.aiapi.network/v1", true],
+    ["https://API.AIAPI.NETWORK:443/v1", true],
+    ["api.aiapi.network/v1", true],
+    ["https://api.aiapi.network.:443/v1", true],
+    ["https://openai.com:password@api.aiapi.network/v1", true],
+    ["https://api.aiapi.network/v1/api.openai.com", true],
+    ["https://api.aiapi.network:443@evil.example/v1", false],
+    ["https://api.aiapi.network.attacker.example/v1", false],
+    ["https://evil.example/api.aiapi.network/v1", false],
+    ["https://aiapi.network/v1", false],
+    ["ftp://api.aiapi.network/v1", false],
+  ])("resolves AI API credentials only for its HTTP host %s", (url, known) => {
+    expect(expectedEnvKeyForUrl(url)).toBe(
+      known ? "AIAPI_API_KEY" : CUSTOM_API_KEY_ENV,
+    );
+    expect(isKnownProviderUrl(url)).toBe(known);
+    expect(hostDerivedEnvKeyForUrl(url)).toBe(known ? "AIAPI_API_KEY" : null);
+  });
   // @lat: [[provider-setup#Cheaper Inference provider preset#Credential host boundary]]
   it.each([
     ["https://user:pass@api.cheaperinference.com:443/v1", true],
@@ -241,6 +261,7 @@ describe("URL_KEY_MAP", () => {
       "https://api.cheaperinference.com/v1": "CHEAPERINFERENCE_API_KEY",
       "https://api.opper.ai/v3/compat": "OPPER_API_KEY",
       "https://aistupidlevel.info/v1": "AISTUPIDLEVEL_API_KEY",
+      "https://api.aiapi.network/v1": "AIAPI_API_KEY",
     };
     for (const [url, envKey] of Object.entries(expected)) {
       expect(expectedEnvKeyForUrl(url)).toBe(envKey);
