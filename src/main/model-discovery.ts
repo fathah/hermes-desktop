@@ -23,7 +23,6 @@ import {
   expectedEnvKeyForModel,
   HERMES_PYTHON,
   HERMES_REPO,
-  HERMES_HOME,
   getEnhancedPath,
   hermesPythonArgs,
 } from "./installer";
@@ -32,6 +31,11 @@ import {
 // circular import via `model-discovery → config → ...`).
 import { PROVIDER_BASE_URLS } from "./provider-registry";
 import { normalizeModelEndpointUrl } from "../shared/model-endpoint";
+import {
+  currentMiniMaxChoices,
+  MINIMAX_OAUTH_MODELS,
+  MINIMAX_TEXT_MODELS,
+} from "./minimax-models";
 
 /** Providers whose `/models` we never call — either they don't expose it,
  *  use a different protocol, or rely on OAuth credentials we can't
@@ -88,7 +92,7 @@ const OAUTH_PROVIDER_CURATED: Record<string, string[]> = {
     "gemini-3-pro-preview",
     "gemini-3-flash-preview",
   ],
-  "minimax-oauth": ["MiniMax-M3", "MiniMax-M2.7", "MiniMax-M2.7-highspeed"],
+  "minimax-oauth": MINIMAX_OAUTH_MODELS,
   "qwen-oauth": [],
 };
 
@@ -102,14 +106,17 @@ const PROVIDER_MODELS_SNIPPET =
 /** Ask hermes-agent's `provider_model_ids` for a provider's models by
  *  running a short Python snippet against the bundled venv. Returns the
  *  parsed list, or null on any failure (so the caller can fall back). */
-function runProviderModelIdsPython(provider: string): Promise<string[] | null> {
+function runProviderModelIdsPython(
+  provider: string,
+  home: string,
+): Promise<string[] | null> {
   return new Promise((resolve) => {
     execFile(
       HERMES_PYTHON,
       hermesPythonArgs(["-c", PROVIDER_MODELS_SNIPPET, provider]),
       {
         cwd: HERMES_REPO,
-        env: { ...process.env, PATH: getEnhancedPath(), HERMES_HOME },
+        env: { ...process.env, PATH: getEnhancedPath(), HERMES_HOME: home },
         timeout: 20_000,
         windowsHide: true,
       },
@@ -135,9 +142,17 @@ function runProviderModelIdsPython(provider: string): Promise<string[] | null> {
 
 /** Resolve an OAuth provider's models: hermes-agent's live list first,
  *  curated fallback when that's unavailable. */
-async function discoverOAuthModels(provider: string): Promise<string[]> {
-  const live = await runProviderModelIdsPython(provider);
-  if (live && live.length > 0) return uniqueSorted(live);
+async function discoverOAuthModels(
+  provider: string,
+  home: string,
+): Promise<string[]> {
+  const live = await runProviderModelIdsPython(provider, home);
+  if (live && live.length > 0) {
+    const models = uniqueSorted(live);
+    return provider === "minimax-oauth"
+      ? currentMiniMaxChoices(models)
+      : models;
+  }
   return OAUTH_PROVIDER_CURATED[provider] ?? [];
 }
 
@@ -246,7 +261,7 @@ interface CacheEntry {
 }
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const _cache = new Map<string, CacheEntry>();
-// Parallel cache of free-model ids, keyed by provider. Cleared together
+// Parallel cache of free-model ids, keyed by provider and profile home. Cleared together
 // with the main cache via `_clearCache` for test isolation.
 const _freeCache = new Map<string, string[]>();
 // Parallel cache of per-model context-window sizes (tokens), keyed the same
@@ -264,12 +279,22 @@ const LOCAL_NO_KEY_PROVIDERS = new Set([
   "llamacpp",
 ]);
 
-function cacheKey(provider: string, baseUrl: string): string {
+function cacheKey(provider: string, baseUrl: string, scope = ""): string {
+  if (scope)
+    return JSON.stringify([
+      provider.toLowerCase(),
+      normalizeModelEndpointUrl(baseUrl),
+      scope,
+    ]);
   return `${provider.toLowerCase()}|${normalizeModelEndpointUrl(baseUrl)}`;
 }
 
-function fromCache(provider: string, baseUrl: string): string[] | null {
-  const key = cacheKey(provider, baseUrl);
+function fromCache(
+  provider: string,
+  baseUrl: string,
+  scope = "",
+): string[] | null {
+  const key = cacheKey(provider, baseUrl, scope);
   const entry = _cache.get(key);
   if (!entry) return null;
   if (Date.now() - entry.ts > CACHE_TTL_MS) {
@@ -279,8 +304,13 @@ function fromCache(provider: string, baseUrl: string): string[] | null {
   return entry.models;
 }
 
-function setCache(provider: string, baseUrl: string, models: string[]): void {
-  _cache.set(cacheKey(provider, baseUrl), { models, ts: Date.now() });
+function setCache(
+  provider: string,
+  baseUrl: string,
+  models: string[],
+  scope = "",
+): void {
+  _cache.set(cacheKey(provider, baseUrl, scope), { models, ts: Date.now() });
 }
 
 /** Resolve the canonical base URL for a provider name, or null if we
@@ -524,7 +554,9 @@ export async function discoverProviderModels(
   // OAuth/subscription providers don't have a static-key /v1/models
   // endpoint — route them through hermes-agent's provider_model_ids.
   if (OAUTH_DISCOVERY_PROVIDERS.has(lowerProvider)) {
-    const hit = fromCache(lowerProvider, "");
+    const home = profileHome(profile);
+    const freeKey = cacheKey(lowerProvider, "", home);
+    const hit = fromCache(lowerProvider, "", home);
     if (hit) {
       // Re-attach free flags from cache. Pricing is fetched fresh on
       // the next non-cache hit; meanwhile the renderer keeps the
@@ -533,11 +565,11 @@ export async function discoverProviderModels(
         models: hit,
         status: "ok",
         cached: true,
-        freeModels: _freeCache.get(lowerProvider) || [],
+        freeModels: _freeCache.get(freeKey) || [],
       };
     }
-    const models = await discoverOAuthModels(lowerProvider);
-    setCache(lowerProvider, "", models);
+    const models = await discoverOAuthModels(lowerProvider, home);
+    setCache(lowerProvider, "", models, home);
     // Nous Portal exposes pricing in its catalog — enrich with the
     // subset of models that are free, so the renderer can badge them.
     // Other OAuth providers have no equivalent yet.
@@ -550,9 +582,19 @@ export async function discoverProviderModels(
       // some free ones, fall back to the full live list.
       const inCurated = allFree.filter((id) => models.includes(id));
       freeModels = inCurated.length > 0 ? inCurated : allFree;
-      _freeCache.set(lowerProvider, freeModels);
+      _freeCache.set(freeKey, freeModels);
     }
     return { models, status: "ok", cached: false, freeModels };
+  }
+
+  // @lat: [[provider-setup#Provider setup#MiniMax text model choices]]
+  // Curated suggestions do not verify credentials or account entitlement.
+  if (lowerProvider === "minimax" || lowerProvider === "minimax-cn") {
+    return {
+      models: [...MINIMAX_TEXT_MODELS],
+      status: "unsupported",
+      cached: false,
+    };
   }
 
   if (!lowerProvider || NON_DISCOVERABLE_PROVIDERS.has(lowerProvider)) {
@@ -567,9 +609,6 @@ export async function discoverProviderModels(
   const baseUrl = explicitBase || canonicalBaseUrl(lowerProvider) || "";
   if (!baseUrl) return { models: [], status: "unknown-host", cached: false };
 
-  const cached = fromCache(lowerProvider, baseUrl);
-  if (cached) return { models: cached, status: "ok", cached: true };
-
   const apiKey =
     (apiKeyOverride || "").trim() ||
     envApiKeyFor(lowerProvider, baseUrl, profile);
@@ -579,6 +618,10 @@ export async function discoverProviderModels(
   if (!apiKey && !canDiscoverWithoutKey) {
     return { models: [], status: "no-key", cached: false };
   }
+
+  // A warm catalog can outlive a removed provider key.
+  const cached = fromCache(lowerProvider, baseUrl);
+  if (cached) return { models: cached, status: "ok", cached: true };
 
   const result = await fetchAndCacheModels(lowerProvider, baseUrl, apiKey);
   if (!result.reachable) {
@@ -665,12 +708,12 @@ export async function getModelContextWindow(
 
   const readCtx = (): number | null => _ctxCache.get(key)?.[modelId] ?? null;
 
-  const cached = readCtx();
-  if (cached) return cached;
-  // A present (even empty) ctx map means we've already fetched this
-  // catalogue, so a missing entry is authoritative — don't re-fetch. This
-  // also avoids hammering the endpoint for providers that omit the field.
-  if (_ctxCache.has(key)) return null;
+  // Context metadata and negative lookups belong to the same catalogue
+  // generation as the model IDs. Neither can outlive its five-minute TTL.
+  if (fromCache(lowerProvider, baseUrl) !== null && _ctxCache.has(key)) {
+    return readCtx();
+  }
+  _ctxCache.delete(key);
 
   // Not fetched yet (e.g. the model picker primed `_cache` but never the ctx
   // map). Fetch directly here rather than via `discoverProviderModels`, whose

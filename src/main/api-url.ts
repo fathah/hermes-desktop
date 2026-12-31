@@ -1,7 +1,16 @@
-// Shared normalization for the Hermes One backend base URL, used both when
-// resolving the endpoint from env (hermes-account.ts) and when reading the URL
-// persisted in account.json (account-store.ts) — so a URL stored as http:// by
-// an earlier login is corrected on read without forcing a re-login.
+import { HERMES_ONE_DEV_API_URL } from "../shared/account";
+
+/** Resolve the backend for device login and debug session lookup. */
+export function getApiUrl(): string {
+  const override = process.env.HERMES_API_URL?.trim();
+  if (override) return normalizeApiUrl(override);
+  if (import.meta.env.DEV) return HERMES_ONE_DEV_API_URL;
+
+  const configured =
+    process.env.MAIN_VITE_HERMES_API_URL?.trim() ||
+    import.meta.env.MAIN_VITE_HERMES_API_URL?.trim();
+  return configured ? normalizeApiUrl(configured) : "http://localhost:3002";
+}
 
 /**
  * Drop trailing slashes and upgrade a remote `http://` origin to `https://`.

@@ -1,12 +1,11 @@
-import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown } from "lucide-react";
 import { Toggle } from "../common/Toggle";
+import { SelectMenu } from "../common/SelectMenu";
 import { useI18n } from "../useI18n";
 import { APP_LOCALES, type AppLocale } from "../../../../shared/i18n";
 import { LANGUAGE_NATIVE_NAMES } from "./settingsHelpers";
 import { useChatPreferences } from "../ChatPreferencesProvider";
 
-/** Interface language selector. */
+/** Interface language and spelling preferences. */
 export default function LanguagePane(): React.JSX.Element {
   const { t, locale, setLocale } = useI18n();
   const {
@@ -19,6 +18,7 @@ export default function LanguagePane(): React.JSX.Element {
     availableSpellcheckLanguages,
     systemSpellcheckLanguages,
   } = useChatPreferences();
+  const hasSpellcheckDictionaries = availableSpellcheckLanguages.length > 0;
 
   const toggleLanguage = (language: string): void => {
     if (spellcheckLanguages.includes(language)) {
@@ -33,148 +33,116 @@ export default function LanguagePane(): React.JSX.Element {
 
   return (
     <div className="settings-modal-pane">
-      <div className="settings-field">
-        <label className="settings-field-label">
-          {t("settings.language.label")}
-        </label>
-        <LanguageSelect locale={locale} onSelect={setLocale} />
-        <div className="settings-field-hint">{t("settings.language.hint")}</div>
-      </div>
-
-      <div className="settings-field settings-toggle-row">
-        <div className="settings-toggle-text">
-          <div className="settings-toggle-title">
-            {t("settings.spellcheck.enable")}
+      <div className="settings-group settings-language-group">
+        <div className="settings-row">
+          <div className="settings-row-text">
+            <div className="settings-row-label">
+              {t("settings.language.label")}
+            </div>
+            <div className="settings-row-hint">
+              <bdi>{t("settings.language.hint")}</bdi>
+            </div>
           </div>
-          <div className="settings-field-hint">
-            {t("settings.spellcheck.enableHint")}
+          <div className="settings-row-control">
+            <SelectMenu
+              value={locale}
+              label={`${t("settings.language.label")} (${LANGUAGE_NATIVE_NAMES[locale]})`}
+              options={APP_LOCALES.map((item) => ({
+                value: item,
+                label: LANGUAGE_NATIVE_NAMES[item],
+              }))}
+              onSelect={(value) => setLocale(value as AppLocale)}
+            />
           </div>
         </div>
-        <Toggle
-          checked={spellcheckEnabled}
-          label={t("settings.spellcheck.enable")}
-          onCheckedChange={setSpellcheckEnabled}
-        />
-      </div>
 
-      {spellcheckEnabled && (
-        <div className="settings-field">
-          <label className="settings-spellcheck-mode">
-            <input
-              type="radio"
-              name="spellcheck-language-mode"
-              checked={spellcheckUseSystemLanguages}
-              onChange={() => setSpellcheckUseSystemLanguages(true)}
+        <div className="settings-row">
+          <div className="settings-row-text">
+            <div className="settings-row-label">
+              {t("settings.spellcheck.enable")}
+            </div>
+            <div className="settings-row-hint">
+              <bdi>{t("settings.spellcheck.enableHint")}</bdi>
+            </div>
+          </div>
+          <div className="settings-row-control">
+            <Toggle
+              checked={spellcheckEnabled}
+              label={t("settings.spellcheck.enable")}
+              onCheckedChange={setSpellcheckEnabled}
             />
-            <span>
-              <strong>{t("settings.spellcheck.useSystem")}</strong>
-              <small>{t("settings.spellcheck.useSystemHint")}</small>
-              {systemSpellcheckLanguages.length > 0 && (
-                <code>{systemSpellcheckLanguages.join(", ")}</code>
+          </div>
+        </div>
+
+        {spellcheckEnabled && (
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <div className="settings-row-label">
+                {t("settings.spellcheck.useSystem")}
+              </div>
+              <div className="settings-row-hint">
+                <bdi>{t("settings.spellcheck.useSystemHint")}</bdi>
+                {spellcheckUseSystemLanguages &&
+                  systemSpellcheckLanguages.length > 0 && (
+                    <span className="settings-spellcheck-system">
+                      <bdi dir="ltr">
+                        {systemSpellcheckLanguages.join(", ")}
+                      </bdi>
+                    </span>
+                  )}
+              </div>
+            </div>
+            <div className="settings-row-control">
+              <Toggle
+                checked={spellcheckUseSystemLanguages}
+                label={t("settings.spellcheck.useSystem")}
+                onCheckedChange={setSpellcheckUseSystemLanguages}
+              />
+            </div>
+          </div>
+        )}
+
+        {spellcheckEnabled && !spellcheckUseSystemLanguages && (
+          <div className="settings-row">
+            <div
+              className="settings-row-text settings-spellcheck-dictionaries"
+              role="group"
+              aria-label={t("settings.spellcheck.chooseLanguages")}
+            >
+              <div className="settings-row-label">
+                {t("settings.spellcheck.chooseLanguages")}
+              </div>
+              <div className="settings-row-hint">
+                <bdi>
+                  {hasSpellcheckDictionaries
+                    ? t("settings.spellcheck.chooseLanguagesHint")
+                    : t("settings.spellcheck.unavailable")}
+                </bdi>
+              </div>
+              {hasSpellcheckDictionaries && (
+                <div className="settings-spellcheck-languages">
+                  {availableSpellcheckLanguages.map((language) => {
+                    const selected = spellcheckLanguages.includes(language);
+                    return (
+                      <label key={language}>
+                        <input
+                          type="checkbox"
+                          checked={selected}
+                          disabled={
+                            selected && spellcheckLanguages.length === 1
+                          }
+                          onChange={() => toggleLanguage(language)}
+                        />
+                        <bdi dir="ltr">{language}</bdi>
+                      </label>
+                    );
+                  })}
+                </div>
               )}
-            </span>
-          </label>
-          <label className="settings-spellcheck-mode">
-            <input
-              type="radio"
-              name="spellcheck-language-mode"
-              checked={!spellcheckUseSystemLanguages}
-              onChange={() => setSpellcheckUseSystemLanguages(false)}
-            />
-            <span>
-              <strong>{t("settings.spellcheck.chooseLanguages")}</strong>
-              <small>{t("settings.spellcheck.chooseLanguagesHint")}</small>
-            </span>
-          </label>
-
-          {!spellcheckUseSystemLanguages &&
-            (availableSpellcheckLanguages.length === 0 ? (
-              <div className="settings-field-hint">
-                {t("settings.spellcheck.unavailable")}
-              </div>
-            ) : (
-              <div className="settings-spellcheck-languages">
-                {availableSpellcheckLanguages.map((language) => (
-                  <label key={language}>
-                    <input
-                      type="checkbox"
-                      checked={spellcheckLanguages.includes(language)}
-                      onChange={() => toggleLanguage(language)}
-                    />
-                    <span>{language}</span>
-                  </label>
-                ))}
-              </div>
-            ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function LanguageSelect({
-  locale,
-  onSelect,
-}: {
-  locale: AppLocale;
-  onSelect: (l: AppLocale) => void;
-}): React.JSX.Element {
-  const [isOpen, setIsOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    function handleClickOutside(e: MouseEvent): void {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    }
-    function handleKey(e: KeyboardEvent): void {
-      if (e.key === "Escape") setIsOpen(false);
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    document.addEventListener("keydown", handleKey);
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-      document.removeEventListener("keydown", handleKey);
-    };
-  }, [isOpen]);
-
-  return (
-    <div className="settings-language-select" ref={ref}>
-      <button
-        type="button"
-        className="settings-language-trigger"
-        onClick={() => setIsOpen((v) => !v)}
-        aria-haspopup="listbox"
-        aria-expanded={isOpen}
-      >
-        <span>{LANGUAGE_NATIVE_NAMES[locale]}</span>
-        <ChevronDown size={14} />
-      </button>
-      {isOpen && (
-        <div className="settings-language-dropdown" role="listbox">
-          {APP_LOCALES.map((l) => {
-            const active = l === locale;
-            return (
-              <button
-                key={l}
-                type="button"
-                role="option"
-                aria-selected={active}
-                className={`settings-language-option ${active ? "active" : ""}`}
-                onClick={() => {
-                  onSelect(l);
-                  setIsOpen(false);
-                }}
-              >
-                <span>{LANGUAGE_NATIVE_NAMES[l]}</span>
-                {active && <Check size={14} />}
-              </button>
-            );
-          })}
-        </div>
-      )}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

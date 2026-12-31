@@ -1,6 +1,6 @@
 // @lat: [[agent-sync#Sync engine]]
 import { createHash } from "crypto";
-import { readFileSync, statSync, unlinkSync } from "fs";
+import { existsSync, readFileSync, statSync, unlinkSync } from "fs";
 import { join } from "path";
 import {
   findAccountProfile,
@@ -23,7 +23,7 @@ import { readSoul, writeSoul } from "./soul";
 import { readMemoryRaw, writeMemoryRaw } from "./memory";
 import { getModelConfig, setModelConfig } from "./config";
 import { isValidNamedProfileName, profileHome, safeWriteFile } from "./utils";
-import { normalizeApiUrl } from "./api-url";
+import { getApiUrl, normalizeApiUrl } from "./api-url";
 import type {
   AgentSyncOutcome,
   AgentSyncResult,
@@ -53,6 +53,7 @@ export type SyncPart = "color" | "soul" | "memory" | "config";
 const PARTS: SyncPart[] = ["color", "soul", "memory", "config"];
 
 const STATE_FILE = "cloud-sync.json";
+const DEBUG_STATE_FILE = "cloud-sync.dev.json";
 
 interface SyncState {
   version: 1;
@@ -193,11 +194,24 @@ export function buildPushBody(
 // ── Local profile snapshot ──────────────────────────────────────────────────
 
 function statePath(profile: string): string {
-  return join(profileHome(profile), STATE_FILE);
+  const home = profileHome(profile);
+  const releasePath = join(home, STATE_FILE);
+  if (!import.meta.env.DEV) return releasePath;
+
+  const debugPath = join(home, DEBUG_STATE_FILE);
+  if (existsSync(debugPath)) return debugPath;
+
+  // Reuse a legacy link already known to be for this debug backend. An
+  // unscoped or hosted legacy link stays separate from the debug session.
+  const legacy = readSyncState(profile, false, releasePath);
+  return legacy?.apiUrl === getApiUrl() ? releasePath : debugPath;
 }
 
-function readSyncState(profile: string, strict = false): SyncState | null {
-  const file = statePath(profile);
+function readSyncState(
+  profile: string,
+  strict = false,
+  file = statePath(profile),
+): SyncState | null {
   try {
     const parsed = JSON.parse(
       readFileSync(file, "utf-8"),
@@ -424,27 +438,36 @@ export async function deleteProfileWithSync(
   }
   return withProfileOperation(() => {
     try {
-      const state = readSyncState(name, true);
-      if (state) {
+      const activePath = statePath(name);
+      const active = readSyncState(name, true, activePath);
+      const otherPath = join(
+        profileHome(name),
+        activePath.endsWith(DEBUG_STATE_FILE) ? STATE_FILE : DEBUG_STATE_FILE,
+      );
+      const other = readSyncState(name, true, otherPath);
+      if (active || other) {
         const links = readDeletedLinks();
-        const link: DeletedLink = {
-          agentId: state.agentId,
-          accountId: state.accountId,
-          apiUrl: state.apiUrl,
-        };
-        if (
-          !links.some(
-            (entry) =>
-              entry.agentId === link.agentId &&
-              entry.accountId === link.accountId &&
-              entry.apiUrl === link.apiUrl,
-          )
-        ) {
-          // Persist before invoking the CLI, so failure cannot lose the only
-          // mapping. On a partial CLI failure keep the exclusion for retry.
+        const previousLength = links.length;
+        for (const state of [active, other]) {
+          if (!state) continue;
+          const { agentId, accountId, apiUrl } = state;
+          if (
+            !links.some(
+              (entry) =>
+                entry.agentId === agentId &&
+                entry.accountId === accountId &&
+                entry.apiUrl === apiUrl,
+            )
+          ) {
+            links.push({ agentId, accountId, apiUrl });
+          }
+        }
+        if (links.length !== previousLength) {
+          // Persist before invoking the CLI so both environments retain their
+          // deletion exclusions if the shared local profile disappears.
           safeWriteFile(
             deletedLinksPath(),
-            JSON.stringify({ version: 1, links: [...links, link] }, null, 2),
+            JSON.stringify({ version: 1, links }, null, 2),
           );
         }
       }

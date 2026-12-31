@@ -252,10 +252,18 @@ configuration is needed — this is byte-for-byte the historical behavior, and
 nothing changes for you.
 
 If you'd rather not keep keys in a plaintext `.env`, the opt-in **command**
-provider resolves them by running a helper command you configure. Resolution
-order everywhere is: `process.env` → `.env` → provider → unset.
+provider resolves them by running a helper command you configure.
 
-Per-key helper (the requested key name arrives as `$HERMES_SECRET_KEY`):
+- Direct lookups such as MiniMax speech check `process.env` first, then the
+  configured provider. The **env** provider reads the profile's `.env`, and
+  the **command** provider reads the helper's output.
+- For model keys, the local and TUI gateways give the profile's `.env`
+  precedence over the process environment. The CLI fallback checks the
+  process environment before the profile's `.env`. Each fills missing keys
+  from the helper's dotenv output.
+
+A per-key helper serves direct lookups. The requested name arrives as
+`$HERMES_SECRET_KEY`.
 
 ```yaml
 # ~/.hermes/config.yaml
@@ -264,7 +272,9 @@ secrets:
   command: secret-tool lookup hermes "$HERMES_SECRET_KEY"
 ```
 
-Or a helper that dumps a dotenv blob (e.g. a vault that unseals into tmpfs):
+To supply model keys at gateway startup or in the CLI fallback, the helper
+must print `KEY=VALUE` lines when `HERMES_SECRET_KEY` is empty. For example,
+a vault can unseal a dotenv file into tmpfs.
 
 ```yaml
 secrets:
@@ -272,8 +282,8 @@ secrets:
   command: "cat /run/user/1000/hermes-secrets.env"
 ```
 
-The helper's stdout may be either a single bare value (per-key helpers) or
-`KEY=VALUE` lines (dotenv dumps); both shapes are auto-detected.
+For direct lookups, stdout may contain a single value or `KEY=VALUE` lines.
+The same helper can support direct lookups and list mode.
 
 ### Vault / secret manager integration (no TPM required)
 
@@ -287,15 +297,25 @@ these work without code changes to Hermes:
   `keepassxc-cli ls ~/secrets/hermes.kdbx <<<"$KPXC_PASSWORD"` and dumps
   the relevant group as dotenv. Prompt the user for the master password
   once per session.
-- **GnuPG with a passphrase-only key:** `gpg --batch --passphrase-fd 0
---decrypt ~/.keys/api-keys.gpg` works directly as the `command` value.
-  Pass the passphrase via a file descriptor or env var, never argv.
+- **GnuPG with a passphrase-protected key.** Hermes supplies no stdin
+  input to helpers. Set `secrets.command` to a non-interactive wrapper that
+  pipes the passphrase from a secure source to GnuPG. The following wrapper
+  uses an unlocked libsecret keyring with a `hermes=gpg-passphrase` entry.
+  Keep the passphrase out of command-line arguments and use dotenv as the
+  decrypted file format.
+
+  ```sh
+  #!/bin/sh
+  secret-tool lookup hermes gpg-passphrase |
+    gpg --batch --pinentry-mode loopback --passphrase-fd 0 \
+      --decrypt "$HOME/.keys/api-keys.gpg"
+  ```
 - **`pass` (the standard unix password manager):**
   `command: "pass show hermes/$HERMES_SECRET_KEY"` for a per-key helper,
   or a small wrapper script for a dotenv dump.
 - **`secret-tool` (libsecret/Gnome Keyring):**
-  `command: "secret-tool lookup hermes $HERMES_SECRET_KEY"` (already
-  shown above as the canonical per-key example).
+  `secret-tool lookup hermes "$HERMES_SECRET_KEY"` (the per-key example
+  shown above).
 - **Bitwarden CLI:** `bw get item "$HERMES_SECRET_KEY" | jq -r .notes`
   (after `bw unlock` in the session).
 - **1Password CLI:** `op read "op://vault/$HERMES_SECRET_KEY/credential"`.
@@ -304,11 +324,8 @@ these work without code changes to Hermes:
   the file owned by your user. Not as secure as a vault, but better than
   a world-readable `.env`.
 
-The point: **any helper that prints a value (per-key) or a dotenv blob
-(list-mode) on stdout will work**, and Hermes imposes a 3-second timeout
-and 1 MiB output cap on the helper so a misbehaving one can't wedge the
-app. The provider makes no assumptions about TPM, FIDO2, smart cards,
-or platform keychains.
+The provider makes no assumptions about TPM, FIDO2, smart cards, or platform
+keychains.
 
 Security model:
 

@@ -898,9 +898,87 @@ export function reconcileStreamedWithDb(
   // answered (the reverse of what the user saw live). Re-anchor each card
   // immediately after the streamed message that preceded it.
   return repositionInteractiveCards(
-    dropLossyStreamedReasoning(dedupeMessageIds(merged)),
+    dropLossyStreamedReasoning(
+      foldShortPartialReplies(dedupeMessageIds(merged), streamed, consumedIds),
+    ),
     streamed,
   );
+}
+
+/**
+ * Fold a short, unmatched live assistant reply into the database reply that
+ * completes it in the same turn.
+ *
+ * Match keys use the first 200 normalized characters, so a live reply cut
+ * off before 200 characters ("Hello") never meets its database row
+ * ("Hello world") and both survive (#1089). Within one turn (between user
+ * rows and tool rows the live feed showed), only one unmatched database
+ * bubble may strictly extend the live text. Its content and metadata replace
+ * the live bubble through [[mergeDbMetadataIntoStreamed]], preserving the live
+ * id and position. Multiple possible completions keep all affected rows
+ * visible. Each database row completes at most one live row.
+ */
+function foldShortPartialReplies(
+  messages: ReadonlyArray<ChatMessage>,
+  streamed: ReadonlyArray<ChatMessage>,
+  consumedIds: ReadonlySet<string>,
+): ChatMessage[] {
+  const streamedIds = new Set(streamed.map((m) => m.id));
+  const isAgentBubble = (m: ChatMessage): m is ChatBubbleMessage =>
+    isBubbleMessage(m) && m.role === "agent" && !m.error && !m.localOnly;
+
+  const output = [...messages];
+  const drop = new Set<string>();
+  let turnStart = 0;
+  const scanTurn = (end: number): void => {
+    for (let i = turnStart; i < end; i++) {
+      const live = output[i];
+      if (!isAgentBubble(live)) continue;
+      if (!streamedIds.has(live.id) || consumedIds.has(live.id)) continue;
+      const liveText = normalizeBubbleContentForMatch(live.content || "");
+      if (!liveText) continue;
+      let completion: ChatBubbleMessage | undefined;
+      for (let j = turnStart; j < end; j++) {
+        const db = output[j];
+        if (!isAgentBubble(db) || streamedIds.has(db.id)) continue;
+        const dbText = normalizeBubbleContentForMatch(db.content || "");
+        if (dbText.length <= liveText.length || !dbText.startsWith(liveText)) {
+          continue;
+        }
+        // A saved row remains evidence of ambiguity even if it already
+        // completed an earlier live bubble in this span.
+        if (completion) {
+          completion = undefined;
+          break;
+        }
+        completion = db;
+      }
+      if (completion && !drop.has(completion.id)) {
+        output[i] = mergeDbMetadataIntoStreamed(live, completion);
+        drop.add(completion.id);
+      }
+    }
+  };
+
+  // A tool row the live feed showed also closes the span, so a reply never
+  // borrows text from the other side of a tool call. Tool rows that only the
+  // database has do not split it: the live feed never placed the reply
+  // relative to them.
+  for (let i = 0; i < output.length; i++) {
+    const m = output[i];
+    const isLiveTool =
+      "kind" in m &&
+      (m.kind === "tool_call" || m.kind === "tool_result") &&
+      streamedIds.has(m.id);
+    if (isLiveTool || (isBubbleMessage(m) && m.role === "user")) {
+      scanTurn(i);
+      turnStart = i + 1;
+    }
+  }
+  scanTurn(output.length);
+
+  if (drop.size === 0) return output;
+  return output.filter((m) => !drop.has(m.id));
 }
 
 const normalizeReasoningText = (text: string): string =>

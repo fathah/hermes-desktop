@@ -16,21 +16,26 @@ import { describe, expect, it } from "vitest";
 import {
   verifiedInstallerCommand,
   INSTALLER_VERIFICATION_FAILED,
+  PINNED_INSTALL_COMMIT,
 } from "../src/main/installer-download";
 
 describe.skipIf(process.platform === "win32")("verified Unix installer", () => {
   // @lat: [[desktop-security#Runtime security#Verified Unix bootstrap]]
-  it.each(["valid", "tampered", "download-error", "installer-error"])(
+  it.each(["valid", "update", "tampered", "download-error", "installer-error"])(
     "%s downloads execute only after verification and always clean up",
     (scenario) => {
       const directory = mkdtempSync(join(tmpdir(), "hermes-bootstrap-"));
       try {
         const bin = join(directory, "bin");
         const temporary = join(directory, "temporary");
+        const home = join(directory, "O'Brien's Hermes");
+        const repo = join(home, "hermes-agent");
+        if (scenario === "update")
+          mkdirSync(join(repo, ".git"), { recursive: true });
         mkdirSync(bin);
         mkdirSync(temporary);
         const script =
-          'printf "%s" "$1" > "$EXECUTION_MARKER"\nexit "${INSTALL_EXIT:-0}"\n';
+          'printf "%s\\n" "$HERMES_HOME" "$HERMES_INSTALL_DIR" "$@" > "$EXECUTION_MARKER"\nexit "${INSTALL_EXIT:-0}"\n';
         const fixture = join(directory, "fixture.sh");
         writeFileSync(
           fixture,
@@ -49,6 +54,7 @@ describe.skipIf(process.platform === "win32")("verified Unix installer", () => {
           [
             "-c",
             verifiedInstallerCommand(
+              home,
               "https://example.invalid/install.sh",
               createHash("sha256").update(script).digest("hex"),
             ),
@@ -57,6 +63,8 @@ describe.skipIf(process.platform === "win32")("verified Unix installer", () => {
             encoding: "utf8",
             env: {
               ...process.env,
+              HERMES_HOME: join(directory, "unrelated"),
+              HERMES_INSTALL_DIR: join(directory, "unrelated", "hermes-agent"),
               PATH: `${bin}:${process.env.PATH}`,
               TMPDIR: temporary,
               DOWNLOAD_FIXTURE: fixture,
@@ -67,16 +75,23 @@ describe.skipIf(process.platform === "win32")("verified Unix installer", () => {
           },
         );
         expect(result.error).toBeUndefined();
-        const verified = scenario === "valid" || scenario === "installer-error";
+        const verified =
+          scenario !== "tampered" && scenario !== "download-error";
+        const exit = scenario === "installer-error" ? 23 : 0;
         expect(result.status).toBe(
-          verified
-            ? scenario === "valid"
-              ? 0
-              : 23
-            : INSTALLER_VERIFICATION_FAILED,
+          verified ? exit : INSTALLER_VERIFICATION_FAILED,
         );
         expect(existsSync(marker)).toBe(verified);
-        if (verified) expect(readFileSync(marker, "utf8")).toBe("--skip-setup");
+        if (verified) {
+          expect(readFileSync(marker, "utf8").trimEnd().split("\n")).toEqual([
+            home,
+            repo,
+            "--skip-setup",
+            ...(scenario === "update"
+              ? []
+              : ["--commit", PINNED_INSTALL_COMMIT]),
+          ]);
+        }
         expect(readdirSync(temporary)).toEqual([]);
       } finally {
         rmSync(directory, { recursive: true, force: true });

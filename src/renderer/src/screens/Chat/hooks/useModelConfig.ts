@@ -102,12 +102,13 @@ export function useModelConfig(profile?: string): UseModelConfigResult {
   const [currentBaseUrl, setCurrentBaseUrl] = useState("");
   const [modelGroups, setModelGroups] = useState<ModelGroup[]>([]);
   const [savedModels, setSavedModels] = useState<SavedModelForPicker[]>([]);
+  const [discoveryRevision, setDiscoveryRevision] = useState(0);
   const loadSeqRef = useRef(0);
 
   const ollamaCloudDiscovery = useDiscoveredModels({
     provider: OLLAMA_CLOUD_PROVIDER,
     profile,
-    enabled: true,
+    refreshToken: discoveryRevision,
   });
 
   const modelsForPicker = useMemo(
@@ -124,7 +125,7 @@ export function useModelConfig(profile?: string): UseModelConfigResult {
     const seq = ++loadSeqRef.current;
     const [mc, savedModels] = await Promise.all([
       window.hermesAPI.getModelConfig(profile),
-      window.hermesAPI.listModels(),
+      window.hermesAPI.listModels({ view: "chat", profile }),
     ]);
     if (seq !== loadSeqRef.current) return;
     setCurrentModel(mc.model);
@@ -152,6 +153,7 @@ export function useModelConfig(profile?: string): UseModelConfigResult {
 
   useEffect(() => {
     return window.hermesAPI.onModelLibraryChanged(() => {
+      setDiscoveryRevision((revision) => revision + 1);
       void reload();
     });
   }, [reload]);

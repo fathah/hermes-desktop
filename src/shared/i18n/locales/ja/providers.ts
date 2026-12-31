@@ -6,6 +6,10 @@ export default {
     sectionHint:
       "API キーの代わりにプロバイダのサブスクリプションでサインインします。認証はブラウザで行われます。",
     signIn: "サインイン",
+    signedIn: "サインイン済み",
+    reconnect: "再接続",
+    statusUnavailable: "サインイン状態を確認できませんでした。",
+    sshHint: "これらのプランには SSH 接続先でサインインしてください。",
     runningHint: "以下の手順に従ってサインインを完了してください。",
     successHint: "サインインに成功しました。このプロバイダを選択できます。",
     failed: "サインインに失敗しました。",

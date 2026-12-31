@@ -76,9 +76,13 @@ describe("chat preferences", () => {
       expect(setSpellCheckerLanguages).toHaveBeenCalledWith(["en-US"]),
     );
 
-    fireEvent.click(
-      screen.getByRole("radio", { name: /Choose spellcheck languages/i }),
-    );
+    const systemToggle = screen.getByRole("switch", {
+      name: "Use system languages",
+    });
+    expect(systemToggle).toBeChecked();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    fireEvent.click(systemToggle);
+    expect(screen.getByRole("checkbox", { name: "en-US" })).toBeDisabled();
     fireEvent.click(screen.getByRole("checkbox", { name: "nl-NL" }));
     await waitFor(() =>
       expect(setSpellCheckerLanguages).toHaveBeenLastCalledWith([
@@ -87,8 +91,18 @@ describe("chat preferences", () => {
       ]),
     );
     expect(screen.getByRole("status")).toHaveTextContent("en-US,nl-NL");
+    expect(screen.getByRole("checkbox", { name: "en-US" })).toBeEnabled();
+
+    fireEvent.click(systemToggle);
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(setSpellCheckerLanguages).toHaveBeenLastCalledWith(["en-US"]),
+    );
+    fireEvent.click(systemToggle);
+    expect(screen.getByRole("checkbox", { name: "nl-NL" })).toBeChecked();
 
     fireEvent.click(screen.getByRole("switch", { name: "Enable spellcheck" }));
+    expect(systemToggle).not.toBeInTheDocument();
     await waitFor(() =>
       expect(setSpellCheckerLanguages).toHaveBeenLastCalledWith([]),
     );

@@ -6,12 +6,8 @@ import * as relay from "../src/main/dashboard-websocket-relay";
 const relaySpy = vi.spyOn(relay, "dashboardWebSocketUrlForRenderer");
 
 const oauthMocks = vi.hoisted(() => ({
-  buildRemoteOAuthWsUrl: vi.fn((baseUrl: string, ticket: string) => {
-    const url = new URL("/api/ws", baseUrl);
-    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-    url.searchParams.set("ticket", ticket);
-    return url.toString();
-  }),
+  buildRemoteOAuthWsUrl:
+    vi.fn<(baseUrl: string, ticket: string, profile?: string) => string>(),
   mintRemoteOAuthWsTicket: vi.fn(),
   probeRemoteAuthMode: vi.fn(),
   remoteOAuthSessionState: vi.fn(),
@@ -26,6 +22,7 @@ const configMocks = vi.hoisted(() => ({
 const sshMocks = vi.hoisted(() => ({
   ensureDashboard: vi.fn(),
   ensureTunnel: vi.fn(),
+  tunnelGeneration: vi.fn(() => 1),
   tunnelUrl: vi.fn(),
 }));
 
@@ -40,6 +37,7 @@ vi.mock("../src/main/ssh-remote", () => ({
 }));
 vi.mock("../src/main/ssh-tunnel", () => ({
   ensureSshTunnel: sshMocks.ensureTunnel,
+  getSshTunnelGeneration: sshMocks.tunnelGeneration,
   getSshTunnelUrl: sshMocks.tunnelUrl,
 }));
 vi.mock("../src/main/config", async (importOriginal) => ({
@@ -49,6 +47,7 @@ vi.mock("../src/main/config", async (importOriginal) => ({
 }));
 
 import {
+  existingDashboardReader,
   freshDashboardWebSocketUrl,
   getDashboardStatus,
   getRemoteDashboardStatusForConfig,
@@ -88,10 +87,11 @@ afterEach(async () => {
 beforeEach(() => {
   vi.clearAllMocks();
   oauthMocks.buildRemoteOAuthWsUrl.mockImplementation(
-    (baseUrl: string, ticket: string) => {
+    (baseUrl, ticket, profile) => {
       const url = new URL("/api/ws", baseUrl);
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       url.searchParams.set("ticket", ticket);
+      if (profile) url.searchParams.set("profile", profile);
       return url.toString();
     },
   );
@@ -125,6 +125,7 @@ async function readinessServer(
   sessions: ReadinessReply,
   profiles: ReadinessReply = { status: 200 },
   websocket = true,
+  onHistory?: (res: http.ServerResponse) => void,
 ): Promise<{
   url: string;
   seen: Array<{ path: string; token: string | string[] | undefined }>;
@@ -137,6 +138,7 @@ async function readinessServer(
     const path = req.url || "/";
     const token = req.headers["x-hermes-session-token"];
     seen.push({ path, token });
+    if (onHistory && path.startsWith("/api/cron/")) return onHistory(res);
     const reply =
       path === "/api/sessions?limit=1"
         ? sessions
@@ -515,7 +517,7 @@ describe("freshDashboardWebSocketUrl", () => {
       freshDashboardWebSocketUrl("work", "connection-two"),
     ).resolves.toMatch(/^ws:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{64}$/);
     expect(relaySpy).toHaveBeenCalledWith(
-      "wss://second.example/api/ws?token=dashboard-token",
+      "wss://second.example/api/ws?token=dashboard-token&profile=work",
     );
     expect(configMocks.getConnectionConfig).toHaveBeenCalledWith(
       "connection-two",
@@ -600,9 +602,142 @@ describe("connection-scoped dashboard status", () => {
       error: expect.stringContaining("one SSH tunnel"),
     });
   });
+
+  // @lat: [[scheduled-jobs#Test specifications#History during SSH status refresh]]
+  it.each(["unchanged", "token", "settings", "tunnel"])(
+    "checks an in-flight SSH history read after a successful status probe (%s)",
+    async (change) => {
+      let received!: (res: http.ServerResponse) => void;
+      const response = new Promise<http.ServerResponse>((resolve) => {
+        received = resolve;
+      });
+      const { url } = await readinessServer(
+        { status: 200 },
+        { status: 200 },
+        true,
+        received,
+      );
+      expect((await transportStatus("ssh", url)).running).toBe(true);
+      const settings = configMocks.getConnectionConfig();
+      const read = existingDashboardReader(
+        settings,
+        "work",
+        "connection-active",
+      )!;
+      const pending = read("/api/cron/jobs/job1/runs?profile=work");
+      const res = await response;
+      if (change === "token")
+        sshMocks.ensureDashboard.mockResolvedValue({
+          port: 9119,
+          token: "rotated",
+        });
+      if (change === "settings")
+        configMocks.getConnectionConfig.mockReturnValue({
+          ...settings,
+          ssh: { ...settings.ssh, username: "other" },
+        });
+      if (change === "tunnel")
+        sshMocks.tunnelGeneration.mockReturnValue(
+          sshMocks.tunnelGeneration() + 1,
+        );
+      const status = await getDashboardStatus("work", "connection-active");
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end('{"runs":[]}');
+      expect(status.running).toBe(true);
+      if (change === "unchanged")
+        await expect(pending).resolves.toEqual({ runs: [] });
+      else await expect(pending).rejects.toThrow("dashboard changed");
+    },
+  );
+
+  // @lat: [[scheduled-jobs#Test specifications#History tunnel replacement]]
+  it("reads through the authenticated SSH tunnel and discards replies across a tunnel replacement", async () => {
+    const { url, seen } = await readinessServer({ status: 200 });
+    expect((await transportStatus("ssh", url)).running).toBe(true);
+    const settings = configMocks.getConnectionConfig();
+    expect(
+      existingDashboardReader(settings, "work", "inactive"),
+    ).toBeUndefined();
+    const read = existingDashboardReader(
+      settings,
+      "work",
+      "connection-active",
+    )!;
+    const path = "/api/cron/jobs/job1/runs?limit=20&profile=work";
+    await expect(read(path)).resolves.toEqual({});
+    expect(seen.at(-1)).toEqual({ path, token: "dashboard-token" });
+    const pending = read(path);
+    sshMocks.tunnelGeneration.mockReturnValue(999);
+    await expect(pending).rejects.toThrow("dashboard changed");
+    await expect(read(path)).rejects.toThrow("dashboard changed");
+    expect(seen.filter((request) => request.path === path)).toHaveLength(2);
+    expect(sshMocks.ensureTunnel).toHaveBeenCalledTimes(1);
+  });
+
+  // @lat: [[scheduled-jobs#Inbox delivery#Passive dashboard discovery]]
+  it("probes the Inbox through an existing SSH dashboard without starting or retargeting the tunnel", async () => {
+    const { url } = await readinessServer({ status: 200 });
+    const settings = remoteConnection({
+      mode: "ssh",
+      ssh: {
+        ...remoteConnection({}).ssh,
+        host: "host.test",
+        username: "hermes",
+      },
+    });
+    configMocks.getConnectionConfig.mockReturnValue(settings);
+    sshMocks.tunnelUrl.mockReturnValue(url);
+    sshMocks.tunnelGeneration.mockReturnValue(17);
+    sshMocks.ensureDashboard.mockResolvedValue({
+      port: 9119,
+      token: "dashboard-token",
+    });
+
+    await expect(
+      freshDashboardWebSocketUrl("work", "connection-active", true),
+    ).rejects.toThrow("No active SSH dashboard");
+    expect(sshMocks.ensureDashboard).not.toHaveBeenCalled();
+    expect(sshMocks.ensureTunnel).not.toHaveBeenCalled();
+
+    await expect(
+      getDashboardStatus("default", "connection-active"),
+    ).resolves.toMatchObject({ running: true });
+    await expect(
+      freshDashboardWebSocketUrl("work", "connection-active", true),
+    ).resolves.toMatch(/^ws:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{64}$/);
+    expect(relaySpy).toHaveBeenCalledWith(
+      `${url.replace("http:", "ws:")}/api/ws?token=dashboard-token&profile=work`,
+    );
+    expect(sshMocks.ensureDashboard).toHaveBeenCalledTimes(1);
+    expect(sshMocks.ensureTunnel).toHaveBeenCalledTimes(1);
+
+    sshMocks.tunnelGeneration.mockReturnValue(18);
+    await expect(
+      freshDashboardWebSocketUrl("work", "connection-active", true),
+    ).rejects.toThrow("No active SSH dashboard");
+    expect(sshMocks.ensureTunnel).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("sshDashboardConnectionFromTunnel", () => {
+  it.each(["default", "work"])(
+    "selects the %s Agent home on the shared token WebSocket upgrade",
+    (profile) => {
+      const remote = remoteDashboardConnectionFromConfig(
+        remoteConnection({}),
+        profile,
+      );
+      const ssh = sshDashboardConnectionFromTunnel(
+        remoteConnection({ mode: "ssh" }),
+        "http://127.0.0.1:18642",
+        "ssh-dashboard-token",
+        profile,
+      );
+      expect(new URL(remote!.wsUrl).searchParams.get("profile")).toBe(profile);
+      expect(new URL(ssh!.wsUrl).searchParams.get("profile")).toBe(profile);
+    },
+  );
+
   it("builds an upstream dashboard websocket URL from an SSH tunnel", () => {
     const connection = sshDashboardConnectionFromTunnel(
       remoteConnection({ mode: "ssh" }),

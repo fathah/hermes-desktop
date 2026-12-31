@@ -65,6 +65,7 @@ export interface SubagentProgress {
 /** One entry of the `subagent.list` roster RPC (snake_case over the wire). */
 export interface SubagentSnapshotEntry {
   accepting_steer?: boolean;
+  child_session_id?: string | null;
   delegation_id?: string;
   depth?: number;
   goal?: string;
@@ -111,6 +112,8 @@ interface RowEvidence {
   lastEventAt: number;
   misses: number;
   terminal: boolean;
+  delegationId?: string;
+  startedAt?: number;
 }
 const evidenceByScope = new Map<string, Map<string, RowEvidence>>();
 const snapshots = new Map<string, { next: number; applied: number }>();
@@ -406,14 +409,22 @@ export function applySubagentEvent(
   const index = rows.findIndex((item) => item.id === id);
   const prev = index >= 0 ? rows[index] : undefined;
   const records = rowEvidence(sessionId);
+  const evidence = records.get(id);
+  const delegationId = str(payload.delegation_id);
+  const differentAttempt =
+    delegationId &&
+    evidence?.delegationId &&
+    delegationId !== evidence.delegationId;
   if (
-    (records.get(id)?.terminal || (prev && TERMINAL.has(prev.status))) &&
+    (differentAttempt ||
+      evidence?.terminal ||
+      (prev && TERMINAL.has(prev.status))) &&
     event.type !== "subagent.start"
   )
     return true;
   const next = toProgress(
     payload,
-    prev && TERMINAL.has(prev.status) ? undefined : prev,
+    differentAttempt || (prev && TERMINAL.has(prev.status)) ? undefined : prev,
     event.type,
   );
   records.set(id, {
@@ -421,6 +432,8 @@ export function applySubagentEvent(
     lastEventAt: Date.now(),
     misses: 0,
     terminal: TERMINAL.has(next.status),
+    delegationId: next.delegationId,
+    startedAt: next.startedAt,
   });
 
   if (sameRow(prev, next)) return true;
@@ -475,26 +488,44 @@ export function reconcileSubagentSnapshot(
   });
   let changed = next.length !== previous.length;
 
-  entries.forEach((entry, position) => {
+  entries.forEach((entry) => {
     const id = str(entry.subagent_id);
     if (!id) return;
     const index = next.findIndex((item) => item.id === id);
     const prev = index >= 0 ? next[index] : undefined;
-    if (
-      records.get(id)?.terminal ||
-      (records.get(id)?.revision ?? 0) > token.eventRevision ||
-      (prev && TERMINAL.has(prev.status))
-    )
-      return;
-
-    const projected = toProgress(entry as Record<string, unknown>, prev);
     const evidence = records.get(id) ?? {
       revision: 0,
       lastEventAt: 0,
       misses: 0,
       terminal: false,
     };
+    if (evidence.revision > token.eventRevision) return;
+    const startsAt = num(entry.started_at);
+    const changedDelegation =
+      !!evidence.delegationId &&
+      !!str(entry.delegation_id) &&
+      evidence.delegationId !== entry.delegation_id;
+    // A continued child keeps its subagent ID. A later Agent-owned delegation
+    // can revive it even if the client missed the new start while disconnected.
+    const laterAttempt =
+      changedDelegation &&
+      startsAt !== undefined &&
+      evidence.startedAt !== undefined &&
+      startsAt * 1000 > evidence.startedAt;
+    if (
+      !laterAttempt &&
+      (changedDelegation ||
+        evidence.terminal ||
+        (prev && TERMINAL.has(prev.status)))
+    )
+      return;
+    const projected = toProgress(
+      entry as Record<string, unknown>,
+      laterAttempt ? undefined : prev,
+    );
     evidence.terminal = TERMINAL.has(projected.status);
+    evidence.delegationId = projected.delegationId;
+    evidence.startedAt = projected.startedAt;
     records.set(id, evidence);
     // The roster records the LAST tool, not a call still executing: seed a cold
     // row once, never append over newer live text on a repeat snapshot.
@@ -517,7 +548,6 @@ export function reconcileSubagentSnapshot(
       next[index] = projected;
       changed = true;
     }
-    void position;
   });
 
   if (changed) setSessionRows(sessionId, next);

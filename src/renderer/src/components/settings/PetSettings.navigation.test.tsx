@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SettingsModalProvider } from "./SettingsModalProvider";
@@ -56,23 +57,28 @@ beforeEach(() => {
     },
   });
   open.mockResolvedValue({ request, close, connected: true });
-  request.mockImplementation((method: string) =>
-    Promise.resolve(
-      method === "pet.gallery"
+  const names = new Map<string, string>();
+  request.mockImplementation(
+    async (method: string, params: { profile: string; name: string }) => {
+      if (method === "pet.rename") {
+        names.set(params.profile, params.name);
+        return { ok: true, slug: "cat" };
+      }
+      return method === "pet.gallery"
         ? {
             enabled: false,
             active: "",
             pets: [
               {
                 slug: "cat",
-                displayName: "Cat",
+                displayName: names.get(params.profile) ?? "Cat",
                 installed: true,
                 generated: true,
               },
             ],
           }
-        : { enabled: false },
-    ),
+        : { enabled: false };
+    },
   );
 });
 afterEach(() => {
@@ -100,6 +106,10 @@ it("routes a real settings dialog from the conversation and keeps mutations on i
     expect.any(Function),
   );
   fireEvent.click(screen.getByRole("button", { name: /Cat/ }));
+  const detail = await screen.findByRole("dialog", { name: "Cat" });
+  fireEvent.click(
+    within(detail).getByRole("switch", { name: "settings.pet.enabled" }),
+  );
   await act(async () => {});
   expect(request).toHaveBeenCalledWith("pet.select", {
     slug: "cat",
@@ -125,6 +135,15 @@ it("routes a real settings dialog from the conversation and keeps mutations on i
       screen.queryByRole("textbox", { name: "settings.pet.rename" }),
     ).not.toBeInTheDocument(),
   );
+  expect(detail).toHaveAccessibleName("Conversation cat");
+  fireEvent.keyDown(detail, { key: "Escape" });
+  await waitFor(() => expect(detail).not.toBeInTheDocument());
+  expect(screen.getByRole("dialog", { name: "settings.title" })).toBeVisible();
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: /Conversation cat/ }),
+    ).toHaveFocus(),
+  );
   fireEvent.click(screen.getByRole("button", { name: "common.cancel" }));
   await waitFor(() =>
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
@@ -148,6 +167,10 @@ it("routes a real settings dialog from the conversation and keeps mutations on i
     expect.any(Function),
   );
   fireEvent.click(screen.getByRole("button", { name: /Cat/ }));
+  const otherDetail = await screen.findByRole("dialog", { name: "Cat" });
+  fireEvent.click(
+    within(otherDetail).getByRole("switch", { name: "settings.pet.enabled" }),
+  );
   await act(async () => {});
   expect(request).toHaveBeenLastCalledWith("pet.gallery", {
     profile: "default",

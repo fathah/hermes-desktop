@@ -6,6 +6,10 @@ export default {
     sectionHint:
       "Masuk dengan langganan provider alih-alih API key. Otorisasi dilakukan di browser Anda.",
     signIn: "Masuk",
+    signedIn: "Sudah masuk",
+    reconnect: "Hubungkan kembali",
+    statusUnavailable: "Tidak dapat memeriksa status masuk.",
+    sshHint: "Masuk ke paket ini di host SSH.",
     runningHint:
       "Ikuti langkah-langkah di bawah untuk menyelesaikan proses masuk.",
     successHint: "Berhasil masuk. Anda sekarang dapat memilih provider ini.",

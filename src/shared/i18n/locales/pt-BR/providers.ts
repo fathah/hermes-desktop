@@ -6,6 +6,10 @@ export default {
     sectionHint:
       "Faça login com uma assinatura do provedor em vez de uma chave de API. A autorização acontece no navegador.",
     signIn: "Entrar",
+    signedIn: "Conectado",
+    reconnect: "Reconectar",
+    statusUnavailable: "Não foi possível verificar o status da conexão.",
+    sshHint: "Entre nesses planos no servidor SSH.",
     runningHint: "Siga os passos abaixo para concluir o login.",
     successHint:
       "Login efetuado com sucesso. Agora você pode selecionar este provedor.",

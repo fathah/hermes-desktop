@@ -9,6 +9,12 @@ export default {
   discover: "גילוי",
   agents: "פרופילים",
   office: "אופיס",
+  worldMap: {
+    density: "צפיפות סוכנים",
+    densityScale: "כחול מציין פחות סוכנים ואדום מציין יותר.",
+    densityEmpty: "אין סוכנים שמשתפים מיקום באזור הזה",
+    pinsUnavailable: "לא ניתן היה לטעון את הסוכנים באזור הזה.",
+  },
   models: "מודלים",
   providers: "ספקים",
   skills: "מיומנויות",

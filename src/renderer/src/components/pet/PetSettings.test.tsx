@@ -7,8 +7,10 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import PetSettings from "./PetSettings";
+import { PET_CATALOG_REFRESH_MS } from "./petGalleryCache";
 
 const { request, close, openGateway } = vi.hoisted(() => ({
   request: vi.fn(),
@@ -28,12 +30,18 @@ vi.mock("../useI18n", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 
 let notifyConnectionChange = (): void => {};
 beforeEach(() => {
+  const connectionListeners = new Set<(config: object) => void>();
+  notifyConnectionChange = () => {
+    for (const listener of connectionListeners) listener({});
+  };
   Object.defineProperty(window, "hermesAPI", {
     configurable: true,
     value: {
       onConnectionConfigChanged: vi.fn((handler) => {
-        notifyConnectionChange = () => handler({});
-        return vi.fn();
+        connectionListeners.add(handler);
+        return () => {
+          connectionListeners.delete(handler);
+        };
       }),
     },
   });
@@ -47,7 +55,239 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+async function openPet(name: RegExp): Promise<HTMLElement> {
+  fireEvent.click(await screen.findByRole("button", { name }));
+  return screen.findByRole("dialog");
+}
+
+async function showPet(name: RegExp): Promise<HTMLElement> {
+  const details = await openPet(name);
+  fireEvent.click(
+    within(details).getByRole("switch", { name: "settings.pet.enabled" }),
+  );
+  return details;
+}
+
 describe("PetSettings", () => {
+  // @lat: [[shared-pets#Gallery and preferences#Session cache]]
+  it("reopens with cached cards and previews while live state refreshes", async () => {
+    let now = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const pet = {
+      slug: "fox",
+      displayName: "Fox",
+      installed: false,
+      spritesheetUrl: "fox.png",
+    };
+    let catalog = [pet];
+    let metadata: unknown = { enabled: false };
+    request.mockImplementation(
+      async (method: string, params: { localOnly?: boolean; url?: string }) => {
+        if (method === "pet.info.meta") return metadata;
+        if (method === "pet.gallery")
+          return {
+            enabled: false,
+            active: "",
+            pets: params.localOnly ? [] : catalog,
+          };
+        if (method === "pet.thumb")
+          return { dataUri: `data:image/png;base64,${params.url}` };
+        return {};
+      },
+    );
+    const pane = <PetSettings profile="work" connectionId="machine-a" />;
+    const first = render(pane);
+    const image = (): Element | null =>
+      document.querySelector(".pet-settings-card img");
+    await waitFor(() =>
+      expect(image()).toHaveAttribute("src", "data:image/png;base64,fox.png"),
+    );
+    first.unmount();
+    request.mockClear();
+
+    let finishMetadata!: (value: unknown) => void;
+    metadata = new Promise((resolve) => {
+      finishMetadata = resolve;
+    });
+    render(pane);
+    expect(screen.queryByText("settings.pet.loading")).not.toBeInTheDocument();
+    expect(image()).toHaveAttribute("src", "data:image/png;base64,fox.png");
+    const card = screen.getByRole("button", { name: /Fox/ });
+    const details = await openPet(/Fox/);
+    const toggle = within(details).getByRole("switch");
+    expect(toggle).toBeDisabled();
+    await act(async () => finishMetadata({ enabled: false }));
+    expect(toggle).toBeEnabled();
+    expect(request.mock.calls.map(([method]) => method)).toEqual([
+      "pet.gallery",
+      "pet.info.meta",
+    ]);
+
+    catalog = [{ ...pet, spritesheetUrl: "fox-new.png" }];
+    now += PET_CATALOG_REFRESH_MS;
+    fireEvent(window, new Event("focus"));
+    await waitFor(() =>
+      expect(image()).toHaveAttribute(
+        "src",
+        "data:image/png;base64,fox-new.png",
+      ),
+    );
+    expect(document.querySelector(".pet-settings-card")).toBe(card);
+    expect(request).toHaveBeenCalledWith("pet.gallery", { profile: "work" });
+  });
+
+  // @lat: [[shared-pets#Connection edit regressions#Closed settings cache]]
+  it("keeps cache entries scoped and clears them when a connection changes while closed", async () => {
+    request.mockImplementation(
+      async (
+        method: string,
+        params: { profile: string; localOnly?: boolean },
+      ) => {
+        if (method === "pet.gallery")
+          return {
+            enabled: false,
+            active: "",
+            pets: params.localOnly
+              ? [{ slug: "cat", displayName: params.profile, installed: true }]
+              : [],
+          };
+        if (method === "pet.thumb")
+          return { dataUri: "data:image/png;base64,cat" };
+        return { enabled: false };
+      },
+    );
+    const first = render(
+      <PetSettings profile="Work pet" connectionId="machine-a" />,
+    );
+    await screen.findByText("Work pet");
+    first.unmount();
+    openGateway.mockRejectedValue(new Error("offline"));
+
+    const otherProfile = render(
+      <PetSettings profile="Other profile" connectionId="machine-a" />,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("offline");
+    expect(screen.queryByText("Work pet")).not.toBeInTheDocument();
+    otherProfile.unmount();
+
+    const otherMachine = render(
+      <PetSettings profile="Work pet" connectionId="machine-b" />,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("offline");
+    expect(screen.queryByText("Work pet")).not.toBeInTheDocument();
+    otherMachine.unmount();
+
+    act(notifyConnectionChange);
+    render(<PetSettings profile="Work pet" connectionId="machine-a" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("offline");
+    expect(screen.queryByText("Work pet")).not.toBeInTheDocument();
+  });
+
+  // @lat: [[shared-pets#Gallery interactions stay in place]]
+  it("opens details without writing and keeps catalog cards mounted through adoption and resizing", async () => {
+    const longName = "A catalog pet with a long name";
+    const online = [
+      { slug: "first", displayName: "First pet", spritesheetUrl: "first.png" },
+      { slug: "long", displayName: longName, spritesheetUrl: "long.png" },
+    ];
+    let active = "";
+    let scale = 0.33;
+    let initialCatalog = true;
+    let now = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    let resolveCatalog: (value: unknown) => void = () => undefined;
+    request.mockImplementation(
+      async (
+        method: string,
+        params: { localOnly?: boolean; slug?: string; scale?: number },
+      ) => {
+        if (method === "pet.select") active = params.slug!;
+        if (method === "pet.disable") active = "";
+        if (method === "pet.scale") scale = params.scale!;
+        if (method === "pet.info.meta")
+          return { enabled: Boolean(active), slug: active, scale };
+        if (method === "pet.thumb")
+          return { dataUri: "data:image/png;base64,test" };
+        if (method === "pet.gallery") {
+          if (params.localOnly)
+            return {
+              active,
+              pets: active
+                ? [{ slug: "long", displayName: longName, installed: true }]
+                : [],
+            };
+          if (!initialCatalog)
+            return new Promise((resolve) => {
+              resolveCatalog = resolve;
+            });
+          initialCatalog = false;
+          return { pets: online.map((pet) => ({ ...pet, installed: false })) };
+        }
+        return { ok: true };
+      },
+    );
+    const { container } = render(
+      <PetSettings profile="work" connectionId="machine-a" />,
+    );
+    const firstCard = await screen.findByRole("button", { name: /First pet/ });
+    const selectedCard = screen.getByRole("button", {
+      name: new RegExp(longName),
+    });
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.queryByRole("slider")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "settings.pet.remove" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(selectedCard);
+    const details = await screen.findByRole("dialog", { name: longName });
+    expect(request).not.toHaveBeenCalledWith("pet.select", expect.anything());
+    const visibility = within(details).getByRole("switch");
+    expect(visibility).not.toBeChecked();
+    expect(within(details).queryByRole("slider")).not.toBeInTheDocument();
+    now += PET_CATALOG_REFRESH_MS;
+    fireEvent.click(visibility);
+    await waitFor(() => expect(visibility).toBeChecked());
+    expect(
+      within(details).getByRole("button", { name: "settings.pet.remove" }),
+    ).toBeEnabled();
+
+    const cards = (): Element[] => [
+      ...container.querySelectorAll(".pet-settings-card"),
+    ];
+    expect(cards()[0]).toBe(selectedCard);
+    expect(cards()[1]).toBe(firstCard);
+    await act(async () =>
+      resolveCatalog({ pets: [{ slug: "long", installed: true }] }),
+    );
+    expect(cards()[0]).toBe(selectedCard);
+    expect(cards()[1]).toBe(firstCard);
+
+    request.mockClear();
+    const slider = within(details).getByRole("slider");
+    fireEvent.change(slider, { target: { value: "0.75" } });
+    expect(slider).toHaveValue("0.75");
+    expect(request).not.toHaveBeenCalled();
+    expect(cards()[1]).toBe(firstCard);
+    fireEvent.pointerUp(slider);
+    await waitFor(() =>
+      expect(slider).toHaveAttribute("aria-disabled", "false"),
+    );
+    expect(request).toHaveBeenCalledWith("pet.scale", {
+      profile: "work",
+      scale: 0.75,
+    });
+    expect(request).not.toHaveBeenCalledWith("pet.gallery", {
+      profile: "work",
+    });
+    expect(cards()[1]).toBe(firstCard);
+
+    fireEvent.click(visibility);
+    await waitFor(() => expect(visibility).not.toBeChecked());
+    expect(within(details).queryByRole("slider")).not.toBeInTheDocument();
+    expect(cards()[0]).toBe(firstCard);
+    expect(cards()[1]).toBe(selectedCard);
+  });
+
   // @lat: [[shared-pets#Recovery regressions#Slow online gallery]]
   it("keeps a slow online gallery request authoritative across ordinary polls", async () => {
     let resolveOnline!: (value: unknown) => void;
@@ -110,7 +350,7 @@ describe("PetSettings", () => {
       throw new Error("Electron does not support prompt");
     });
     render(<PetSettings profile="work" connectionId="machine-a" />);
-    await screen.findByText("My cat");
+    const details = await openPet(/My cat/i);
     fireEvent.click(
       screen.getByRole("button", { name: "settings.pet.rename" }),
     );
@@ -127,7 +367,7 @@ describe("PetSettings", () => {
     ).toHaveValue("  New cat  ");
     fail = false;
     fireEvent.click(screen.getByRole("button", { name: "common.save" }));
-    await screen.findByText("New cat");
+    await within(details).findByRole("heading", { name: "New cat" });
     await waitFor(() =>
       expect(
         screen.queryByRole("textbox", { name: "settings.pet.rename" }),
@@ -197,7 +437,7 @@ describe("PetSettings", () => {
       profile: "phoenix",
       localOnly: true,
     });
-    fireEvent.click(screen.getByRole("button", { name: /Pixel Cat/i }));
+    await showPet(/Pixel Cat/i);
     await waitFor(() =>
       expect(request).toHaveBeenCalledWith("pet.select", {
         profile: "phoenix",
@@ -239,12 +479,12 @@ describe("PetSettings", () => {
     render(<PetSettings profile="phoenix" connectionId="machine-b" />);
     expect(await screen.findByText("Pixel Cat")).toBeInTheDocument();
     await waitFor(() => expect(galleryCalls).toBe(2));
-    fireEvent.click(screen.getByRole("button", { name: /Pixel Cat/i }));
+    const details = await showPet(/Pixel Cat/i);
     await waitFor(() => expect(galleryCalls).toBe(4));
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: /Pixel Cat/i }),
-      ).toHaveTextContent("settings.pet.active"),
+        within(details).getByRole("switch", { name: "settings.pet.enabled" }),
+      ).toBeChecked(),
     );
     await act(async () =>
       resolveInitial({
@@ -292,12 +532,13 @@ describe("PetSettings", () => {
     act(() => onEvent({ type: "pet.changed" }));
     await waitFor(() =>
       expect(
-        screen.getByRole("checkbox", { name: "settings.pet.enabled" }),
-      ).toBeChecked(),
+        screen.getByRole("button", { name: /Pixel Cat/i }),
+      ).toHaveTextContent("settings.pet.active"),
     );
+    const details = await openPet(/Pixel Cat/i);
     expect(
-      screen.getByRole("button", { name: /Pixel Cat/i }),
-    ).toHaveTextContent("settings.pet.active");
+      within(details).getByRole("switch", { name: "settings.pet.enabled" }),
+    ).toBeChecked();
   });
 
   it("ignores an old initial local gallery after a newer pet.changed refresh", async () => {
@@ -334,8 +575,8 @@ describe("PetSettings", () => {
     expect(await screen.findByText("Pixel Cat")).toBeInTheDocument();
     await act(async () => resolveOld({ active: "", enabled: false, pets: [] }));
     expect(
-      screen.getByRole("checkbox", { name: "settings.pet.enabled" }),
-    ).toBeChecked();
+      screen.getByRole("button", { name: /Pixel Cat/i }),
+    ).toHaveTextContent("settings.pet.active");
     expect(screen.getByText("Pixel Cat")).toBeInTheDocument();
   });
 
@@ -409,12 +650,14 @@ describe("PetSettings", () => {
       <PetSettings profile="phoenix" connectionId="machine-b" />,
     );
     expect(await screen.findByText("Pixel Cat")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Pixel Cat/i }));
+    await showPet(/Pixel Cat/i);
     rerender(<PetSettings profile="other" connectionId="machine-b" />);
     expect(await screen.findByText("Pixel Dog")).toBeInTheDocument();
     await act(async () => resolveSelect({ ok: true }));
     expect(screen.getByText("Pixel Dog")).toBeInTheDocument();
-    expect(screen.queryByText("Pixel Cat")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByText("Pixel Cat")).not.toBeInTheDocument(),
+    );
   });
 
   it("does not let polling supersede an in-flight metadata request before its timeout", async () => {

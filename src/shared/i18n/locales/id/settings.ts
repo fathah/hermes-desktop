@@ -21,9 +21,28 @@ export default {
     community: "Komunitas",
     logs: "Log & Diagnostik",
   },
+  chatRouting: {
+    providerUnavailable:
+      "Pemilihan di cloud tidak tersedia. Obrolan tetap berjalan.",
+    restart: "Tutup lalu buka kembali Hermes One untuk memuat pengaturan ini.",
+    allowance:
+      "Sisa permintaan cloud {{remaining}} dari {{limit}} · Diperbarui pukul {{time}}",
+    exhausted: "Batas harian tercapai. Obrolan tetap berjalan.",
+    zeroLimit: "Pemilihan di cloud nonaktif. Obrolan tetap berjalan.",
+    unavailable: "Kuota harian tidak tersedia.",
+    label: "Hermes One Decision Model",
+    hint: "Memilih alat dan keterampilan di perangkat. Dapat mengirim hingga 512 karakter ke cloud.",
+    detailsLabel: "Apa yang dikirim ke cloud?",
+    details:
+      "Dalam beberapa obrolan lokal, Hermes One mengirim hingga 10 nama alat dan keterampilan serta cuplikan pesan ke penyedia cloud. Untuk pesan panjang, hanya 256 karakter pertama dan terakhir yang dikirim. Kuota harian berlaku di semua perangkat. Hermes Agent menerima pesan lengkap meski waktu permintaan habis.",
+    signedOut:
+      "Masuk ke Hermes One melalui menu {{providers}} untuk menggunakan fitur ini.",
+    readFailed: "Preferensi berbagi tidak dapat dimuat.",
+    saveFailed: "Preferensi berbagi tidak dapat disimpan. Coba lagi.",
+  },
   analytics: {
     label: "Kirim analitik penggunaan anonim",
-    hint: "Membantu meningkatkan Hermes dengan mengirim data penggunaan anonim dan teragregasi ke layanan analitik proyek. Anda dapat menonaktifkannya kapan saja.",
+    hint: "Bantu tingkatkan Hermes One tanpa membagikan obrolan atau berkas.",
     disclosure: {
       uuid: "Pengenal acak per-instalasi yang disimpan hanya di perangkat ini (tanpa nama, email, atau info akun).",
       platform: "Sistem operasi, versi Electron, dan versi Node.js Anda.",
