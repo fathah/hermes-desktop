@@ -69,6 +69,23 @@ describe("validateChatReadiness", () => {
     expect(r.fixLocation).toBe("providers");
   });
 
+  it("blocks AI API when only another service's key is set", async () => {
+    writeConfig(
+      [
+        "model:",
+        "  provider: custom",
+        "  default: deepseek-v4.1-flash",
+        "  base_url: https://api.aiapi.network/v1",
+        "",
+      ].join("\n"),
+    );
+    writeEnv("OPENAI_API_KEY=other-key\nCUSTOM_API_KEY=other-key\n");
+    const { validateChatReadiness } = await freshValidation(TEST_DIR);
+    const r = validateChatReadiness();
+    expect(r.code).toBe("MISSING_API_KEY");
+    expect(r.expectedEnvKey).toBe("AIAPI_API_KEY");
+  });
+
   it("allows when configured provider's API key is present", async () => {
     writeConfig(
       [

@@ -843,6 +843,38 @@ describe("sendMessage session model override routing", () => {
     },
   );
 
+  // @lat: [[provider-setup#AI API (aiapi.network) provider preset#Other keys stay out of CLI]]
+  it.each(["CUSTOM_API_KEY", "OPENAI_API_KEY"])(
+    "does not send %s to AI API when its own key is missing",
+    async (otherKey) => {
+      vi.stubEnv("AIAPI_API_KEY", "");
+      vi.stubEnv("OPENAI_API_KEY", "");
+      vi.stubEnv("CUSTOM_API_KEY", "");
+      mockedReadEnv.mockReturnValue({ [otherKey]: "other-service-key" });
+      try {
+        await sendMessage(
+          "hello",
+          noopCallbacks,
+          "work",
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          {
+            provider: "custom",
+            model: "deepseek-v4.1-flash",
+            baseUrl: "https://api.aiapi.network/v1",
+          },
+        );
+        const env = mockedSpawn.mock.calls[0][2]?.env;
+        expect(env?.AIAPI_API_KEY).toBe("");
+        expect(env?.OPENAI_API_KEY).toBe("no-key-required");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   // @lat: [[provider-setup#MartLLM provider preset#Vault credentials reach CLI]]
   it.each([
     ["https://api.martllm.com/v1", "vault"],

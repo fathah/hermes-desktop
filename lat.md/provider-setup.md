@@ -603,6 +603,12 @@ AI API CLI fallback forwards the selected profile's resolved key from its vault,
 
 [[src/main/hermes.ts#sendMessageViaCli]] supplies AIAPI_API_KEY and the legacy OPENAI_API_KEY slot. Tests verify credential precedence, URL credentials and paths, and a single vault enumeration.
 
+### Other keys stay out of CLI
+
+Without its own key, AI API never receives `CUSTOM_API_KEY` or `OPENAI_API_KEY`, because those can belong to another service.
+
+The readiness check in [[src/main/config.ts#customEndpointKeyResolvable]] follows the same rule, so Send reports the missing `AIAPI_API_KEY`.
+
 ### Rendered setup save and reload
 
 The real Setup form saves AI API credentials and the chosen custom model to its selected profile, then real config readers reopen the files without changing another profile.

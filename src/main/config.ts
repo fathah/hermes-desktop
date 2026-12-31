@@ -1348,11 +1348,13 @@ export function customEndpointKeyResolvable(
   if (!baseUrl || !OPENAI_COMPAT_PROVIDERS.has(p)) return false;
 
   const env = readEnv(profile);
-  const candidates = new Set<string>([
-    expectedEnvKeyForUrl(baseUrl), // URL-specific key, or CUSTOM_API_KEY
-    "CUSTOM_API_KEY",
-    "OPENAI_API_KEY",
-  ]);
+  const urlKey = expectedEnvKeyForUrl(baseUrl); // or CUSTOM_API_KEY
+  const candidates = new Set<string>([urlKey]);
+  // The runtime skips the shared fallbacks for AI API (aiapi.network).
+  if (urlKey !== "AIAPI_API_KEY") {
+    candidates.add("CUSTOM_API_KEY");
+    candidates.add("OPENAI_API_KEY");
+  }
 
   // Provider-owned models may store a per-label key like CUSTOM_PROVIDER_<NAME>_KEY.
   // Include those so the config-health audit does not flag a configured provider
