@@ -50,6 +50,12 @@ Endpoints the agent does not natively support (Groq, DeepSeek, Together, Firewor
 
 Selecting a preset sets the base URL; the API-key env var is resolved by `resolveCustomEnvKey` — first an exact `LOCAL_PRESETS.envKey` match, then [[src/shared/url-key-map.ts]] by host. So a compatible provider configures correctly without a dedicated card (e.g. `api.aimlapi.com` → `AIMLAPI_API_KEY`).
 
+## IPv6 discovery endpoints
+
+Model discovery accepts IPv6 loopback endpoints without credentials, just like IPv4 loopback. URL brackets are retained in URLs but removed from Node HTTP hostname options.
+
+[[src/main/model-discovery.ts#discoverProviderModels]] and [[src/main/model-discovery.ts#getModelContextWindow]] reach a real `::1` server in [[tests/model-discovery.test.ts]], both with and without an explicit key. Nous pricing uses the same hostname normalization.
+
 ## Active model is picked from configured providers
 
 The Providers tab ([[src/renderer/src/screens/Providers/Providers.tsx]]) sets the default (active) model by choosing from what's already configured, not by free-form entry — there's no more provider chip grid, manual model/base-URL fields, or inline API-key input.
