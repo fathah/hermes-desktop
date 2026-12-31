@@ -229,6 +229,12 @@ An explicit non-default port, including zero, remains part of endpoint identity 
 
 [[tests/hermes-agent-compat.test.ts]] executes the injected Python normalizer against [[src/shared/model-endpoint.ts#normalizeModelEndpointUrl]] to verify that a port is never discarded merely because its numeric value is falsey.
 
+## Catalogue URL construction
+
+Discovery appends `/models` to the endpoint pathname while preserving query parameters and omitting fragments. Query values are never modified by trailing-slash cleanup.
+
+[[src/main/model-discovery.ts#buildUrl]] is shared by standard catalogue and Nous pricing requests. [[tests/model-discovery.test.ts]] captures real HTTP request paths for version queries, encoded tenant values, fragments and slash-terminated query values.
+
 ## Switching providers rewrites the transport (`api_mode`)
 
 Activating a model must rewrite or clear `model.api_mode`, or a stale protocol from the previous model routes the new endpoint over the wrong transport — dropping connections when switching OpenAI- and Anthropic-compatible custom endpoints.
