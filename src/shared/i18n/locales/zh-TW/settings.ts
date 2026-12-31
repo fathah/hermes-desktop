@@ -21,9 +21,25 @@ export default {
     community: "社群",
     logs: "記錄與診斷",
   },
+  chatRouting: {
+    providerUnavailable: "目前無法使用雲端選擇。對話照常進行。",
+    restart: "請重新啟動 Hermes One 以載入此設定。",
+    allowance: "雲端請求剩餘 {{remaining}} / {{limit}} 次 · {{time}} 重設",
+    exhausted: "已達每日上限。對話照常進行。",
+    zeroLimit: "已停用雲端選擇。對話照常進行。",
+    unavailable: "無法取得每日額度。",
+    label: "Hermes One Decision Model",
+    hint: "優先在裝置上選擇工具和技能。必要時會傳送最多 512 個字元至雲端。",
+    detailsLabel: "哪些資訊會傳送至雲端？",
+    details:
+      "在部分本機對話中，Hermes One 會將最多 10 個工具和技能名稱及部分訊息內容傳送給雲端服務供應商。長訊息只會傳送開頭和結尾各 256 個字元。所有裝置共用每日額度。即使請求逾時，Hermes Agent 仍會收到完整訊息。",
+    signedOut: "請在「{{providers}}」中登入 Hermes One 以使用此功能。",
+    readFailed: "無法載入分享偏好設定。",
+    saveFailed: "無法儲存分享偏好設定，請再試一次。",
+  },
   analytics: {
     label: "傳送匿名使用情況分析",
-    hint: "透過向專案的分析服務傳送匿名、彙總的使用資料，協助改進 Hermes。您隨時可以關閉此功能。",
+    hint: "協助改善 Hermes One，無須分享對話或檔案。",
     disclosure: {
       uuid: "僅儲存在本裝置上、每次安裝的隨機識別碼（不含姓名、電子郵件或帳戶資訊）。",
       platform: "您的作業系統、Electron 版本和 Node.js 版本。",

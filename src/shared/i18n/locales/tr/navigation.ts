@@ -9,6 +9,12 @@ export default {
   discover: "Keşfet",
   agents: "Profiller",
   office: "Ofis",
+  worldMap: {
+    density: "Ajan yoğunluğu",
+    densityScale: "Mavi daha az, kırmızı daha çok ajan olduğunu gösterir.",
+    densityEmpty: "Bu bölgede konumunu paylaşan ajan yok",
+    pinsUnavailable: "Bu bölgedeki ajanlar yüklenemedi.",
+  },
   models: "Modeller",
   providers: "Sağlayıcılar",
   skills: "Yetenekler",

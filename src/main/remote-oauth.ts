@@ -221,11 +221,16 @@ export async function clearRemoteOAuthSession(baseUrl: string): Promise<void> {
   );
 }
 
-export function buildRemoteOAuthWsUrl(baseUrl: string, ticket: string): string {
+export function buildRemoteOAuthWsUrl(
+  baseUrl: string,
+  ticket: string,
+  profile?: string,
+): string {
   const normalized = normalizeRemoteOAuthBaseUrl(baseUrl);
   normalized.protocol = normalized.protocol === "https:" ? "wss:" : "ws:";
   normalized.pathname = "/api/ws";
   normalized.searchParams.set("ticket", ticket);
+  if (profile) normalized.searchParams.set("profile", profile);
   return normalized.toString();
 }
 

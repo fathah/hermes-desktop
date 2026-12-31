@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -83,6 +84,42 @@ describe("OAuth provider model discovery", () => {
     );
   });
 
+  it("runs OAuth discovery in the requested profile home", async () => {
+    behavior.stdout = '["profile-model"]';
+    await discoverProviderModels("openai-codex", undefined, undefined, "work");
+    expect(execFileSpy.mock.calls[0][2]).toMatchObject({
+      env: { HERMES_HOME: join("/tmp/hermes-home", "profiles", "work") },
+    });
+  });
+
+  it("does not reuse another profile's OAuth catalogue", async () => {
+    behavior.stdout = '["personal-model"]';
+    await discoverProviderModels(
+      "openai-codex",
+      undefined,
+      undefined,
+      undefined,
+    );
+    behavior.stdout = '["work-model"]';
+    expect(
+      await discoverProviderModels(
+        "openai-codex",
+        undefined,
+        undefined,
+        "work",
+      ),
+    ).toMatchObject({ models: ["work-model"], cached: false });
+    expect(
+      await discoverProviderModels(
+        "openai-codex",
+        undefined,
+        undefined,
+        "default",
+      ),
+    ).toMatchObject({ models: ["personal-model"], cached: true });
+    expect(execFileSpy).toHaveBeenCalledTimes(2);
+  });
+
   it("falls back to the curated list when the Python call fails", async () => {
     behavior.err = new Error("python: command not found");
     const result = await discoverProviderModels(
@@ -118,7 +155,7 @@ describe("OAuth provider model discovery", () => {
     expect(result.models).toContain("gemini-3-pro-preview");
   });
 
-  // @lat: [[provider-setup#Provider setup#MiniMax OAuth discovery fallback]]
+  // @lat: [[provider-setup#Provider setup#MiniMax text model choices]]
   it("includes the current MiniMax models when the Python call fails", async () => {
     behavior.err = new Error("python: command not found");
     const result = await discoverProviderModels(
@@ -128,11 +165,40 @@ describe("OAuth provider model discovery", () => {
       undefined,
     );
     expect(result.status).toBe("ok");
-    expect(result.models).toEqual([
-      "MiniMax-M3",
+    expect(result.models).toEqual(["MiniMax-M3"]);
+  });
+
+  it("prioritizes Flash, omits known legacy IDs, and keeps other runtime choices", async () => {
+    behavior.stdout = JSON.stringify([
       "MiniMax-M2.7",
-      "MiniMax-M2.7-highspeed",
+      "MiniMax-M3",
+      "MiniMax-M3.1-Flash",
+      "MiniMax-M3.1-Flash-Preview",
+      "MiniMax-M9",
     ]);
+    const result = await discoverProviderModels(
+      "minimax-oauth",
+      undefined,
+      undefined,
+      undefined,
+    );
+    expect(result.models).toEqual([
+      "MiniMax-M3.1-Flash",
+      "MiniMax-M3",
+      "MiniMax-M9",
+    ]);
+    _clearCache();
+    behavior.stdout = JSON.stringify(["MiniMax-M2.7", "MiniMax-M3"]);
+    expect(
+      (
+        await discoverProviderModels(
+          "minimax-oauth",
+          undefined,
+          undefined,
+          undefined,
+        )
+      ).models,
+    ).toEqual(["MiniMax-M3"]);
   });
 
   it("caches the result so a second call skips the Python spawn", async () => {

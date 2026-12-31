@@ -1,6 +1,12 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { AnimatePresence, motion } from "motion/react";
-import { memo, useEffect, useState, type ReactNode } from "react";
+import {
+  memo,
+  useEffect,
+  useState,
+  type ComponentPropsWithoutRef,
+  type ReactNode,
+} from "react";
 
 export interface AppModalProps {
   open: boolean;
@@ -11,6 +17,9 @@ export interface AppModalProps {
   contentClassName?: string;
   describedBy?: string;
   labelledBy?: string;
+  onCloseAutoFocus?: ComponentPropsWithoutRef<
+    typeof Dialog.Content
+  >["onCloseAutoFocus"];
   onExitComplete?: () => void;
 }
 
@@ -37,6 +46,7 @@ function AppModalComponent({
   contentClassName = "",
   describedBy,
   labelledBy,
+  onCloseAutoFocus,
   onExitComplete,
 }: AppModalProps): React.JSX.Element {
   const [present, setPresent] = useState(open);
@@ -69,6 +79,7 @@ function AppModalComponent({
                   asChild
                   aria-describedby={describedBy}
                   aria-labelledby={labelledBy}
+                  onCloseAutoFocus={onCloseAutoFocus}
                 >
                   <motion.div
                     key="content"

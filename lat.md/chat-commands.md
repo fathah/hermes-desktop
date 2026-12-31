@@ -90,6 +90,16 @@ A shared match-key prefix alone does not authorize a content replacement. Diverg
 
 A longer database record cannot rewrite an optimistic user submission, preserving its original visible request and attachment presentation.
 
+### Short partial reply folds into its turn
+
+A live reply cut off before the 200-character match key never meets its database row. A unique unmatched database reply that strictly extends it in the same turn completes the live row once.
+
+[[src/renderer/src/screens/Chat/sessionHistory.ts#foldShortPartialReplies]] keeps the live id and position. Replies in other turns, across a tool call the live feed showed, or that diverge stay separate.
+
+### Ambiguous short partial reply
+
+If two saved replies extend the same unmatched live prefix, reconciliation preserves both saved replies and the live row. A saved reply already folded into another live row still counts toward ambiguity.
+
 ## Busy refusal preserves conversation
 
 A Dashboard busy refusal ends only the attempted desktop turn. Its saved conversation and runtime remain available for retry after the upstream work finishes.
@@ -107,6 +117,12 @@ A busy model command before prompt submission preserves the existing runtime; re
 ### Busy refusal never interrupts shared work
 
 A busy submission can overlap a displayed approval from upstream work. Retiring that attempted UI turn expires its stale controls without sending `session.interrupt` to the still-running session.
+
+## SSE byte decoding
+
+Chat Completions and Runs SSE responses preserve UTF-8 characters when HTTP chunks split their bytes. Each response owns a decoder, so concurrent streams cannot share partial characters.
+
+Both transports decode incrementally before SSE framing and flush at EOF in [[src/main/hermes.ts#sendMessage]]. Regressions split CJK, accented text and emoji into bytes, including a terminal event without a trailing delimiter.
 
 ## Streaming source-of-truth ref
 

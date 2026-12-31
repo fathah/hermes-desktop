@@ -7,6 +7,7 @@ export type ProfileSection =
   | "agentMemory"
   | "wallet"
   | "sync"
+  | "world"
   | "advanced";
 
 /** Optional callbacks supplied by whoever opens the profile modal. */

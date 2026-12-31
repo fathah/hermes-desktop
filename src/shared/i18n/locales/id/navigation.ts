@@ -9,6 +9,13 @@ export default {
   pinned: "Disematkan",
   agents: "Profil",
   office: "Office",
+  worldMap: {
+    density: "Kepadatan agen",
+    densityScale:
+      "Biru berarti lebih sedikit agen dan merah berarti lebih banyak.",
+    densityEmpty: "Tidak ada agen yang membagikan lokasi di area ini",
+    pinsUnavailable: "Gagal memuat agen di area ini.",
+  },
   models: "Model",
   providers: "Provider",
   skills: "Skill",

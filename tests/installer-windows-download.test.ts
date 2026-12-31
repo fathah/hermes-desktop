@@ -16,7 +16,16 @@ describe("Windows bootstrap integrity boundary", () => {
     expect(script).toContain("O''Brien");
     expect(script).toContain(`/${PINNED_INSTALL_COMMIT}/scripts/install.ps1`);
     expect(script).toContain(PINNED_WINDOWS_INSTALL_SHA256);
-    expect(script).toContain(`-Commit '${PINNED_INSTALL_COMMIT}'`);
+    expect(script).toContain(
+      [
+        "  $pin = @{}",
+        "  if (-not (Test-Path -LiteralPath (Join-Path $installDir '.git'))) {",
+        `    $pin.Commit = '${PINNED_INSTALL_COMMIT}'`,
+        "  }",
+      ].join("\r\n"),
+    );
+    expect(script).toContain("-InstallDir $installDir @pin");
+    expect(script).not.toContain("-Commit ");
     const download = script.indexOf("Invoke-WebRequest");
     const check = script.indexOf("Get-FileHash");
     const convert = script.indexOf("WriteAllText");

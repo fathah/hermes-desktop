@@ -1,4 +1,6 @@
 import { type BrowserWindow, Menu } from "electron";
+import { t } from "../../shared/i18n";
+import { localizeDefinition } from "../../shared/i18n/definitions";
 
 export function showChatContextMenu(
   mainWindow: BrowserWindow | null,
@@ -17,9 +19,13 @@ export function showChatContextMenu(
   } else {
     template.push(
       { role: "copy", enabled: editFlags.canCopy },
+      {
+        label: t("chat.copyMessage"),
+        click: () => mainWindow?.webContents.send("context-menu-copy-message"),
+      },
       { type: "separator" },
       {
-        label: "Select All",
+        label: localizeDefinition("Select All"),
         click: () =>
           mainWindow?.webContents.send("context-menu-select-bubble", {
             x: params.x,
@@ -31,12 +37,12 @@ export function showChatContextMenu(
   template.push(
     { type: "separator" },
     {
-      label: "Copy entire chat (text)",
+      label: localizeDefinition("Copy entire chat (text)"),
       click: () =>
         mainWindow?.webContents.send("context-menu-copy-chat", "text"),
     },
     {
-      label: "Copy entire chat (Markdown)",
+      label: localizeDefinition("Copy entire chat (Markdown)"),
       click: () =>
         mainWindow?.webContents.send("context-menu-copy-chat", "markdown"),
     },

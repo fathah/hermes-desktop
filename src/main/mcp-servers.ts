@@ -1,12 +1,15 @@
 import type { ProfileEditorTarget } from "../shared/profile-editor-target";
-import { resolveProfileEditorTarget } from "./profile-editor-target";
+import {
+  captureProfileEditorTarget,
+  resolveProfileEditorTarget,
+} from "./profile-editor-target";
 import { execFile } from "child_process";
 import { load as loadYaml } from "js-yaml";
 import { splitSingleYamlDocument } from "./yaml-document";
 import { existsSync, readFileSync } from "fs";
 import { profilePaths, safeWriteFile } from "./utils";
 import { getApiUrl, getRemoteAuthHeader, isRemoteMode } from "./hermes";
-import { getConnectionConfig } from "./config";
+import { getConnectionConfig, type ConnectionConfig } from "./config";
 import { remoteDashboardRequestJson } from "./remote-api";
 import { getApiServerKey } from "./config";
 import { getEnhancedPath, HERMES_PYTHON, hermesCliArgs } from "./installer";
@@ -25,6 +28,7 @@ export interface McpServerInfo {
   env: Record<string, string>;
   auth?: string;
   tools?: unknown;
+  plugin?: string;
 }
 
 export interface McpServerInput {
@@ -563,6 +567,7 @@ function normalizeRemoteServer(raw: Record<string, unknown>): McpServerInfo {
         : {},
     auth: typeof raw.auth === "string" ? raw.auth : undefined,
     tools: raw.tools,
+    plugin: typeof raw.plugin === "string" ? raw.plugin : undefined,
   };
 }
 
@@ -614,8 +619,8 @@ async function mcpApi<T>(
   path: string,
   init: RequestInit = {},
   profile?: string,
+  conn: ConnectionConfig = getConnectionConfig(),
 ): Promise<T> {
-  const conn = getConnectionConfig();
   if (
     conn.mode === "remote" &&
     !(conn.remoteAuthMode === "token" && !conn.apiKey.trim())
@@ -669,8 +674,12 @@ async function mcpApi<T>(
     headers["Content-Type"] = "application/json";
   }
   const url = new URL(`${getApiUrl(profile, conn)}${path}`);
-  if (conn.mode === "remote" && profile && profile !== "default") {
-    url.searchParams.set("profile", profile);
+  // The shared SSH dashboard is machine-wide, even when chat is on a named profile.
+  if (
+    conn.mode === "ssh" ||
+    (conn.mode === "remote" && profile && profile !== "default")
+  ) {
+    url.searchParams.set("profile", profile || "default");
   }
   const response = await fetch(url.toString(), {
     ...init,
@@ -712,6 +721,31 @@ function unsupportedMcpApiMessage(
     return "MCP catalog install is not available from this Hermes Agent gateway yet. Add a custom MCP server manually.";
   }
   return "MCP server testing is not available from this Hermes Agent gateway yet.";
+}
+
+const dashboardMcpWrites = new Map<string, Promise<unknown>>();
+
+async function withDashboardMcpWrite<T>(
+  profile: string | undefined,
+  write: (
+    target: ProfileEditorTarget,
+    connection: ConnectionConfig,
+  ) => Promise<T>,
+): Promise<T> {
+  const target = captureProfileEditorTarget(profile);
+  const key = JSON.stringify([target.connectionId, target.profile]);
+  const pending = dashboardMcpWrites.get(key);
+  const result = (async () => {
+    await pending?.catch(() => undefined);
+    const { connection } = resolveProfileEditorTarget(profile, target);
+    return write(target, connection);
+  })();
+  dashboardMcpWrites.set(key, result);
+  try {
+    return await result;
+  } finally {
+    if (dashboardMcpWrites.get(key) === result) dashboardMcpWrites.delete(key);
+  }
 }
 
 export async function listMcpServers(
@@ -810,24 +844,29 @@ export async function addMcpServer(
       profile = captured.profile;
     }
     if (!target && isRemoteMode()) {
-      await mcpApi(
-        "/api/mcp/servers",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            name: validated.value.name,
-            url:
-              validated.value.type === "http" ? validated.value.url : undefined,
-            command:
-              validated.value.type === "stdio"
-                ? validated.value.command
-                : undefined,
-            args: validated.value.args || [],
-            env: validated.value.env || {},
-            auth: validated.value.auth,
-          }),
-        },
-        profile,
+      await withDashboardMcpWrite(profile, (selected, connection) =>
+        mcpApi(
+          "/api/mcp/servers",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              name: validated.value.name,
+              url:
+                validated.value.type === "http"
+                  ? validated.value.url
+                  : undefined,
+              command:
+                validated.value.type === "stdio"
+                  ? validated.value.command
+                  : undefined,
+              args: validated.value.args || [],
+              env: validated.value.env || {},
+              auth: validated.value.auth,
+            }),
+          },
+          selected.profile,
+          connection,
+        ),
       );
       return { success: true };
     }
@@ -871,32 +910,13 @@ export async function updateMcpServer(
 
   try {
     if (isRemoteMode()) {
-      // Remote has no rename-in-place; drop the old entry if the name changed.
-      if (originalName !== validated.value.name) {
-        await mcpApi(
-          `/api/mcp/servers/${encodeURIComponent(originalName)}`,
-          { method: "DELETE" },
-          profile,
-        );
-      }
-      await mcpApi(
-        "/api/mcp/servers",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            name: validated.value.name,
-            url:
-              validated.value.type === "http" ? validated.value.url : undefined,
-            command:
-              validated.value.type === "stdio"
-                ? validated.value.command
-                : undefined,
-            args: validated.value.args || [],
-            env: validated.value.env || {},
-            auth: validated.value.auth,
-          }),
-        },
-        profile,
+      await withDashboardMcpWrite(profile, (target, connection) =>
+        updateDashboardMcpServer(
+          originalName,
+          validated.value,
+          target,
+          connection,
+        ),
       );
       return { success: true };
     }
@@ -928,18 +948,125 @@ export async function updateMcpServer(
   }
 }
 
+function serverConfigRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+// @lat: [[mcp-servers#Dashboard MCP editing]]
+async function updateDashboardMcpServer(
+  originalName: string,
+  input: McpServerInput,
+  target: ProfileEditorTarget,
+  connection: ConnectionConfig,
+): Promise<void> {
+  const [config, inventory] = await Promise.all([
+    mcpApi<{ mcp_servers?: unknown }>(
+      "/api/config?include_defaults=false",
+      {},
+      target.profile,
+      connection,
+    ),
+    mcpApi<{ servers?: Record<string, unknown>[] }>(
+      "/api/mcp/servers",
+      {},
+      target.profile,
+      connection,
+    ),
+  ]);
+  const servers = { ...serverConfigRecord(config.mcp_servers) };
+  const listed = inventory.servers?.find(({ name }) => name === originalName);
+  if (!Object.hasOwn(servers, originalName) || !listed || listed.plugin) {
+    throw new Error(`MCP server "${originalName}" is no longer editable.`);
+  }
+  if (
+    originalName !== input.name &&
+    (Object.hasOwn(servers, input.name) ||
+      inventory.servers?.some(({ name }) => name === input.name))
+  ) {
+    throw new Error(`MCP server "${input.name}" already exists.`);
+  }
+
+  const {
+    url: _url,
+    command: _command,
+    args: _args,
+    env,
+    auth: _auth,
+    headers,
+    ...preserved
+  } = serverConfigRecord(servers[originalName]);
+  const existingEnv = serverConfigRecord(env);
+  const visibleEnv = serverConfigRecord(listed.env);
+  const authHeaders = Object.fromEntries(
+    Object.entries(serverConfigRecord(headers)).filter(
+      ([field]) =>
+        input.auth === "header" || field.toLowerCase() !== "authorization",
+    ),
+  );
+  if (
+    input.type === "http" &&
+    input.auth === "header" &&
+    !Object.keys(authHeaders).some(
+      (field) => field.toLowerCase() === "authorization",
+    )
+  ) {
+    throw new Error(
+      "Header authentication needs an existing Authorization header.",
+    );
+  }
+  const updated =
+    input.type === "http"
+      ? {
+          ...preserved,
+          url: input.url,
+          ...(Object.keys(authHeaders).length ? { headers: authHeaders } : {}),
+          ...(input.auth && input.auth !== "header"
+            ? { auth: input.auth }
+            : {}),
+        }
+      : {
+          ...preserved,
+          command: input.command,
+          args: input.args,
+          env: Object.fromEntries(
+            Object.entries(input.env || {}).map(([key, value]) => [
+              key,
+              Object.hasOwn(existingEnv, key) && visibleEnv[key] === value
+                ? existingEnv[key]
+                : value,
+            ]),
+          ),
+        };
+  delete servers[originalName];
+  resolveProfileEditorTarget(target.profile, target);
+  await mcpApi(
+    "/api/mcp/servers",
+    {
+      method: "PUT",
+      body: JSON.stringify({ servers: { ...servers, [input.name]: updated } }),
+    },
+    target.profile,
+    connection,
+  );
+}
+
 export async function removeMcpServer(
   name: string,
   profile?: string,
 ): Promise<McpOperationResult> {
   try {
     if (isRemoteMode()) {
-      await mcpApi(
-        `/api/mcp/servers/${encodeURIComponent(name)}`,
-        {
-          method: "DELETE",
-        },
-        profile,
+      await withDashboardMcpWrite(profile, (target, connection) =>
+        mcpApi(
+          `/api/mcp/servers/${encodeURIComponent(name)}`,
+          {
+            method: "DELETE",
+          },
+          target.profile,
+          connection,
+        ),
       );
       return { success: true };
     }
@@ -960,10 +1087,13 @@ export async function setMcpServerEnabled(
 ): Promise<McpOperationResult> {
   try {
     if (isRemoteMode()) {
-      await mcpApi(
-        `/api/mcp/servers/${encodeURIComponent(name)}/enabled`,
-        { method: "PUT", body: JSON.stringify({ enabled }) },
-        profile,
+      await withDashboardMcpWrite(profile, (target, connection) =>
+        mcpApi(
+          `/api/mcp/servers/${encodeURIComponent(name)}/enabled`,
+          { method: "PUT", body: JSON.stringify({ enabled }) },
+          target.profile,
+          connection,
+        ),
       );
       return { success: true };
     }
@@ -1089,17 +1219,20 @@ export async function installMcpCatalogEntry(
       return { success: true };
     }
 
-    const data = await mcpApi<{
-      ok?: boolean;
-      background?: boolean;
-      action?: string;
-    }>(
-      "/api/mcp/catalog/install",
-      {
-        method: "POST",
-        body: JSON.stringify({ name, env, enable: true }),
-      },
-      profile,
+    const data = await withDashboardMcpWrite(profile, (target, connection) =>
+      mcpApi<{
+        ok?: boolean;
+        background?: boolean;
+        action?: string;
+      }>(
+        "/api/mcp/catalog/install",
+        {
+          method: "POST",
+          body: JSON.stringify({ name, env, enable: true }),
+        },
+        target.profile,
+        connection,
+      ),
     );
     return {
       success: data.ok !== false,

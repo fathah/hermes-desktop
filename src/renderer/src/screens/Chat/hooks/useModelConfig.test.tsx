@@ -1,5 +1,13 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ModelPicker } from "../ModelPicker";
 import { useModelConfig } from "./useModelConfig";
 
 vi.mock("../../../hooks/useDiscoveredModels", () => ({
@@ -25,7 +33,7 @@ interface SavedModel {
 }
 
 function Harness(): React.JSX.Element {
-  const { modelGroups } = useModelConfig();
+  const { modelGroups } = useModelConfig("work");
   const labels = modelGroups.flatMap((group) =>
     group.models.map((model) => model.label),
   );
@@ -93,6 +101,10 @@ describe("useModelConfig", () => {
         "Codex CLI GPT-5.5",
       );
     });
+    expect(window.hermesAPI.listModels).toHaveBeenCalledWith({
+      view: "chat",
+      profile: "work",
+    });
 
     savedModels = [
       ...savedModels,
@@ -113,6 +125,51 @@ describe("useModelConfig", () => {
     await waitFor(() => {
       expect(screen.getByTestId("models")).toHaveTextContent("DeepSeek V4 Pro");
     });
+  });
+
+  // @lat: [[model-selection#Removing a provider from Chat#Open picker refresh]]
+  it("clears a removed brand from the open picker, model count and search", async () => {
+    function Picker(): React.JSX.Element {
+      const config = useModelConfig("work");
+      return (
+        <ModelPicker
+          {...config}
+          onOpen={config.reload}
+          onSelectModel={config.selectModel}
+        />
+      );
+    }
+    const remaining = savedModels;
+    savedModels = [
+      ...remaining,
+      {
+        id: "atlas",
+        name: "Atlas project model",
+        provider: "custom",
+        model: "atlas-qa",
+        baseUrl: "https://api.atlascloud.ai/v1",
+        createdAt: 2,
+      },
+    ];
+    render(<Picker />);
+    fireEvent.click(await screen.findByRole("button", { name: "gpt-5.5" }));
+    fireEvent.click(await screen.findByText("AtlasCloud"));
+    expect(screen.getByText("Atlas project model")).toBeVisible();
+    expect(
+      screen.getByText("chat.allModels").closest("button"),
+    ).toHaveTextContent("2");
+
+    savedModels = remaining;
+    await act(async () => emitModelLibraryChanged?.());
+    expect(screen.queryByText("AtlasCloud")).toBeNull();
+    expect(
+      screen.getByText("chat.allModels").closest("button"),
+    ).toHaveTextContent("1");
+    expect(screen.getByText("Codex CLI GPT-5.5")).toBeVisible();
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "atlas-qa" },
+    });
+    expect(screen.getByText("chat.noModelsMatch")).toBeVisible();
   });
 
   it("groups a custom Hermes One model under the Hermes One brand while keeping custom routing", async () => {

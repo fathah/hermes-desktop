@@ -37,9 +37,29 @@ export default {
     portuguese: "Portuguese",
     hint: "Wybierz język interfejsu",
   },
+  chatRouting: {
+    providerUnavailable:
+      "Wybór w chmurze jest niedostępny. Czat działa normalnie.",
+    restart: "Zamknij i otwórz ponownie Hermes One, aby wczytać ustawienie.",
+    allowance:
+      "Zapytania do chmury · Pozostało {{remaining}} z {{limit}} · Odnowienie o {{time}}",
+    exhausted: "Osiągnięto limit dzienny. Czat działa normalnie.",
+    zeroLimit: "Wybór w chmurze jest wyłączony. Czat działa normalnie.",
+    unavailable: "Limit dzienny niedostępny.",
+    label: "Hermes One Decision Model",
+    hint: "Wybiera narzędzia i umiejętności lokalnie. Może wysłać do chmury do 512 znaków.",
+    detailsLabel: "Co jest wysyłane do chmury?",
+    details:
+      "W niektórych czatach lokalnych Hermes One wysyła dostawcy usług w chmurze do 10 nazw narzędzi i umiejętności oraz próbkę wiadomości. W przypadku długich wiadomości wysyła tylko pierwsze i ostatnie 256 znaków. Limit dzienny jest wspólny dla wszystkich urządzeń. Hermes Agent otrzymuje pełną wiadomość nawet po upływie czasu oczekiwania.",
+    signedOut:
+      "Aby używać tej funkcji, zaloguj się do Hermes One w sekcji „{{providers}}”.",
+    readFailed: "Nie udało się wczytać preferencji udostępniania.",
+    saveFailed:
+      "Nie udało się zapisać preferencji udostępniania. Spróbuj ponownie.",
+  },
   analytics: {
     label: "Wysyłaj anonimową analitykę użycia",
-    hint: "Pomaga ulepszać Hermes One przez wysyłanie anonimowych, zagregowanych danych użycia do usługi analitycznej projektu. Możesz to wyłączyć w dowolnym momencie.",
+    hint: "Pomaga ulepszać Hermes One bez udostępniania czatów ani plików.",
     disclosure: {
       uuid: "Losowy identyfikator instalacji przechowywany tylko na tym urządzeniu (bez imienia, e-maila ani danych konta).",
       platform: "Twój system operacyjny, wersja Electron i wersja Node.js.",

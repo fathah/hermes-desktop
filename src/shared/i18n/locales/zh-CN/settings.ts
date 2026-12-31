@@ -21,9 +21,25 @@ export default {
     community: "社区",
     logs: "日志与诊断",
   },
+  chatRouting: {
+    providerUnavailable: "云端选择不可用。聊天照常进行。",
+    restart: "请重启 Hermes One 以加载此设置。",
+    allowance: "云端请求剩余 {{remaining}} / {{limit}} 次 · {{time}} 重置",
+    exhausted: "已达每日上限。聊天照常进行。",
+    zeroLimit: "云端选择已停用。聊天照常进行。",
+    unavailable: "无法获取每日额度。",
+    label: "Hermes One Decision Model",
+    hint: "优先在本机选择工具和技能。必要时会向云端发送最多 512 个字符。",
+    detailsLabel: "哪些信息会发送到云端？",
+    details:
+      "在部分本地聊天中，Hermes One 会向云服务商发送最多 10 个工具和技能名称，以及消息的部分内容。长消息只发送开头和结尾各 256 个字符。所有设备共用每日额度。即使请求超时，Hermes Agent 仍会收到完整消息。",
+    signedOut: "请在「{{providers}}」中登录 Hermes One 以使用此功能。",
+    readFailed: "无法加载共享偏好设置。",
+    saveFailed: "无法保存共享偏好设置，请重试。",
+  },
   analytics: {
     label: "发送匿名使用情况分析",
-    hint: "通过向项目的分析服务发送匿名、聚合的使用数据来帮助改进 Hermes。您可以随时关闭。",
+    hint: "帮助改进 Hermes One，无需分享聊天或文件。",
     disclosure: {
       uuid: "仅存储在本设备上的每次安装的随机标识符（不包含姓名、电子邮件或账户信息）。",
       platform: "您的操作系统、Electron 版本和 Node.js 版本。",

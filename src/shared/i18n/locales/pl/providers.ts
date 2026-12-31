@@ -6,6 +6,10 @@ export default {
     sectionHint:
       "Zaloguj się przez subskrypcję dostawcy zamiast klucza API. Autoryzacja odbywa się w przeglądarce.",
     signIn: "Zaloguj",
+    signedIn: "Zalogowano",
+    reconnect: "Połącz ponownie",
+    statusUnavailable: "Nie udało się sprawdzić stanu logowania.",
+    sshHint: "Zaloguj się do tych usług na serwerze SSH.",
     runningHint: "Wykonaj poniższe kroki, aby dokończyć logowanie.",
     successHint: "Zalogowano pomyślnie. Możesz teraz wybrać tego dostawcę.",
     failed: "Logowanie nie powiodło się.",

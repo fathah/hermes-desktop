@@ -46,6 +46,10 @@ export function getSshTunnelUrl(): string | null {
   return `http://127.0.0.1:${activeConfig.localPort}`;
 }
 
+export function getSshTunnelGeneration(): number {
+  return tunnelGeneration;
+}
+
 export function isSshTunnelActive(): boolean {
   return tunnelRunning && activeConfig !== null;
 }

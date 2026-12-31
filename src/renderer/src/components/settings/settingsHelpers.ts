@@ -23,12 +23,14 @@ export type TransportProbe = {
 
 export const LANGUAGE_NATIVE_NAMES: Record<AppLocale, string> = {
   en: "English",
+  be: "Беларуская",
   ar: "العربية",
   es: "Español",
   fa: "فارسی",
   he: "עברית",
   id: "Bahasa Indonesia",
   ja: "日本語",
+  ko: "한국어",
   pl: "Polski",
   "pt-BR": "Português (BR)",
   "pt-PT": "Português (PT)",

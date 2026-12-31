@@ -4,15 +4,19 @@
 
 **Created:** 2026-08-23
 
-**Last updated:** 2026-11-11
+**Last updated:** 2026-12-14
 
 **Upstream reference:** `NousResearch/hermes-agent` desktop and release notes through the audit baseline
 
 **Owner:** hermes-desktop maintainers
 
+## December 14 product priorities
+
+The [Hermes One competitive roadmap](2026-12-14-hermes-one-competitive-roadmap.md) compares the released apps with current source and proposes a first workflow for reviewing and recovering work across machines. It prioritizes M1, selected recovery work from M7 and M9, and early performance checks from M11. Milestone status and completion gates below remain unchanged.
+
 ## November 11 upstream refresh
 
-The [current gap review](../../upstream-gap-review-2026-11-11.md) compares published desktop v0.7.7, desktop main, the sibling Agent checkout, and upstream Agent v0.23.1.
+The [November gap review](../../upstream-gap-review-2026-11-11.md) compares published desktop v0.7.7, desktop main, the sibling Agent checkout, and upstream Agent v0.23.1.
 
 M0's original completion below records the contract-6 implementation. The [compatibility acceptance record](../../compatibility-acceptance-2026-11-11.md) now tracks the contract-8 catch-up, current blocking-prompt replies, cancellation/replay, native secret handling and managed-runtime baseline. It distinguishes source transport evidence from packaged-platform and deployment acceptance.
 

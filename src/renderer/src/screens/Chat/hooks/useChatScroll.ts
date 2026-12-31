@@ -11,6 +11,7 @@ export function useChatScroll(
   bottomRef: React.RefObject<HTMLDivElement | null>;
   isFollowing: boolean;
   jumpToLatest: () => void;
+  pauseFollowing: () => void;
 } {
   const containerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -48,6 +49,10 @@ export function useChatScroll(
       if (followingRef.current) writeBottom();
     });
   }, [writeBottom]);
+  const pauseFollowing = useCallback(() => {
+    follow(false);
+    cancelFrame();
+  }, [cancelFrame, follow]);
   const jumpToLatest = useCallback(() => {
     follow(true);
     scheduleFollow();
@@ -61,10 +66,7 @@ export function useChatScroll(
     prevMessageCountRef.current = 0;
     previousTopRef.current = container.scrollTop;
     follow(true);
-    const pause = (): void => {
-      follow(false);
-      cancelFrame();
-    };
+    const pause = pauseFollowing;
     const handleScroll = (): void => {
       const top = container.scrollTop;
       const bottomDistance =
@@ -113,7 +115,7 @@ export function useChatScroll(
       container.removeEventListener("wheel", handleWheel);
       container.removeEventListener("keydown", handleKey);
     };
-  }, [scope, cancelFrame, follow, scheduleFollow]);
+  }, [scope, cancelFrame, follow, scheduleFollow, pauseFollowing]);
 
   useLayoutEffect(() => {
     const prevCount = prevMessageCountRef.current;
@@ -138,5 +140,12 @@ export function useChatScroll(
     scheduleFollow();
   }, [messages, scope, cancelFrame, follow, scheduleFollow, writeBottom]);
 
-  return { containerRef, contentRef, bottomRef, isFollowing, jumpToLatest };
+  return {
+    containerRef,
+    contentRef,
+    bottomRef,
+    isFollowing,
+    jumpToLatest,
+    pauseFollowing,
+  };
 }
