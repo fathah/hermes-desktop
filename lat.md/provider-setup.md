@@ -247,6 +247,14 @@ Each card's logo is resolved by [[src/renderer/src/components/common/BrandLogo.t
 
 The Local/Remote preset chips are also branded: each renders the same `BrandLogo` (by preset id) to the left of its name in a row. `llama.cpp` is mapped off the Meta logo to the generic API mark (the `/llama/` substring would otherwise tag it, and Ollama, as Meta); any preset without a bundled logo falls back to the generic mark.
 
+## Model discovery HTTP failures
+
+Failed catalogue requests report an error and remain retryable instead of caching an empty successful result for five minutes.
+
+[[src/main/model-discovery.ts#discoverProviderModels]] accepts only successful HTTP responses for caching. Authentication failures, rate limits and server failures reach the existing error UI; a later successful request populates the cache normally.
+
+[[tests/model-discovery.test.ts]] exercises real HTTP 401, 403, 429, 500 and 503 responses followed by recovery on the same endpoint.
+
 ## OAuth discovery profile scope
 
 OAuth catalogue subprocesses use the requested profile home. Their model lists and free-model annotations are cached per provider and normalized profile home, so another profile cannot reuse them.
