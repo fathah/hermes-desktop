@@ -37,6 +37,7 @@ export default {
     atlascloud: "AtlasCloud",
     novita: "NovitaAI",
     requesty: "Requesty",
+    quicksilverpro: "QuickSilver Pro",
     api_route: "API Route",
     cheaperinference: "Cheaper Inference",
     mistral: "Mistral",
