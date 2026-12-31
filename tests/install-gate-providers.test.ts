@@ -71,6 +71,18 @@ describe("expectedEnvKeyForModel — URL fallback for custom/auto providers", ()
     expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
     expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
   });
+  // @lat: [[provider-setup#AI API (aiapi.network) provider preset#Installer readiness]]
+  it.each([
+    ["https://api.aiapi.network/v1", "AIAPI_API_KEY"],
+    ["https://openai.com:password@api.aiapi.network:443/v1", "AIAPI_API_KEY"],
+    ["https://API.AIAPI.NETWORK/v1", "AIAPI_API_KEY"],
+    ["https://api.aiapi.network.attacker.example/v1", null],
+    ["https://api.aiapi.network@evil.example/v1", null],
+    ["https://evil.example/api.aiapi.network/v1", null],
+  ])("resolves AI API installer credentials for %s", (url, expected) => {
+    expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
+    expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
+  });
   // @lat: [[provider-setup#MartLLM provider preset#Installer readiness]]
   it.each([
     ["https://api.martllm.com/v1", "MARTLLM_API_KEY"],

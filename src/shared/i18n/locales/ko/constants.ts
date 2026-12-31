@@ -44,6 +44,7 @@ export default {
   novita: "NovitaAI",
   requesty: "Requesty",
   api_route: "API Route",
+  "aiapi-network": "AI API (aiapi.network)",
   cheaperinference: "Cheaper Inference",
   mistral: "Mistral",
   // Theme
@@ -109,6 +110,8 @@ export default {
   requestyApiKey: "Requesty API 키",
   apiRouteApiKey: "API Route API 키",
   apiRouteHint: "OpenAI 호환 멀티 모델 게이트웨이",
+  aiapiNetworkApiKey: "AI API (aiapi.network) API 키",
+  aiapiNetworkHint: "OpenAI 호환 멀티 모델 게이트웨이",
   requestyHint: "OpenAI 호환 멀티 모델 게이트웨이",
   cheaperinferenceApiKey: "Cheaper Inference API 키",
   cheaperinferenceHint:
