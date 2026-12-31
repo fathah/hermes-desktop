@@ -609,6 +609,12 @@ Without its own key, AI API never receives `CUSTOM_API_KEY` or `OPENAI_API_KEY`,
 
 The readiness check in [[src/main/config.ts#customEndpointKeyResolvable]] follows the same rule, so Send reports the missing `AIAPI_API_KEY`.
 
+### Health check asks for its own key
+
+When `AIAPI_API_KEY` is empty, the config health check does not offer to copy another saved key into it. It reports the missing key instead.
+
+[[src/main/config-health.ts#checkRuntimeEnvKeyMismatch]] skips this host. Tests cover three other saved keys, and that other providers keep the repair.
+
 ### Rendered setup save and reload
 
 The real Setup form saves AI API credentials and the chosen custom model to its selected profile, then real config readers reopen the files without changing another profile.
