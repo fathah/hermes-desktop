@@ -47,7 +47,8 @@ export interface LongMemoryOpenOptions {
 
 function requireNonEmpty(label: string, value: string | undefined): string {
   const trimmed = typeof value === "string" ? value.trim() : "";
-  if (!trimmed) throw new Error(`LongMemory: ${label} must be a non-empty string`);
+  if (!trimmed)
+    throw new Error(`LongMemory: ${label} must be a non-empty string`);
   return trimmed;
 }
 
@@ -59,13 +60,15 @@ function isLongMemoryModule(value: unknown): value is LongMemoryModule {
   );
 }
 
-async function loadLongMemory(loader?: ModuleLoader): Promise<LongMemoryModule> {
+async function loadLongMemory(
+  loader?: ModuleLoader,
+): Promise<LongMemoryModule> {
   let loaded: unknown;
   try {
     loaded = await (loader ? loader() : import("longmemory"));
   } catch (err) {
     throw new Error(
-      `LongMemory is an optional integration and could not be loaded (${(err as Error).message}). Install it explicitly with "npm install longmemory"; Hermes Desktop never installs it for you.`,
+      `LongMemory is an optional integration and could not be loaded (${(err as Error).message}). It is only imported when a caller opts in; install it explicitly with "npm install longmemory" if your install omitted optional dependencies.`,
     );
   }
   if (!isLongMemoryModule(loaded)) {
@@ -87,7 +90,10 @@ async function withTimeout<T>(
       run(),
       new Promise<never>((_, reject) => {
         timer = setTimeout(
-          () => reject(new Error(`LongMemory ${label} timed out after ${timeoutMs}ms`)),
+          () =>
+            reject(
+              new Error(`LongMemory ${label} timed out after ${timeoutMs}ms`),
+            ),
           timeoutMs,
         );
       }),
@@ -103,8 +109,9 @@ export function defaultLongMemoryDbPath(profile?: string): string {
 }
 
 /**
- * Open a LongMemory client. Nothing from the optional `longmemory` package is
- * loaded until a caller opts in here.
+ * Open a LongMemory client. The optional `longmemory` package may be present
+ * as an optional dependency, but none of it is imported or used until a caller
+ * opts in here.
  *
  * @lat: [[external-memory-providers#External memory providers]]
  */
@@ -131,15 +138,27 @@ export async function openLongMemory(
   }
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-    throw new Error("LongMemory: timeoutMs must be a positive number of milliseconds");
+    throw new Error(
+      "LongMemory: timeoutMs must be a positive number of milliseconds",
+    );
   }
 
   const mod = await loadLongMemory(options.loadModule);
-  const handle = await withTimeout("open", timeoutMs, () =>
+  const opening = Promise.resolve().then(() =>
     createOptions ? mod.createMemory(createOptions) : mod.createMemory(),
   );
+  let handle: LongMemoryHandle;
+  try {
+    handle = await withTimeout("open", timeoutMs, () => opening);
+  } catch (err) {
+    // Promise.race does not cancel the open. If it finishes after the timeout,
+    // close the late handle so a slow open never leaves an unowned store.
+    void opening.then((late) => late.close()).catch(() => {});
+    throw err;
+  }
 
   let closed = false;
+  let closePromise: Promise<void> | undefined;
   const ensureOpen = (): void => {
     if (closed) throw new Error("LongMemory client is closed");
   };
@@ -160,15 +179,22 @@ export async function openLongMemory(
       );
     },
     async close() {
-      if (closed) return;
       closed = true;
-      try {
-        await withTimeout("close", timeoutMs, () => handle.close());
-      } catch (err) {
-        // Let the caller retry a failed close instead of leaking the handle.
-        closed = false;
-        throw err;
+      if (!closePromise) {
+        closePromise = (async () => {
+          try {
+            await handle.close();
+          } catch (err) {
+            // A failed close leaves the handle open; let the next call retry.
+            closePromise = undefined;
+            throw err;
+          }
+        })();
       }
+      // Share the pending close even when this particular wait times out. The
+      // client stays closed and a later close() still awaits the same work.
+      const pending = closePromise;
+      await withTimeout("close", timeoutMs, () => pending);
     },
   };
 }

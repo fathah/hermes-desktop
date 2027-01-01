@@ -1,0 +1,2 @@
+v6:dc500ff6316528f025e9ee2f234f89d37e515af5
+{"path":"src/main/provider-registry.ts","symbols":[{"name":"PROVIDER_BASE_URLS","kind":"const","startLine":15,"endLine":55,"signature":"const PROVIDER_BASE_URLS: Record<string, string> = {"},{"name":"canonicalProviderBaseUrl","kind":"function","startLine":62,"endLine":65,"signature":"function canonicalProviderBaseUrl(provider: string): string | null {"}],"timings":{"readMs":0.20197599999937665,"hashMs":0.024046999999882246,"cacheReadMs":0.10021499999947991,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8831599999994069}}

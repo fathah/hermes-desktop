@@ -1,0 +1,2 @@
+v6:7eceebcb5de998e12808eb32948458662d613f04
+{"path":"src/shared/profile-name.ts","symbols":[{"name":"PROFILE_NAME_RE","kind":"const","startLine":2,"endLine":2,"signature":"const PROFILE_NAME_RE = /^[a-z0-9_][a-z0-9_-]{0,63}$/;"}],"timings":{"readMs":0.2073420000006081,"hashMs":0.02168900000015128,"cacheReadMs":0.09186299999964831,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.1372590000000855}}

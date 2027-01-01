@@ -1,0 +1,2 @@
+v6:5859d17a10525cea7a0d3434be769dd95544cb63
+{"path":"src/renderer/src/screens/Office/office3d/objects/SceneEnvironment.tsx","symbols":[{"name":"DEFAULT_CENTER","kind":"const","startLine":6,"endLine":6,"signature":"const DEFAULT_CENTER: [number, number] = [0, 0];"},{"name":"SceneEnvironment","kind":"const","startLine":16,"endLine":116,"signature":"const SceneEnvironment = memo(function SceneEnvironment({"}],"timings":{"readMs":0.19170000000030996,"hashMs":0.04871999999977561,"cacheReadMs":0.08887400000003254,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":2.2152850000002218}}

@@ -1,0 +1,2 @@
+v6:68a82d4aed2d286acfaa2b23d426bd27691d00ff
+{"path":"src/main/bot-groups.ts","symbols":[{"name":"botGroupsRequest","kind":"function","startLine":9,"endLine":91,"signature":"async function botGroupsRequest("}],"timings":{"readMs":0.20805099999961385,"hashMs":0.023502000000007683,"cacheReadMs":0.08772399999998015,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.5880120000001625}}

@@ -24,6 +24,14 @@ The main process validates [[profile-editors#Profile editors#Captured request ta
 
 Graphnosis download links use fixed HTTPS destinations. Onboarding explains the external plugin prerequisite without installing it or changing `memory.provider`.
 
+## Optional LongMemory adapter
+
+LongMemory is an opt-in Node client: the package may ship as an optional dependency, but nothing is imported until a caller opens the adapter.
+
+`createMemory` is imported lazily and validated before use. Callers choose the in-memory store or a SQLite store with a database path, tenant and user; missing or invalid options fail before any package code loads.
+
+Every `ingest`, `recall`, `open` and `close` wait is bounded. An open that resolves after its timeout has its late handle closed, so a slow start never leaves an unowned store. `close()` shares one pending close promise, stays closed after a timed-out wait, and only retries the underlying handle when that close actually fails.
+
 ## Captured MCP YAML safety
 
 The optional registration validates one YAML mapping before and after insertion, preserves existing server blocks and document marker trailers, and refuses unsupported layouts without changing any file.

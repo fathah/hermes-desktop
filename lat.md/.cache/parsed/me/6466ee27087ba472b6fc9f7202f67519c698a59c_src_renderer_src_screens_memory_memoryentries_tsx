@@ -1,0 +1,2 @@
+v6:480d3b839dcc12a0f087f3902e383221e056be75
+{"path":"src/renderer/src/screens/Memory/MemoryEntries.tsx","symbols":[{"name":"MemoryEntriesProps","kind":"interface","startLine":11,"endLine":16,"signature":"interface MemoryEntriesProps extends ProfileEditorScope {"},{"name":"MemoryEntries","kind":"function","startLine":18,"endLine":244,"signature":"function MemoryEntries({"}],"timings":{"readMs":0.19312599999921076,"hashMs":0.02906899999925372,"cacheReadMs":0.08539500000006228,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":3.7968620000001465}}

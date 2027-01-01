@@ -1,0 +1,2 @@
+v6:a54e3e0e7cde353523b028bdf7bc0b7fe8403e9c
+{"path":"src/main/installer-errors.ts","symbols":[{"name":"buildInstallErrorMessage","kind":"function","startLine":2,"endLine":10,"signature":"function buildInstallErrorMessage("}],"timings":{"readMs":0.17844500000046537,"hashMs":0.018325000000004366,"cacheReadMs":0.10501199999998789,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.32212299999991956}}

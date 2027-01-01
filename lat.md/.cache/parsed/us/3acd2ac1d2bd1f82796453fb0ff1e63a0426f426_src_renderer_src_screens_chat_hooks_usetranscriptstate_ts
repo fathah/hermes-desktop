@@ -1,0 +1,2 @@
+v6:93f7e9128a81aee3681a0b4643d07d121405db47
+{"path":"src/renderer/src/screens/Chat/hooks/useTranscriptState.ts","symbols":[{"name":"useTranscriptState","kind":"function","startLine":29,"endLine":46,"signature":"function useTranscriptState(initial?: ChatMessage[]): {"}],"timings":{"readMs":0.1840780000002269,"hashMs":0.02188800000021729,"cacheReadMs":0.08728999999948428,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.7357389999997395}}

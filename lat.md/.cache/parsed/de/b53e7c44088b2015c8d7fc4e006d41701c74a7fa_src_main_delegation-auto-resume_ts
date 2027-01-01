@@ -1,0 +1,2 @@
+v6:58467d6a3130c01aa8e4e6852fd6f7d22a4925d1
+{"path":"src/main/delegation-auto-resume.ts","symbols":[{"name":"delegationAutoResume","kind":"function","startLine":11,"endLine":62,"signature":"async function delegationAutoResume("}],"timings":{"readMs":0.1889739999996891,"hashMs":0.021213999999417865,"cacheReadMs":0.08422900000005029,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.3326109999998152}}

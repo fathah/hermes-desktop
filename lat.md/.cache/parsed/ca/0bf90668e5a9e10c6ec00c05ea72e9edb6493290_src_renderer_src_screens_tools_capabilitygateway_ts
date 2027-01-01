@@ -1,0 +1,2 @@
+v6:483598bdf574194d70ef2293c5d2ff1227d6b2e5
+{"path":"src/renderer/src/screens/Tools/capabilityGateway.ts","symbols":[{"name":"CapabilityTarget","kind":"interface","startLine":3,"endLine":6,"signature":"interface CapabilityTarget {"},{"name":"requestCapabilityGateway","kind":"function","startLine":8,"endLine":37,"signature":"async function requestCapabilityGateway<T>("}],"timings":{"readMs":0.19330700000045908,"hashMs":0.0190920000004553,"cacheReadMs":0.08645499999965978,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8042139999997744}}

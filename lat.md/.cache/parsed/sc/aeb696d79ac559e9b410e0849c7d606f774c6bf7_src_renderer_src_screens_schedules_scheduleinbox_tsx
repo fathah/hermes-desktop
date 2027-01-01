@@ -1,0 +1,2 @@
+v6:5340e74a059a9763e746924aa5e13ba3c4f0e7ba
+{"path":"src/renderer/src/screens/Schedules/ScheduleInbox.tsx","symbols":[{"name":"ScheduleInboxProps","kind":"interface","startLine":6,"endLine":9,"signature":"interface ScheduleInboxProps {"},{"name":"ScheduleInbox","kind":"function","startLine":11,"endLine":98,"signature":"function ScheduleInbox({"}],"timings":{"readMs":0.19940399999995861,"hashMs":0.021702000000004773,"cacheReadMs":0.08279599999968923,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.6633979999996882}}
