@@ -1,0 +1,2 @@
+v6:678ed3691703b6929ca05c81dceb0380828b6730
+{"path":"src/shared/model-endpoint.ts","symbols":[{"name":"normalizeModelEndpointUrl","kind":"function","startLine":8,"endLine":32,"signature":"function normalizeModelEndpointUrl("}],"timings":{"readMs":0.1931219999996756,"hashMs":0.019279000000096858,"cacheReadMs":0.08429000000069209,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.6753100000005361}}

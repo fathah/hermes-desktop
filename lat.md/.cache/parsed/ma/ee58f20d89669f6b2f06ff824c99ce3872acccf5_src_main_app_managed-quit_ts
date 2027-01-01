@@ -1,0 +1,2 @@
+v6:75e02156392e7735f6ae6b0f95ec006057972743
+{"path":"src/main/app/managed-quit.ts","symbols":[{"name":"registerManagedQuit","kind":"function","startLine":4,"endLine":25,"signature":"function registerManagedQuit("}],"timings":{"readMs":1.8538900000003196,"hashMs":0.022660999999970954,"cacheReadMs":0.0931590000000142,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.456358999999793}}

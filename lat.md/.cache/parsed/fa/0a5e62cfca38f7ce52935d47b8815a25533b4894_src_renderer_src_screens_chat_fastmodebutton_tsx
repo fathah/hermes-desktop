@@ -1,0 +1,2 @@
+v6:0c4bdbce1d171123fc4b8f3418c87aa3342080b6
+{"path":"src/renderer/src/screens/Chat/FastModeButton.tsx","symbols":[{"name":"FastModeButtonProps","kind":"interface","startLine":6,"endLine":9,"signature":"interface FastModeButtonProps {"},{"name":"FastModeButton","kind":"function","startLine":11,"endLine":68,"signature":"function FastModeButton({"}],"timings":{"readMs":0.17855400000007648,"hashMs":0.020368999999845983,"cacheReadMs":0.08340299999963463,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.008085000000392}}

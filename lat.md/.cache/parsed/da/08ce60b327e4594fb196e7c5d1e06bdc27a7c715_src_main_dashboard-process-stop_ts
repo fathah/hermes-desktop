@@ -1,0 +1,2 @@
+v6:e684bd1e9d5a31bbd5249da276922daa635942e0
+{"path":"src/main/dashboard-process-stop.ts","symbols":[{"name":"stopDashboardProcess","kind":"function","startLine":5,"endLine":58,"signature":"function stopDashboardProcess("}],"timings":{"readMs":0.20377000000007683,"hashMs":0.020489999999881547,"cacheReadMs":2.225539999999455,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.0694790000006833}}

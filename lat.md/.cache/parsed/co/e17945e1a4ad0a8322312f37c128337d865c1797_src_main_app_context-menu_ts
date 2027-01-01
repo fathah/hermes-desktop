@@ -1,0 +1,2 @@
+v6:4c54ed5db4f299c4e392a7491e0bce937d1a11d7
+{"path":"src/main/app/context-menu.ts","symbols":[{"name":"showChatContextMenu","kind":"function","startLine":5,"endLine":51,"signature":"function showChatContextMenu("}],"timings":{"readMs":0.19624199999998382,"hashMs":0.019306999999571417,"cacheReadMs":0.08433899999999994,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8923560000002908}}

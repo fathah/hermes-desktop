@@ -1,0 +1,2 @@
+v6:b903ff31770e4bb40400abb375d0bcc61f4d02d7
+{"path":"src/renderer/src/screens/Chat/slash/prepareModelSubmission.ts","symbols":[{"name":"PrepareSubmissionResult","kind":"type","startLine":8,"endLine":10,"signature":"type PrepareSubmissionResult ="},{"name":"prepareModelSubmission","kind":"function","startLine":16,"endLine":43,"signature":"async function prepareModelSubmission("}],"timings":{"readMs":0.1914470000001529,"hashMs":0.01911400000062713,"cacheReadMs":0.0981339999998454,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.9479110000002038}}

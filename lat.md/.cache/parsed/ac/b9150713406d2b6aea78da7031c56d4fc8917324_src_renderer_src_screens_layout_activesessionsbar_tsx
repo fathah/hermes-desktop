@@ -1,0 +1,2 @@
+v6:dfadc124636548df7c1619c0980474f4afab9d59
+{"path":"src/renderer/src/screens/Layout/ActiveSessionsBar.tsx","symbols":[{"name":"ProfileAppearance","kind":"interface","startLine":8,"endLine":11,"signature":"interface ProfileAppearance {"},{"name":"ActiveSessionsBar","kind":"const","startLine":21,"endLine":108,"signature":"const ActiveSessionsBar = memo(function ActiveSessionsBar({"}],"timings":{"readMs":0.20983499999965716,"hashMs":0.026327999999921303,"cacheReadMs":0.09805199999937031,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.705007999999907}}

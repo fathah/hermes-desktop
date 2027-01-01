@@ -1,0 +1,2 @@
+v6:959201e23b1799f4151c43ce8c55123f63b160ce
+{"path":"src/main/dashboard-api-url.ts","symbols":[{"name":"normalizeRemoteDashboardBaseUrl","kind":"function","startLine":3,"endLine":14,"signature":"function normalizeRemoteDashboardBaseUrl(value: string): string {"},{"name":"dashboardApiUrl","kind":"function","startLine":18,"endLine":32,"signature":"function dashboardApiUrl("}],"timings":{"readMs":0.7341349999996964,"hashMs":0.02206899999964662,"cacheReadMs":0.0965649999998277,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.6788800000003903}}

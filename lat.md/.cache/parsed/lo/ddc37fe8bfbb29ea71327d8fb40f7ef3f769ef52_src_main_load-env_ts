@@ -1,0 +1,2 @@
+v6:046dbec9ee85f2c17d3b61be5d8f78d05e827c9e
+{"path":"src/main/load-env.ts","symbols":[{"name":"loadDotEnvForDev","kind":"function","startLine":14,"endLine":40,"signature":"function loadDotEnvForDev(): void {"}],"timings":{"readMs":0.194629999999961,"hashMs":0.019980000000032305,"cacheReadMs":0.08503599999949074,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.7658179999998538}}

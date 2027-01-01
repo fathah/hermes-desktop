@@ -1,0 +1,2 @@
+v6:7a67f826889cc53768d9179c4ed292df49507bf2
+{"path":"src/main/model-context.ts","symbols":[{"name":"ActiveModelContextConfig","kind":"interface","startLine":1,"endLine":4,"signature":"interface ActiveModelContextConfig {"},{"name":"resolveActiveModelContextWindow","kind":"function","startLine":12,"endLine":30,"signature":"async function resolveActiveModelContextWindow("}],"timings":{"readMs":0.1760229999999865,"hashMs":0.0188559999996869,"cacheReadMs":0.08557500000006257,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.4822869999998147}}
