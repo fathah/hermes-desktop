@@ -140,6 +140,31 @@ describe("URL_KEY_MAP", () => {
       );
     },
   );
+  // @lat: [[provider-setup#QuickSilver Pro provider preset#Credential host boundary]]
+  it.each([
+    ["https://api.quicksilverpro.io/v1", true],
+    ["https://API.QUICKSILVERPRO.IO:443/v1", true],
+    ["api.quicksilverpro.io/v1", true],
+    ["https://api.quicksilverpro.io.:443/v1", true],
+    ["https://openai.com:password@api.quicksilverpro.io/v1", true],
+    ["https://api.quicksilverpro.io/v1/api.openai.com", true],
+    ["https://api.quicksilverpro.io:443@evil.example/v1", false],
+    ["https://api.quicksilverpro.io.attacker.example/v1", false],
+    ["https://evil.example/api.quicksilverpro.io/v1", false],
+    ["https://quicksilverpro.io/v1", false],
+    ["ftp://api.quicksilverpro.io/v1", false],
+  ])(
+    "resolves QuickSilver Pro credentials only for its HTTP host %s",
+    (url, known) => {
+      expect(expectedEnvKeyForUrl(url)).toBe(
+        known ? "QUICKSILVERPRO_API_KEY" : CUSTOM_API_KEY_ENV,
+      );
+      expect(isKnownProviderUrl(url)).toBe(known);
+      expect(hostDerivedEnvKeyForUrl(url)).toBe(
+        known ? "QUICKSILVERPRO_API_KEY" : null,
+      );
+    },
+  );
   // @lat: [[provider-setup#Cheaper Inference provider preset#Credential host boundary]]
   it.each([
     ["https://user:pass@api.cheaperinference.com:443/v1", true],
@@ -241,6 +266,7 @@ describe("URL_KEY_MAP", () => {
       "https://api.cheaperinference.com/v1": "CHEAPERINFERENCE_API_KEY",
       "https://api.opper.ai/v3/compat": "OPPER_API_KEY",
       "https://aistupidlevel.info/v1": "AISTUPIDLEVEL_API_KEY",
+      "https://api.quicksilverpro.io/v1": "QUICKSILVERPRO_API_KEY",
     };
     for (const [url, envKey] of Object.entries(expected)) {
       expect(expectedEnvKeyForUrl(url)).toBe(envKey);

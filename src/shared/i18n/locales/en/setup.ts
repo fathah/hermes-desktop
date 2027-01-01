@@ -32,6 +32,7 @@ export default {
     runcrate: "Runcrate",
     cheaperinference: "Cheaper Inference",
     aistupidlevel: "AI Stupid Level",
+    quicksilverpro: "QuickSilver Pro",
     mistral: "Mistral",
     aimlapi: "AIML API",
   },

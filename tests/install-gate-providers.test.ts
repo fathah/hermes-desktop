@@ -128,6 +128,24 @@ describe("expectedEnvKeyForModel — URL fallback for custom/auto providers", ()
       expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
     },
   );
+  // @lat: [[provider-setup#QuickSilver Pro provider preset#Installer readiness]]
+  it.each([
+    ["https://api.quicksilverpro.io/v1", "QUICKSILVERPRO_API_KEY"],
+    [
+      "https://openai.com:password@api.quicksilverpro.io:443/v1",
+      "QUICKSILVERPRO_API_KEY",
+    ],
+    ["https://API.QUICKSILVERPRO.IO/v1", "QUICKSILVERPRO_API_KEY"],
+    ["https://api.quicksilverpro.io.attacker.example/v1", null],
+    ["https://api.quicksilverpro.io@evil.example/v1", null],
+    ["https://evil.example/api.quicksilverpro.io/v1", null],
+  ])(
+    "resolves QuickSilver Pro installer credentials for %s",
+    (url, expected) => {
+      expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
+      expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
+    },
+  );
   it.each([
     [
       "https://user:pass@api.cheaperinference.com:443/v1",

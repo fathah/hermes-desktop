@@ -33,6 +33,7 @@ export default {
     standardcompute: "Standard Compute",
     runcrate: "Runcrate",
     aistupidlevel: "AI Stupid Level",
+    quicksilverpro: "QuickSilver Pro",
     mistral: "Mistral",
   },
   serverPreset: "Preset Server",

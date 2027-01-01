@@ -44,6 +44,7 @@ export default {
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
   aistupidlevel: "AI Stupid Level",
+  quicksilverpro: "QuickSilver Pro",
   mistral: "Mistral",
   // Theme
   themeSystem: "Systemowy",
@@ -111,6 +112,8 @@ export default {
   opperHint: "Wielomodelowa brama zgodna z OpenAI",
   aistupidlevelApiKey: "Klucz API AI Stupid Level",
   aistupidlevelHint: "Wielomodelowa brama zgodna z OpenAI",
+  quicksilverproApiKey: "Klucz API QuickSilver Pro",
+  quicksilverproHint: "Wielomodelowa brama zgodna z OpenAI",
   mistralApiKey: "Klucz API Mistral",
   mistralHint: "Modele Mistral i Codestral",
   perplexityApiKey: "Klucz API Perplexity",
