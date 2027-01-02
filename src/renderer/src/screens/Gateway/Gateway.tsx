@@ -17,6 +17,7 @@ import {
 import { useI18n, useLocalize } from "../../components/useI18n";
 import BrandLogo from "../../components/common/BrandLogo";
 import { useConnectionTargetRevision } from "../../hooks/useConnectionTargetRevision";
+import { publishGatewayStatusChanged } from "../../utils/gatewayStatusEvent";
 import { DelegationAutoResume } from "./DelegationAutoResume";
 import type {
   RemoteGatewayAction,
@@ -71,9 +72,21 @@ function GatewayContent({
   );
 
   const mountedRef = useRef(false);
+  const lastReportedRunningRef = useRef<boolean | null>(null);
   const gatewayErrorUnconfirmedRef = useRef(false);
   const gatewayErrorTerminalRef = useRef(false);
   const commandRevisionRef = useRef(0);
+
+  const updateGatewayRunning = useCallback(
+    (running: boolean, forceNotify = false): void => {
+      setGatewayRunning(running);
+      if (forceNotify || lastReportedRunningRef.current !== running) {
+        lastReportedRunningRef.current = running;
+        publishGatewayStatusChanged({ profile, connectionId, running });
+      }
+    },
+    [profile, connectionId],
+  );
 
   // A pending "check again in 5 s" must not outlive the screen (or the profile
   // it was started for): it would write that profile's status into a page that
@@ -119,7 +132,7 @@ function GatewayContent({
       }
       if (statusResult.status === "fulfilled") {
         const gwStatus = statusResult.value;
-        setGatewayRunning(gwStatus);
+        updateGatewayRunning(gwStatus);
         // Completed uncertainty clears even after Stop leaves the gateway down.
         // A healthy gateway clears stale Start errors, while terminal Remote
         // Stop/Restart failures remain visible until the next explicit action.
@@ -153,7 +166,7 @@ function GatewayContent({
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : String(err));
     }
-  }, [profile, remoteMode, t]);
+  }, [profile, remoteMode, t, updateGatewayRunning]);
 
   useEffect(() => {
     void loadConfig();
@@ -230,7 +243,7 @@ function GatewayContent({
       try {
         await window.hermesAPI.stopGateway(profile);
         if (!mountedRef.current) return;
-        setGatewayRunning(false);
+        updateGatewayRunning(false);
       } catch (err) {
         if (!mountedRef.current) return;
         reportGatewayActionError(
@@ -244,7 +257,7 @@ function GatewayContent({
       try {
         const result = await window.hermesAPI.startGateway(profile);
         if (!mountedRef.current) return;
-        setGatewayRunning(result.running);
+        updateGatewayRunning(result.running, result.running);
         if (!result.success) {
           setGatewayError(
             result.logPath
@@ -258,7 +271,7 @@ function GatewayContent({
           // moment to come up; surface an error if it exited immediately.
           void window.hermesAPI.gatewayStatus(profile).then((status) => {
             if (!mountedRef.current) return;
-            setGatewayRunning(status);
+            updateGatewayRunning(status);
             if (status) {
               void loadConfig();
             } else {
@@ -273,7 +286,7 @@ function GatewayContent({
         }, 5000);
       } catch (err) {
         if (!mountedRef.current) return;
-        setGatewayRunning(false);
+        updateGatewayRunning(false);
         setGatewayError(
           err instanceof Error ? err.message : t("gateway.startFailed"),
         );
@@ -301,7 +314,7 @@ function GatewayContent({
     try {
       const restarted = await window.hermesAPI.restartGateway(profile);
       if (!mountedRef.current) return;
-      setGatewayRunning(restarted);
+      updateGatewayRunning(restarted, restarted);
       if (!restarted) {
         await loadConfig();
         if (!mountedRef.current) return;
@@ -310,7 +323,7 @@ function GatewayContent({
         gatewayStatusTimeoutRef.current = setTimeout(async () => {
           const status = await window.hermesAPI.gatewayStatus(profile);
           if (!mountedRef.current) return;
-          setGatewayRunning(status);
+          updateGatewayRunning(status);
           if (status) {
             void loadConfig();
           }
@@ -343,7 +356,8 @@ function GatewayContent({
         reportGatewayActionError(result.error, result.failureKind);
         return;
       }
-      setGatewayRunning(action !== "stop");
+      const nextRunning = action !== "stop";
+      updateGatewayRunning(nextRunning, nextRunning);
       if (action !== "stop") {
         gatewayStatusTimeoutRef.current = setTimeout(async () => {
           const status = await window.hermesAPI.gatewayStatus(profile);
@@ -352,7 +366,7 @@ function GatewayContent({
             commandRevisionRef.current !== commandRevision
           )
             return;
-          setGatewayRunning(status);
+          updateGatewayRunning(status);
           if (status) {
             void loadConfig();
           } else if (action === "start") {

@@ -124,6 +124,12 @@ A selected model replaces the local default without inheriting another providerâ
 
 Remote and SSH selections remain usable without local provider secrets. Missing remote model selections cannot be filled from an unrelated local default.
 
+### Gateway readiness refresh
+
+When the active profile and connection's gateway transitions to ready, Chat revalidates pre-send readiness and any visible configuration-health warning so stale banners clear.
+
+[[src/renderer/src/screens/Gateway/Gateway.tsx#Gateway]] and [[src/renderer/src/screens/Layout/StatusBar.tsx#StatusBar]] publish scoped status changes via [[src/renderer/src/utils/gatewayStatusEvent.ts#publishGatewayStatusChanged]]. [[src/renderer/src/screens/Chat/Chat.tsx#Chat]] and [[src/renderer/src/components/ConfigHealthBanner.tsx#ConfigHealthBanner]] listen for ready transitions matching their profile and connection, re-running validation only when a warning is active or pending so dismissed banners stay dismissed and other profiles are ignored. Coverage: [[src/renderer/src/screens/Chat/Chat.readiness.test.tsx]] and [[src/renderer/src/components/ConfigHealthBanner.test.tsx]].
+
 ## Fast-tier read lifetime
 
 Delayed fast-tier reads may update only their original profile and may not replace a newer explicit choice. Failed reads retain the normal-tier fallback.

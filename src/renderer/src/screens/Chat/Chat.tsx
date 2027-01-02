@@ -41,6 +41,11 @@ import { useChatPreferences } from "../../components/ChatPreferencesProvider";
 import { buildChatTranscript } from "./transcriptUtils";
 import { isBubbleMessage } from "./chatMessages";
 import { ConfigHealthBanner } from "../../components/ConfigHealthBanner";
+import {
+  GATEWAY_STATUS_CHANGED_EVENT,
+  matchesGatewayStatusScope,
+  type GatewayStatusChangedDetail,
+} from "../../utils/gatewayStatusEvent";
 import FollowUsModal from "../../components/FollowUsModal";
 import type { Attachment } from "../../../../shared/attachments";
 import type { ApprovalChoice } from "../../../../shared/chat-approval";
@@ -560,7 +565,8 @@ function Chat({
   // an inline banner when the desktop can predict that the gateway
   // will reject the request (e.g. provider configured but its API
   // key is missing from .env). Re-runs on profile/model/baseUrl
-  // change so the banner reflects the current state.
+  // change and when the matching gateway becomes ready so the banner
+  // reflects the current state.
   const [readiness, setReadiness] = useState<{
     ok: boolean;
     code?: string;
@@ -568,8 +574,39 @@ function Chat({
     fixLocation?: string;
     expectedEnvKey?: string;
   }>({ ok: true });
+  const [readinessRefreshNonce, setReadinessRefreshNonce] = useState(0);
+  const readinessRef = useRef(readiness);
+  readinessRef.current = readiness;
+  const readinessPendingRef = useRef(false);
+
+  useEffect(() => {
+    const onGatewayStatusChanged = (event: Event): void => {
+      const detail = (event as CustomEvent<GatewayStatusChangedDetail>).detail;
+      if (
+        !detail?.running ||
+        !matchesGatewayStatusScope(detail, { profile, connectionId })
+      ) {
+        return;
+      }
+      if (!readinessRef.current.ok || readinessPendingRef.current) {
+        setReadinessRefreshNonce((n) => n + 1);
+      }
+    };
+    window.addEventListener(
+      GATEWAY_STATUS_CHANGED_EVENT,
+      onGatewayStatusChanged,
+    );
+    return (): void => {
+      window.removeEventListener(
+        GATEWAY_STATUS_CHANGED_EVENT,
+        onGatewayStatusChanged,
+      );
+    };
+  }, [profile, connectionId]);
+
   useEffect(() => {
     let cancelled = false;
+    readinessPendingRef.current = true;
     (async (): Promise<void> => {
       try {
         const r = await window.hermesAPI.validateChatReadiness(
@@ -581,10 +618,19 @@ function Chat({
           },
           connectionId,
         );
-        if (!cancelled) setReadiness(r);
+        if (!cancelled) {
+          readinessRef.current = r;
+          setReadiness(r);
+        }
       } catch {
         // Fail open on IPC error — never block Send on validation failure
-        if (!cancelled) setReadiness({ ok: true });
+        if (!cancelled) {
+          const ok = { ok: true };
+          readinessRef.current = ok;
+          setReadiness(ok);
+        }
+      } finally {
+        if (!cancelled) readinessPendingRef.current = false;
       }
     })();
     return (): void => {
@@ -597,6 +643,7 @@ function Chat({
     chatCurrentBaseUrl,
     connectionId,
     connectionMode,
+    readinessRefreshNonce,
   ]);
 
   // Authoritative context-window size for the active model, resolved from the
@@ -1481,7 +1528,11 @@ function Chat({
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      <ConfigHealthBanner profile={profile} onOpenDiagnose={onOpenDiagnose} />
+      <ConfigHealthBanner
+        profile={profile}
+        connectionId={connectionId}
+        onOpenDiagnose={onOpenDiagnose}
+      />
 
       {active && searchOpen && (
         <ChatSearchBar
