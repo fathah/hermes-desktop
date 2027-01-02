@@ -1,6 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useI18n } from "./useI18n";
 import { X } from "lucide-react";
+import {
+  GATEWAY_STATUS_CHANGED_EVENT,
+  matchesGatewayStatusScope,
+  type GatewayStatusChangedDetail,
+} from "../utils/gatewayStatusEvent";
 
 /**
  * Dismissible banner that surfaces config-health issues at the top of
@@ -15,6 +20,8 @@ import { X } from "lucide-react";
 interface ConfigHealthBannerProps {
   /** Active profile (forwarded to the audit IPC). */
   profile?: string;
+  /** Active connection id used to scope gateway readiness events. */
+  connectionId?: string;
   /** Open Settings → Diagnose section. */
   onOpenDiagnose?: (section?: string) => void;
 }
@@ -68,37 +75,49 @@ function generateUUID(): string {
 
 export function ConfigHealthBanner({
   profile,
+  connectionId,
   onOpenDiagnose,
 }: ConfigHealthBannerProps): React.JSX.Element | null {
   const { t } = useI18n();
   const [report, setReport] = useState<(Report & { ranAt: number }) | null>(
     null,
   );
+  const [refreshNonce, setRefreshNonce] = useState(0);
+  const reportRef = useRef(report);
+  reportRef.current = report;
+  const loadPendingRef = useRef(false);
   const [showModal, setShowModal] = useState(false);
   const [apiKeyValue, setApiKeyValue] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
+    loadPendingRef.current = true;
     (async (): Promise<void> => {
       try {
         const r = (await window.hermesAPI.getConfigHealth(profile)) as
           | (Report & { ranAt: number })
           | null;
-        if (!cancelled) setReport(r);
+        if (!cancelled) {
+          reportRef.current = r;
+          setReport(r);
+        }
       } catch {
         // Silent — config-health is best-effort. No banner if it fails.
+      } finally {
+        if (!cancelled) loadPendingRef.current = false;
       }
     })();
     return (): void => {
       cancelled = true;
     };
-  }, [profile]);
+  }, [profile, refreshNonce]);
 
   useEffect(() => {
     const onConfigHealthUpdated = (event: Event): void => {
       const next = (event as CustomEvent<Report & { ranAt: number }>).detail;
       if (isReportForProfile(next, profile)) {
+        reportRef.current = next;
         setReport(next);
       }
     };
@@ -111,6 +130,37 @@ export function ConfigHealthBanner({
       );
     };
   }, [profile]);
+
+  useEffect(() => {
+    const onGatewayStatusChanged = (event: Event): void => {
+      const detail = (event as CustomEvent<GatewayStatusChangedDetail>).detail;
+      if (
+        !detail?.running ||
+        !matchesGatewayStatusScope(detail, { profile, connectionId })
+      ) {
+        return;
+      }
+      const current = reportRef.current;
+      const hasVisibleWarning =
+        current !== null &&
+        (current.summary.errors > 0 || current.summary.warnings > 0) &&
+        readDismissedReportStamp() < current.ranAt;
+      if (hasVisibleWarning || loadPendingRef.current) {
+        setRefreshNonce((n) => n + 1);
+      }
+    };
+
+    window.addEventListener(
+      GATEWAY_STATUS_CHANGED_EVENT,
+      onGatewayStatusChanged,
+    );
+    return (): void => {
+      window.removeEventListener(
+        GATEWAY_STATUS_CHANGED_EVENT,
+        onGatewayStatusChanged,
+      );
+    };
+  }, [profile, connectionId]);
 
   if (!report || report.issues.length === 0) return null;
 
@@ -173,6 +223,7 @@ export function ConfigHealthBanner({
       const r = (await window.hermesAPI.rerunConfigHealth(profile)) as
         | (Report & { ranAt: number })
         | null;
+      reportRef.current = r;
       setReport(r);
       setShowModal(false);
       setApiKeyValue("");
@@ -220,6 +271,7 @@ export function ConfigHealthBanner({
             aria-label={t("common.dismiss")}
             onClick={() => {
               rememberDismiss(report.ranAt);
+              reportRef.current = null;
               setReport(null);
             }}
           >

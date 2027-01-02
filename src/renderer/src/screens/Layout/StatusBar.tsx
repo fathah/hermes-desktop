@@ -3,6 +3,7 @@ import type { ProfileEditorTarget } from "../../../../shared/profile-editor-targ
 import { formatSessionUsage, type SessionUsage } from "./sessionUsage";
 import { useProfileEditorTarget } from "../../hooks/useProfileEditorTarget";
 import { useI18n } from "../../components/useI18n";
+import { publishGatewayStatusChanged } from "../../utils/gatewayStatusEvent";
 
 interface StatusInfo {
   mode: string;
@@ -42,6 +43,7 @@ export function StatusBar({
   useEffect(() => {
     let cancelled = false;
     let inFlight = false;
+    let lastGatewayRunning: boolean | null = null;
     setInfo(null);
     if (!target) return;
     const load = async (): Promise<void> => {
@@ -57,13 +59,22 @@ export function StatusBar({
           setInfo(null);
           return;
         }
+        const gatewayRunning = active?.gatewayRunning ?? false;
         setInfo({
           target,
           mode: target.mode,
-          gatewayRunning: active?.gatewayRunning ?? false,
+          gatewayRunning,
           model: active?.model ?? "",
           skillCount: active?.skillCount ?? 0,
         });
+        if (lastGatewayRunning !== gatewayRunning) {
+          lastGatewayRunning = gatewayRunning;
+          publishGatewayStatusChanged({
+            profile: activeProfile,
+            connectionId: target.connectionId,
+            running: gatewayRunning,
+          });
+        }
       } finally {
         inFlight = false;
       }
