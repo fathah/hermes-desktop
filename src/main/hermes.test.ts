@@ -931,6 +931,47 @@ describe("sendMessage session model override routing", () => {
     },
   );
 
+  // @lat: [[provider-setup#HIPS provider preset#Vault credentials reach CLI]]
+  it.each([
+    ["https://ai.hips.com/v1", "vault"],
+    ["https://user:pass@ai.hips.com:443/v1", "vault"],
+    ["https://openai.com:password@ai.hips.com/v1", "vault"],
+    ["https://ai.hips.com/api.deepseek.com/v1", "vault"],
+    ["https://ai.hips.com/v1", "profile"],
+    ["https://ai.hips.com/v1", "process"],
+  ])("passes HIPS CLI credentials for %s from %s", async (baseUrl, source) => {
+    vi.stubEnv("HIPS_API_KEY", "");
+    vi.stubEnv("OPENAI_API_KEY", "");
+    vi.stubEnv("CUSTOM_API_KEY", "");
+    mockedProviderListSafe.mockReturnValue({
+      HIPS_API_KEY: "vault-key",
+    });
+    if (source === "profile")
+      mockedReadEnv.mockReturnValue({
+        HIPS_API_KEY: "profile-key",
+      });
+    if (source === "process") vi.stubEnv("HIPS_API_KEY", "process-key");
+    try {
+      await sendMessage(
+        "hello",
+        noopCallbacks,
+        "work",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { provider: "custom", model: "deepseek-v4.1-flash", baseUrl },
+      );
+      const env = mockedSpawn.mock.calls[0][2]?.env;
+      expect(env?.HIPS_API_KEY).toBe(`${source}-key`);
+      expect(env?.OPENAI_API_KEY).toBe(`${source}-key`);
+      expect(env?.OPENAI_BASE_URL).toBe(baseUrl);
+      expect(mockedProviderListSafe).toHaveBeenCalledExactlyOnceWith("work");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   // @lat: [[provider-setup#AI Stupid Level provider preset#Vault credentials reach CLI]]
   it.each([
     ["https://aistupidlevel.info/v1", "vault"],

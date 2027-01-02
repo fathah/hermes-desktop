@@ -43,6 +43,7 @@ export default {
   martllm: "MartLLM",
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
+  hips: "HIPS",
   aistupidlevel: "AI Stupid Level",
   mistral: "Mistral",
   // Theme
@@ -106,6 +107,8 @@ export default {
   standardcomputeHint: "שער רב-מודלים תואם OpenAI",
   runcrateApiKey: "מפתח API של Runcrate",
   runcrateHint: "מודלים פתוחים ב-API תואם OpenAI",
+  hipsApiKey: "מפתח API של HIPS",
+  hipsHint: "מגוון מודלים ב-API אחד תואם OpenAI",
   requestyHint: "שער רב-מודלים תואם OpenAI",
   opperApiKey: "מפתח API של Opper",
   opperHint: "שער רב-מודלים תואם OpenAI",

@@ -533,6 +533,50 @@ The real Setup form saves Runcrate credentials and the chosen custom model to it
 
 An isolated fixture selects the preset and enters a model ID and fake key. Actual config writers persist `custom`, the unchanged model ID, the endpoint and `RUNCRATE_API_KEY`; fresh readers recover them and reverse branding remains Runcrate.
 
+## HIPS provider preset
+
+HIPS is an optional OpenAI-compatible preset for models served on a distributed GPU network, with a dedicated API-key field and authenticated model discovery.
+
+Select **Local / OpenAI-Compatible** during setup, then **HIPS** under remote APIs. Paste a HIPS API key and enter a model ID such as `deepseek-v4.1-flash`. To fetch the catalog, finish setup and open the model picker under Providers. The preset uses https://ai.hips.com/v1 and stores models as `custom` with that base URL. Model IDs are preserved. The API is documented at https://hips.com/docs.
+
+The key is stored as `HIPS_API_KEY`, matching Hermes Agent's hostname-derived variable (the host label `hips` upper-cased). The existing CLI path forwards the selected endpoint's resolved key to this variable and the legacy `OPENAI_API_KEY` slot; no native agent provider id is required.
+
+### Credential host boundary
+
+HIPS key lookup uses the parsed HTTP(S) hostname and accepts only ai.hips.com. URL credentials, paths, lookalike hosts and other subdomains cannot identify the provider.
+
+[[src/shared/url-key-map.ts#matchesProviderUrl]] applies this boundary to shared key lookup and runtime hydration. Tests preserve valid ports, credentials and trailing DNS dots while rejecting userinfo spoofs and misleading paths.
+
+### Installer readiness
+
+HIPS configurations stored as custom or auto resolve to their dedicated key at the configured endpoint, so a saved key is recognized on restart.
+
+[[src/main/installer.ts#expectedEnvKeyForModel]] uses the same strict hostname boundary. Tests cover the supported endpoint and reject misleading paths and lookalike hosts.
+
+### Setup persistence
+
+The HIPS preset keeps its endpoint, credential field, discovery URL and display identity consistent after a model is saved as custom.
+
+Registry tests verify the preset against both endpoint registries, the compatible runtime provider set, the dedicated settings field and reverse branding.
+
+### Vault credentials reach CLI
+
+HIPS CLI fallback forwards the selected profile's resolved key from its vault, profile or process environment using the existing compatible-provider path.
+
+[[src/main/hermes.ts#sendMessageViaCli]] supplies HIPS_API_KEY and the legacy OPENAI_API_KEY slot. Tests verify credential precedence, URL credentials and paths, and a single vault enumeration.
+
+### Key card logo
+
+The HIPS key card, dialog and Add provider entry pass `HIPS_API_KEY` to the logo, so the brand rule reads that name as well as the preset id.
+
+[[src/renderer/src/components/common/BrandLogo.tsx]] maps both to the HIPS logo. A component test covers each.
+
+### Rendered setup save and reload
+
+The real Setup form saves HIPS credentials and the chosen custom model to its selected profile, then real config readers reopen the files without changing another profile.
+
+An isolated fixture selects the preset and enters a model ID and fake key. Actual config writers persist `custom`, the unchanged model ID, the endpoint and `HIPS_API_KEY`; fresh readers recover them and reverse branding remains HIPS.
+
 ## AI Stupid Level provider preset
 
 AI Stupid Level is an optional OpenAI-compatible router preset, with a dedicated API-key field and authenticated model discovery. Routing modes pick a model per request from measured benchmark results.
