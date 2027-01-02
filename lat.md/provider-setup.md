@@ -565,6 +565,12 @@ HIPS CLI fallback forwards the selected profile's resolved key from its vault, p
 
 [[src/main/hermes.ts#sendMessageViaCli]] supplies HIPS_API_KEY and the legacy OPENAI_API_KEY slot. Tests verify credential precedence, URL credentials and paths, and a single vault enumeration.
 
+### Key card logo
+
+The HIPS key card, dialog and Add provider entry pass `HIPS_API_KEY` to the logo, so the brand rule reads that name as well as the preset id.
+
+[[src/renderer/src/components/common/BrandLogo.tsx]] maps both to the HIPS logo. A component test covers each.
+
 ### Rendered setup save and reload
 
 The real Setup form saves HIPS credentials and the chosen custom model to its selected profile, then real config readers reopen the files without changing another profile.

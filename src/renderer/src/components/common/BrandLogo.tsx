@@ -219,7 +219,8 @@ function detectBrand(provider?: string, modelId?: string): BrandKey {
   if (/openrouter/.test(haystack)) return "openrouter";
   if (/requesty/.test(haystack)) return "requesty";
   if (/\bopper\b/.test(haystack)) return "opper";
-  if (/\bhips\b/.test(haystack)) return "hips";
+  // The key cards pass the variable name, HIPS_API_KEY.
+  if (/\bhips(\b|_)/.test(haystack)) return "hips";
   if (/aistupidlevel/.test(haystack)) return "aistupidlevel";
   // Lowest priority: a bare "local" provider (custom local server) gets the
   // generic API mark rather than the unknown-robot fallback.
