@@ -115,6 +115,26 @@ describe("URL_KEY_MAP", () => {
       );
     },
   );
+  // @lat: [[provider-setup#HIPS provider preset#Credential host boundary]]
+  it.each([
+    ["https://ai.hips.com/v1", true],
+    ["https://AI.HIPS.COM:443/v1", true],
+    ["ai.hips.com/v1", true],
+    ["https://ai.hips.com.:443/v1", true],
+    ["https://openai.com:password@ai.hips.com/v1", true],
+    ["https://ai.hips.com/v1/api.openai.com", true],
+    ["https://ai.hips.com:443@evil.example/v1", false],
+    ["https://ai.hips.com.attacker.example/v1", false],
+    ["https://evil.example/ai.hips.com/v1", false],
+    ["https://chai.hips.com/v1", false],
+    ["ftp://ai.hips.com/v1", false],
+  ])("resolves HIPS credentials only for its HTTP host %s", (url, known) => {
+    expect(expectedEnvKeyForUrl(url)).toBe(
+      known ? "HIPS_API_KEY" : CUSTOM_API_KEY_ENV,
+    );
+    expect(isKnownProviderUrl(url)).toBe(known);
+    expect(hostDerivedEnvKeyForUrl(url)).toBe(known ? "HIPS_API_KEY" : null);
+  });
   // @lat: [[provider-setup#AI Stupid Level provider preset#Credential host boundary]]
   it.each([
     ["https://aistupidlevel.info/v1", true],
@@ -237,6 +257,7 @@ describe("URL_KEY_MAP", () => {
       "https://api.martllm.com/v1": "MARTLLM_API_KEY",
       "https://api.stdcmpt.com/v1": "STDCMPT_API_KEY",
       "https://api.runcrate.ai/v1": "RUNCRATE_API_KEY",
+      "https://ai.hips.com/v1": "HIPS_API_KEY",
       "https://router.eu.requesty.ai/v1": "REQUESTY_API_KEY",
       "https://api.cheaperinference.com/v1": "CHEAPERINFERENCE_API_KEY",
       "https://api.opper.ai/v3/compat": "OPPER_API_KEY",

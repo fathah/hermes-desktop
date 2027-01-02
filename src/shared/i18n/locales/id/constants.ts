@@ -40,6 +40,7 @@ export default {
   martllm: "MartLLM",
   standardcompute: "Standard Compute",
   runcrate: "Runcrate",
+  hips: "HIPS",
   aistupidlevel: "AI Stupid Level",
   mistral: "Mistral",
   // Theme
@@ -100,6 +101,8 @@ export default {
   standardcomputeHint: "Gateway multi-model yang kompatibel dengan OpenAI",
   runcrateApiKey: "Runcrate API Key",
   runcrateHint: "Model terbuka di API yang kompatibel dengan OpenAI",
+  hipsApiKey: "HIPS API Key",
+  hipsHint: "Banyak model di satu API yang kompatibel dengan OpenAI",
   requestyHint: "Gateway multi-model yang kompatibel dengan OpenAI",
   opperApiKey: "Opper API Key",
   opperHint: "Gateway multi-model yang kompatibel dengan OpenAI",

@@ -110,6 +110,18 @@ describe("expectedEnvKeyForModel — URL fallback for custom/auto providers", ()
     expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
     expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
   });
+  // @lat: [[provider-setup#HIPS provider preset#Installer readiness]]
+  it.each([
+    ["https://ai.hips.com/v1", "HIPS_API_KEY"],
+    ["https://openai.com:password@ai.hips.com:443/v1", "HIPS_API_KEY"],
+    ["https://AI.HIPS.COM/v1", "HIPS_API_KEY"],
+    ["https://ai.hips.com.attacker.example/v1", null],
+    ["https://ai.hips.com@evil.example/v1", null],
+    ["https://evil.example/ai.hips.com/v1", null],
+  ])("resolves HIPS installer credentials for %s", (url, expected) => {
+    expect(expectedEnvKeyForModel("custom", url)).toBe(expected);
+    expect(expectedEnvKeyForModel("auto", url)).toBe(expected);
+  });
   // @lat: [[provider-setup#AI Stupid Level provider preset#Installer readiness]]
   it.each([
     ["https://aistupidlevel.info/v1", "AISTUPIDLEVEL_API_KEY"],
